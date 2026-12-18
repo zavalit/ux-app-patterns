@@ -1,0 +1,21 @@
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+  border-bottom: 1px solid var(--border-color);
+}
+.list label {
+  font-weight: 600;
+  flex: 1 1 10rem;
+}
+.meta {
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}

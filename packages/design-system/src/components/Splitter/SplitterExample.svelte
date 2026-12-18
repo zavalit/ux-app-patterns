@@ -1,0 +1,1 @@
+<script lang="ts">import Splitter from './Splitter.svelte';import st from './SplitterExample.module.css';let value=$state(28),frame:HTMLDivElement;</script><div class={st.frame} bind:this={frame} style:--pane={value+'%'}><div id="outline" hidden={!value}>Outline</div><Splitter label="Outline" controls="outline" bind:value container={()=>frame}/><p>Document</p></div>

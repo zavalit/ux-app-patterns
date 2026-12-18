@@ -1,0 +1,11 @@
+.button {
+  min-height: var(--control-height);
+}
+.button.primary {
+  color: var(--text-inverse);
+  background: var(--action-primary);
+  border-color: var(--action-primary);
+}
+.button.primary:hover:enabled {
+  background: var(--action-hover);
+}

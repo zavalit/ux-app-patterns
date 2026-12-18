@@ -1,0 +1,89 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "ujgobservability": "https://ujg.specs.openuji.org/ed/ns/observability#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "ObservationBinding": "ujgobservability:ObservationBinding",
+    "ObservableCondition": "ujgobservability:ObservableCondition",
+    "ObservationEvent": "ujgobservability:ObservationEvent",
+    "InputModality": "ujgobservability:InputModality",
+    "InputModalityProfile": "ujgobservability:InputModalityProfile",
+    "AccessibleLocator": "ujgobservability:AccessibleLocator",
+    "AccessibleFeature": "ujgobservability:AccessibleFeature",
+    "AccessibleRelation": "ujgobservability:AccessibleRelation",
+    "CustomLocator": "ujgobservability:CustomLocator",
+    "SurfaceInstanceResolver": "ujgobservability:SurfaceInstanceResolver",
+    "keyboard": "ujgobservability:keyboard",
+    "pointer": "ujgobservability:pointer",
+    "observeSurface": {
+      "@id": "ujgobservability:observeSurface",
+      "@type": "@id"
+    },
+    "observationEvent": {
+      "@id": "ujgobservability:observationEvent",
+      "@type": "@id"
+    },
+    "requiredInputModalityProfiles": {
+      "@id": "ujgobservability:requiredInputModalityProfiles",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "inputModalities": {
+      "@id": "ujgobservability:inputModalities",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "locators": {
+      "@id": "ujgobservability:locators",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "collection": {
+      "@id": "ujgobservability:collection",
+      "@type": "@id"
+    },
+    "surfaceInstanceResolver": {
+      "@id": "ujgobservability:surfaceInstanceResolver",
+      "@type": "@id"
+    },
+    "expectedMatchCount": {
+      "@id": "ujgobservability:expectedMatchCount",
+      "@type": "xsd:nonNegativeInteger"
+    },
+    "instanceKeyFeature": {
+      "@id": "ujgobservability:instanceKeyFeature",
+      "@type": "@id"
+    },
+    "role": "ujgobservability:role",
+    "accessibleName": {
+      "@id": "ujgobservability:accessibleName",
+      "@type": "@id"
+    },
+    "accessibleDescription": {
+      "@id": "ujgobservability:accessibleDescription",
+      "@type": "@id"
+    },
+    "accessibleFeatures": {
+      "@id": "ujgobservability:accessibleFeatures",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "accessibleRelations": {
+      "@id": "ujgobservability:accessibleRelations",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "contextLocators": {
+      "@id": "ujgobservability:contextLocators",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "accessibleFeatureName": "ujgobservability:accessibleFeatureName",
+    "accessibleFeatureValue": "ujgobservability:accessibleFeatureValue",
+    "accessibleRelationType": "ujgobservability:accessibleRelationType",
+    "targetLocator": {
+      "@id": "ujgobservability:targetLocator",
+      "@type": "@id"
+    }
+  }
+}

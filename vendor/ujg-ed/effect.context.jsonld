@@ -1,0 +1,22 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "ujgeffect": "https://ujg.specs.openuji.org/ed/ns/effect#",
+    "Effect": "ujgeffect:Effect",
+    "EffectResource": "ujgeffect:EffectResource",
+    "effect": {
+      "@id": "ujgeffect:effect",
+      "@type": "@id"
+    },
+    "producedResources": {
+      "@id": "ujgeffect:producedResources",
+      "@type": "@id",
+      "@container": "@set"
+    },
+    "consumedResources": {
+      "@id": "ujgeffect:consumedResources",
+      "@type": "@id",
+      "@container": "@set"
+    }
+  }
+}

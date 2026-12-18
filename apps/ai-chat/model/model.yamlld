@@ -1,0 +1,9 @@
+'@context':
+  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
+id: "urn:ux-app-patterns:ai-chat:document-root"
+type: "UJGDocument"
+imports:
+  - "./modules/graph.yamlld"
+  - "./modules/surface.yamlld"
+  - "./modules/localization.yamlld"
+  - "./modules/observability.yamlld"

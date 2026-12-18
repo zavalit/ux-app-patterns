@@ -1,0 +1,41 @@
+.editor {
+  display: grid;
+  align-items: start;
+  grid-template-columns: var(--pane) var(--space-md) minmax(0, 1fr);
+}
+.editor textarea {
+  width: 100%;
+  min-height: 8rem;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.hint {
+  position: relative;
+}
+.hint [role="tooltip"] {
+  position: absolute;
+  inset: auto 0 100% auto;
+  min-width: 10rem;
+  padding: var(--space-sm);
+  color: var(--text-inverse);
+  background: var(--action-hover);
+  border-radius: var(--border-radius);
+}
+@media (max-width: 650px) {
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+  }
+  .editor > * {
+    width: 100%;
+  }
+  .editor [role="separator"] {
+    min-height: var(--space-lg);
+    width: 100%;
+  }
+}

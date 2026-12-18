@@ -1,0 +1,24 @@
+---
+import App from "../components/App.svelte";
+import "@ux-app-patterns/design-system/tokens.css";
+import "@ux-app-patterns/design-system/base.css";
+export function getStaticPaths() {
+  return [
+    { params: { variant: "declared-tree" }, props: { declared: true } },
+    {
+      params: { variant: "active-descendant" },
+      props: { activeDescendant: true },
+    },
+  ] as const;
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head
+    ><meta charset="utf-8" /><meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    /><title>File Manager</title></head
+  ><body><App {...Astro.props} client:load /></body>
+</html>

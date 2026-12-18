@@ -1,0 +1,1 @@
+<script lang="ts">import Shell from './AppShell.svelte';</script><Shell name="Documents" title="Library">{#snippet nav()}<a href="#files">Files</a>{/snippet}<section id="files"><h2>Files</h2><p>No documents yet.</p></section>{#snippet footer()}Local document library{/snippet}</Shell>

@@ -1,0 +1,36 @@
+.rail {
+  height: 4px;
+  position: relative;
+  background: var(--border-color);
+  margin: var(--space-lg) var(--space-md);
+}
+.thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: var(--action-primary);
+  border: 2px solid var(--surface-panel);
+  touch-action: none;
+  cursor: grab;
+}
+.cover {
+  aspect-ratio: 4/3;
+  width: 100%;
+  object-fit: cover;
+  border-radius: var(--border-radius);
+  background: var(--text-main);
+}
+.product {
+  display: grid;
+  align-content: start;
+  gap: var(--space-sm);
+}
+.product a {
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+
+.navigation{display:flex;flex-wrap:wrap;gap:var(--space-sm)}.navGroup{position:relative;display:flex;align-items:center;gap:var(--space-xs)}.navigation button{color:var(--text-main)}.links{position:absolute;z-index:2;inset:100% auto auto 0;background:var(--action-hover);padding:var(--space-md);min-width:9rem}.links a{display:block;color:var(--text-inverse)}

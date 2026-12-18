@@ -1,0 +1,22 @@
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: var(--space-xs);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  min-width: min(12rem, 90vw);
+  max-width: 95vw;
+  max-height: 70dvh;
+  overflow: auto;
+  background: var(--surface-panel);
+}
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+}
+.menu button:global(.active) {
+  background: var(--surface-selected);
+}

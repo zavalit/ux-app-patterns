@@ -1,0 +1,21 @@
+.grid {
+  display: grid;
+  gap: var(--space-xs);
+  max-height: 14rem;
+  overflow: auto;
+  padding: var(--space-xs);
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+.row a,
+.row button {
+  display: block;
+  width: 100%;
+  padding: var(--space-sm);
+  background: var(--surface-selected);
+  border-radius: var(--border-radius);
+  overflow-wrap: anywhere;
+}

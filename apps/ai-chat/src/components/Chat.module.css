@@ -1,0 +1,34 @@
+.transcript {
+  display: grid;
+  gap: var(--space-lg);
+}
+.turn {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-left: 3px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+.composer {
+  width: 100%;
+  min-height: 5rem;
+}
+.photo {
+  width: min(100%, 16rem);
+  aspect-ratio: 3/2;
+  object-fit: cover;
+}
+.photoButton {
+  display: grid;
+  gap: var(--space-xs);
+  text-align: left;
+}
+.history {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-xs);
+}
+.history button {
+  text-align: start;
+}

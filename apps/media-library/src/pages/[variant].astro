@@ -1,0 +1,24 @@
+---
+import App from "../components/App.svelte";
+import "@ux-app-patterns/design-system/tokens.css";
+import "@ux-app-patterns/design-system/base.css";
+export function getStaticPaths() {
+  return [
+    { params: { variant: "tabs" }, props: { variant: "tabs" } },
+    { params: { variant: "grouped" }, props: { variant: "grouped" } },
+    { params: { variant: "multi" }, props: { variant: "multi" } },
+    { params: { variant: "vertical" }, props: { variant: "vertical" } },
+    {params:{variant:"albums"},props:{variant:"albums"}},{params:{variant:"rating-slider"},props:{variant:"rating-slider"}},{params:{variant:"rating-group"},props:{variant:"rating-group"}}
+  ] as const;
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head
+    ><meta charset="utf-8" /><meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    /><title>Media Library</title></head
+  ><body><App {...Astro.props} client:load /></body>
+</html>

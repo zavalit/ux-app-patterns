@@ -1,0 +1,30 @@
+{
+  "name": "@ux-app-patterns/design-system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-tokens.mjs",
+    "check": "svelte-check --workspace . --tsconfig ../../tsconfig.json"
+  },
+  "exports": {
+    "./button": "./src/components/Button/Button.svelte",
+    "./menu-button": "./src/components/MenuButton/MenuButton.svelte",
+    "./tokens.css": "./src/styles/generated/tokens.css",
+    "./base.css": "./src/styles/base.css",
+    "./shell": "./src/layouts/AppShell.svelte",
+    "./layout.module.css": "./src/layouts/workbench.module.css",
+    "./tabs": "./src/components/Tabs/Tabs.svelte",
+    "./splitter": "./src/components/Splitter/Splitter.svelte",
+    "./combobox": "./src/components/Combobox/Combobox.svelte",
+    "./date-picker": "./src/components/DatePicker/DatePicker.svelte",
+    "./layout-grid": "./src/components/LayoutGrid/LayoutGrid.svelte",
+    "./accordion": "./src/components/Accordion/Accordion.svelte"
+  },
+  "peerDependencies": {
+    "svelte": "^5.0.0"
+  },
+  "devDependencies": {
+    "style-dictionary": "5.8.1"
+  }
+}

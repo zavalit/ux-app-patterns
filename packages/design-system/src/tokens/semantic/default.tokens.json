@@ -1,0 +1,126 @@
+{
+  "surface": {
+    "page": {
+      "$type": "color",
+      "$value": "{color.paper}"
+    },
+    "panel": {
+      "$type": "color",
+      "$value": "{color.white}"
+    },
+    "selected": {
+      "$type": "color",
+      "$value": "{color.mint}"
+    },
+    "subtle": {
+      "$type": "color",
+      "$value": "{color.warn}"
+    }
+  },
+  "text": {
+    "main": {
+      "$type": "color",
+      "$value": "{color.ink}"
+    },
+    "secondary": {
+      "$type": "color",
+      "$value": "{color.muted}"
+    },
+    "inverse": {
+      "$type": "color",
+      "$value": "{color.white}"
+    },
+    "error": {
+      "$type": "color",
+      "$value": "{color.error}"
+    }
+  },
+  "action": {
+    "primary": {
+      "$type": "color",
+      "$value": "{color.forest}"
+    },
+    "hover": {
+      "$type": "color",
+      "$value": "{color.deep}"
+    }
+  },
+  "border": {
+    "color": {
+      "$type": "color",
+      "$value": "{color.line}"
+    },
+    "width": {
+      "$type": "dimension",
+      "$value": "{length.hair}"
+    },
+    "radius": {
+      "$type": "dimension",
+      "$value": "{length.radius}"
+    }
+  },
+  "focus": {
+    "color": {
+      "$type": "color",
+      "$value": "{color.focus}"
+    },
+    "width": {
+      "$type": "dimension",
+      "$value": "{length.ring}"
+    }
+  },
+  "space": {
+    "xs": {
+      "$type": "dimension",
+      "$value": "{length.xs}"
+    },
+    "sm": {
+      "$type": "dimension",
+      "$value": "{length.sm}"
+    },
+    "md": {
+      "$type": "dimension",
+      "$value": "{length.md}"
+    },
+    "lg": {
+      "$type": "dimension",
+      "$value": "{length.lg}"
+    },
+    "xl": {
+      "$type": "dimension",
+      "$value": "{length.xl}"
+    },
+    "xxl": {
+      "$type": "dimension",
+      "$value": "{length.xxl}"
+    }
+  },
+  "control": {
+    "height": {
+      "$type": "dimension",
+      "$value": "{length.control}"
+    }
+  },
+  "type": {
+    "body": {
+      "$type": "dimension",
+      "$value": "{length.body}"
+    },
+    "small": {
+      "$type": "dimension",
+      "$value": "{length.small}"
+    },
+    "title": {
+      "$type": "dimension",
+      "$value": "{length.title}"
+    },
+    "sans": {
+      "$type": "fontFamily",
+      "$value": "{font.sans}"
+    },
+    "display": {
+      "$type": "fontFamily",
+      "$value": "{font.serif}"
+    }
+  }
+}

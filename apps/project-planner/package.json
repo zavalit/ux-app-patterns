@@ -1,0 +1,19 @@
+{
+  "name": "@ux-app-patterns/project-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @ux-app-patterns/design-system build && astro dev --port 4327",
+    "build": "pnpm --filter @ux-app-patterns/design-system build && astro build",
+    "preview": "astro preview --port 4327",
+    "check": "astro check && svelte-check --tsconfig tsconfig.json",
+    "test:e2e": "pnpm exec playwright test --config ../../playwright.config.ts --project=project-planner"
+  },
+  "dependencies": {
+    "@ux-app-patterns/design-system": "workspace:*",
+    "astro": "5.18.2",
+    "svelte": "5.61.1",
+    "@astrojs/svelte": "7.2.5"
+  }
+}

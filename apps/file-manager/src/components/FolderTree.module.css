@@ -1,0 +1,29 @@
+.tree,
+.tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.tree ul {
+  padding-left: var(--space-md);
+}
+.tree li {
+  border-radius: var(--border-radius);
+  cursor: pointer;
+}
+.tree [aria-current="page"] {
+  font-weight: bold;
+  background: var(--surface-panel);
+}
+.line {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  gap: var(--space-xs);
+  padding-inline: var(--space-sm);
+}
+.caret {
+  line-height: 2;
+  min-width: 1rem;
+  text-align: center;
+}

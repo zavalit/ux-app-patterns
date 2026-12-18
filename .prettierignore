@@ -1,0 +1,12 @@
+node_modules
+dist
+.astro
+pnpm-lock.yaml
+storybook-static
+test-results
+playwright-report
+**/generated
+vendor
+coverage.md
+
+.venv

@@ -1,0 +1,17 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "ujgcond": "https://ujg.specs.openuji.org/ed/ns/condition#",
+    "Condition": "ujgcond:Condition",
+    "ConditionalTransitionSet": "ujgcond:ConditionalTransitionSet",
+    "condition": {
+      "@id": "ujgcond:condition",
+      "@type": "@id"
+    },
+    "conditionTransitions": {
+      "@id": "ujgcond:conditionTransitions",
+      "@type": "@id",
+      "@container": "@set"
+    }
+  }
+}

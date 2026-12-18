@@ -1,0 +1,125 @@
+@prefix ujg: <https://ujg.specs.openuji.org/ed/ns/core#> .
+@prefix ujggraph: <https://ujg.specs.openuji.org/ed/ns/graph#> .
+@prefix ujgl10n: <https://ujg.specs.openuji.org/ed/ns/l10n#> .
+@prefix ujgl10nshape: <https://ujg.specs.openuji.org/ed/ns/l10n.shape#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+ujgl10nshape:NodeCopyShape a sh:NodeShape ;
+  sh:targetClass ujg:Node ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgl10n:copy ;
+    sh:class ujgl10n:MessageMeta ;
+    sh:nodeKind sh:IRI ;
+    sh:maxCount 1 ;
+  ] .
+
+ujgl10nshape:LocaleShape a sh:NodeShape ;
+  sh:targetClass ujgl10n:Locale ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgl10n:localeCode ;
+    sh:datatype xsd:language ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+  ] .
+
+ujgl10nshape:MessageMetaShape a sh:NodeShape ;
+  sh:targetClass ujgl10n:MessageMeta ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgl10n:argumentNames ;
+    sh:datatype xsd:string ;
+  ] ;
+
+  sh:property [
+    sh:path ujgl10n:defaultLocale ;
+    sh:class ujgl10n:Locale ;
+    sh:nodeKind sh:IRI ;
+    sh:maxCount 1 ;
+  ] ;
+
+  sh:property [
+    sh:path ujgl10n:fallbackLocales ;
+    sh:class ujgl10n:Locale ;
+    sh:nodeKind sh:IRI ;
+  ] ;
+
+  sh:property [
+    sh:path ujgl10n:rtl ;
+    sh:datatype xsd:boolean ;
+    sh:maxCount 1 ;
+  ] .
+
+ujgl10nshape:MessageShape a sh:NodeShape ;
+  sh:targetClass ujgl10n:Message ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgl10n:messageMeta ;
+    sh:class ujgl10n:MessageMeta ;
+    sh:nodeKind sh:IRI ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+  ] ;
+
+  sh:property [
+    sh:path ujgl10n:locale ;
+    sh:class ujgl10n:Locale ;
+    sh:nodeKind sh:IRI ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+  ] ;
+
+  sh:property [
+    sh:path ujgl10n:messageValue ;
+    sh:datatype xsd:string ;
+    sh:minCount 1 ;
+    sh:maxCount 1 ;
+  ] ;
+
+  sh:sparql [
+    a sh:SPARQLConstraint ;
+    sh:message "No two Message nodes may share the same messageMeta and locale pair." ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this ujgl10n:messageMeta ?meta ;
+              ujgl10n:locale ?locale .
+        ?other a ujgl10n:Message ;
+               ujgl10n:messageMeta ?meta ;
+               ujgl10n:locale ?locale .
+        FILTER (?other != $this)
+      }
+    """ ;
+  ] .
+
+ujgl10nshape:OutgoingTransitionLocaleShape a sh:NodeShape ;
+  sh:targetClass ujggraph:OutgoingTransition ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgl10n:targetLocale ;
+    sh:class ujgl10n:Locale ;
+    sh:nodeKind sh:IRI ;
+    sh:maxCount 1 ;
+  ] ;
+
+  sh:sparql [
+    a sh:SPARQLConstraint ;
+    sh:message "An OutgoingTransition with targetLocale must target its destination entry with toEntry, not select it through entrySelector." ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this ujgl10n:targetLocale ?locale .
+
+        FILTER (NOT EXISTS {
+          $this ujggraph:toEntry ?entry .
+        })
+      }
+    """ ;
+  ] .

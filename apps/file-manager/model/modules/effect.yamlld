@@ -1,0 +1,17 @@
+'@context':
+  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld"
+id: "urn:ux-app-patterns:file-manager:document-effect"
+type: "UJGDocument"
+nodes:
+  - id: "urn:ux-app-patterns:file-manager:membership-change"
+    type: "Effect"
+    producedResources:
+      - id: "urn:ux-app-patterns:file-manager:membership-change-produced"
+        type: "EffectResource"
+        label: "File present in destination"
+    consumedResources:
+      - id: "urn:ux-app-patterns:file-manager:membership-change-consumed"
+        type: "EffectResource"
+        label: "File present in source folder"

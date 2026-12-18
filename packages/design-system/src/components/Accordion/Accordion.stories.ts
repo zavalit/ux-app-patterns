@@ -1,0 +1,1 @@
+import Accordion from './Accordion.svelte';export default {component:Accordion,title:'Disclosure/Accordion',args:{sections:[{heading:'Paper',text:'Matte finish'},{heading:'Delivery',text:'Standard or express'}]}};export const ProductDetails={};

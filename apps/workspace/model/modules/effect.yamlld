@@ -1,0 +1,13 @@
+'@context':
+  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld"
+id: "urn:ux-app-patterns:workspace:document-effect"
+type: "UJGDocument"
+nodes:
+  - id: "urn:ux-app-patterns:workspace:revision"
+    type: "Effect"
+    producedResources:
+      - id: "urn:ux-app-patterns:workspace:revision-produced"
+        type: "EffectResource"
+        label: "Saved document revision"

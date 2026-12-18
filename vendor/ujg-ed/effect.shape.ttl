@@ -1,0 +1,65 @@
+@prefix ujggraph: <https://ujg.specs.openuji.org/ed/ns/graph#> .
+@prefix ujgeffect: <https://ujg.specs.openuji.org/ed/ns/effect#> .
+@prefix ujgeffectshape: <https://ujg.specs.openuji.org/ed/ns/effect.shape#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+ujgeffectshape:TransitionEffectShape a sh:NodeShape ;
+  sh:targetClass ujggraph:Transition, ujggraph:OutgoingTransition, ujggraph:InvokingTransition, ujggraph:CompositionTransition ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgeffect:effect ;
+    sh:class ujgeffect:Effect ;
+    sh:nodeKind sh:IRI ;
+    sh:maxCount 1 ;
+  ] .
+
+ujgeffectshape:EffectShape a sh:NodeShape ;
+  sh:targetClass ujgeffect:Effect ;
+  sh:nodeKind sh:IRI ;
+
+  sh:property [
+    sh:path ujgeffect:producedResources ;
+    sh:class ujgeffect:EffectResource ;
+    sh:nodeKind sh:IRI ;
+  ] ;
+
+  sh:property [
+    sh:path ujgeffect:consumedResources ;
+    sh:class ujgeffect:EffectResource ;
+    sh:nodeKind sh:IRI ;
+  ] .
+
+ujgeffectshape:EffectResourceShape a sh:NodeShape ;
+  sh:targetClass ujgeffect:EffectResource ;
+  sh:nodeKind sh:IRI .
+
+ujgeffectshape:EffectReferenceHostShape a sh:NodeShape ;
+  sh:targetSubjectsOf ujgeffect:producedResources ;
+  sh:targetSubjectsOf ujgeffect:consumedResources ;
+  sh:class ujgeffect:Effect ;
+  sh:nodeKind sh:IRI .
+
+ujgeffectshape:AdjacentTransitionNoEffectShape a sh:NodeShape ;
+  sh:targetClass ujggraph:AdjacentTransition ;
+  sh:property [
+    sh:path ujgeffect:effect ;
+    sh:maxCount 0 ;
+    sh:message "An AdjacentTransition must not declare effect; attach effects to Transition, OutgoingTransition, InvokingTransition, or CompositionTransition." ;
+  ] .
+
+ujgeffectshape:CommandNoEffectShape a sh:NodeShape ;
+  sh:targetClass ujggraph:Command ;
+  sh:property [
+    sh:path ujgeffect:effect ;
+    sh:maxCount 0 ;
+    sh:message "A Command must not declare effect; attach effects to Transition, OutgoingTransition, InvokingTransition, or CompositionTransition." ;
+  ] .
+
+ujgeffectshape:EntrySelectorNoEffectShape a sh:NodeShape ;
+  sh:targetClass ujggraph:EntrySelector ;
+  sh:property [
+    sh:path ujgeffect:effect ;
+    sh:maxCount 0 ;
+    sh:message "An EntrySelector must not declare effect; attach effects to Transition, OutgoingTransition, InvokingTransition, or CompositionTransition." ;
+  ] .

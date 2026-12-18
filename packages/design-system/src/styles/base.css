@@ -1,0 +1,120 @@
+* {
+  box-sizing: border-box;
+}
+html {
+  font-family: var(--type-sans);
+  color: var(--text-main);
+  background: var(--surface-page);
+  font-size: var(--type-body);
+  line-height: 1.55;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+textarea {
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--border-radius);
+  background: var(--surface-panel);
+  padding: var(--space-sm) var(--space-md);
+  max-width: 100%;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:hover:enabled {
+  background: var(--surface-selected);
+}
+button[aria-pressed="true"],
+[aria-selected="true"] {
+  background: var(--surface-selected);
+}
+a {
+  color: var(--action-primary);
+  text-underline-offset: 0.2em;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  font-family: var(--type-display);
+  font-weight: 500;
+  line-height: 1.15;
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 3.8rem);
+}
+h2 {
+  font-size: 1.6rem;
+}
+small {
+  color: var(--text-secondary);
+}
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 2px;
+}
+svg,
+img,
+video {
+  max-width: 100%;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  text-align: start;
+  padding: var(--space-sm);
+  border-block-end: 1px solid var(--border-color);
+}
+label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+fieldset {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+}
+dialog {
+  max-width: min(32rem, 94vw);
+  max-height: 88dvh;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: var(--space-lg);
+  color: var(--text-main);
+}
+dialog::backdrop {
+  background: rgb(17 33 26 / 40%);
+}
+[role="alert"] {
+  color: var(--text-error);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+  }
+}

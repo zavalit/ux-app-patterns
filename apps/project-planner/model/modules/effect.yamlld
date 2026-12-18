@@ -1,0 +1,19 @@
+'@context':
+  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld"
+  - "https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld"
+id: "urn:ux-app-patterns:project-planner:document-effect"
+type: "UJGDocument"
+nodes:
+  - id: "urn:ux-app-patterns:project-planner:task-change"
+    type: "Effect"
+    producedResources:
+      - id: "urn:ux-app-patterns:project-planner:task-change-produced"
+        type: "EffectResource"
+        label: "Updated task and activity entry"
+  - id: "urn:ux-app-patterns:project-planner:task-completion"
+    type: "Effect"
+    producedResources:
+      - id: "urn:ux-app-patterns:project-planner:task-completion-produced"
+        type: "EffectResource"
+        label: "Completed task and activity entry"

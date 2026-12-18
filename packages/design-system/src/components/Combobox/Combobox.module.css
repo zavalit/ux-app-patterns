@@ -1,0 +1,26 @@
+.field {
+  display: grid;
+  align-content: start;
+  gap: var(--space-xs);
+  position: relative;
+  min-width: 0;
+}
+.list {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 2;
+  max-height: 14rem;
+  overflow: auto;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  padding: var(--space-xs);
+}
+.list [role="option"] {
+  padding: var(--space-sm);
+  cursor: pointer;
+}
+.list [role="option"]:hover,
+.list [aria-selected="true"] {
+  background: var(--surface-selected);
+}

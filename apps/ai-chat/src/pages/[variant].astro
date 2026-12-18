@@ -1,0 +1,22 @@
+---
+import App from "../components/App.svelte";
+import "@ux-app-patterns/design-system/tokens.css";
+import "@ux-app-patterns/design-system/base.css";
+export function getStaticPaths() {
+  return [
+    { params: { variant: "none" }, props: { completion: "none" } },
+    { params: { variant: "automatic" }, props: { completion: "automatic" } },
+    { params: { variant: "inline" }, props: { completion: "inline" } },
+  ] as const;
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head
+    ><meta charset="utf-8" /><meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    /><title>AI Chat</title></head
+  ><body><App {...Astro.props} client:load /></body>
+</html>

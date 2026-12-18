@@ -1,0 +1,33 @@
+.field,
+.month {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.field input {
+  width: 10rem;
+}
+.body {
+  display: grid;
+  gap: var(--space-sm);
+}
+.month {
+  justify-content: space-between;
+}
+.body th,
+.body td {
+  text-align: center;
+  padding: 0;
+}
+.body td button {
+  border: 0;
+  padding: var(--space-xs);
+  width: 100%;
+  min-width: 2rem;
+  min-height: 2rem;
+}
+.body [aria-selected="true"] button {
+  background: var(--surface-selected);
+  font-weight: bold;
+}

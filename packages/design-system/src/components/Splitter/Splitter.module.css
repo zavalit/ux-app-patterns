@@ -1,0 +1,16 @@
+.grip {
+  touch-action: none;
+  cursor: col-resize;
+  min-width: var(--space-md);
+  align-self: stretch;
+  background: linear-gradient(
+    to right,
+    transparent 45%,
+    var(--border-color) 45% 55%,
+    transparent 55%
+  );
+}
+.grip:hover,
+.grip:focus-visible {
+  background: var(--surface-selected);
+}
