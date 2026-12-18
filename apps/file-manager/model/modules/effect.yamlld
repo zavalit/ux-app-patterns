@@ -1,17 +1,45 @@
 '@context':
-  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
-  - "https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld"
-  - "https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld"
-id: "urn:ux-app-patterns:file-manager:document-effect"
-type: "UJGDocument"
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld
+id: urn:ux-app-patterns:file-manager:document-effect
+type: UJGDocument
 nodes:
-  - id: "urn:ux-app-patterns:file-manager:membership-change"
-    type: "Effect"
-    producedResources:
-      - id: "urn:ux-app-patterns:file-manager:membership-change-produced"
-        type: "EffectResource"
-        label: "File present in destination"
-    consumedResources:
-      - id: "urn:ux-app-patterns:file-manager:membership-change-consumed"
-        type: "EffectResource"
-        label: "File present in source folder"
+- id: urn:ux-app-patterns:file-manager:membership-change
+  type: Effect
+  producedResources:
+  - id: urn:ux-app-patterns:file-manager:membership-change-produced
+    type: EffectResource
+    label: File present in destination
+  consumedResources:
+  - id: urn:ux-app-patterns:file-manager:membership-change-consumed
+    type: EffectResource
+    label: File present in source folder
+- id: urn:ux-app-patterns:file-manager:name-change
+  type: Effect
+  label: File renamed
+  producedResources:
+  - id: urn:ux-app-patterns:file-manager:name-change-resource
+    type: EffectResource
+    label: File with new name
+- id: urn:ux-app-patterns:file-manager:deletion
+  type: Effect
+  label: Files removed from folder
+  consumedResources:
+  - id: urn:ux-app-patterns:file-manager:deletion-resource
+    type: EffectResource
+    label: File membership in source
+- id: urn:ux-app-patterns:file-manager:restoration
+  type: Effect
+  label: Deleted files restored
+  producedResources:
+  - id: urn:ux-app-patterns:file-manager:restoration-resource
+    type: EffectResource
+    label: Restored file membership
+- id: urn:ux-app-patterns:file-manager:folder-creation
+  type: Effect
+  label: Nested folder created
+  producedResources:
+  - id: urn:ux-app-patterns:file-manager:folder-creation-resource
+    type: EffectResource
+    label: New child folder

@@ -5,3 +5,11 @@
 .breadcrumb {
   overflow-wrap: anywhere;
 }
+
+.app :global(h1) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app :global(dialog) {
+  overflow-wrap: anywhere;
+}

@@ -100,3 +100,83 @@ test("last-row submenu stays visible and operable on a narrow screen", async ({
   await option.click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
+
+test("keyboard path from skip link through contextual move and destination visit", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Skip to content" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  for (const control of [
+    page.getByRole("button", { name: "New folder" }),
+    page.getByRole("treeitem", { name: "Documents", exact: true }),
+    page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "My drive" }),
+    page.getByRole("searchbox", { name: "Search files" }),
+    page.getByRole("combobox", { name: "Type", exact: true }),
+    page.getByRole("button", { name: "Oldest first" }),
+    page.getByRole("checkbox", { name: "Select all on this page" }),
+    page.getByRole("checkbox", { name: "Report.pdf", exact: true }),
+  ]) {
+    await page.keyboard.press("Tab");
+    await expect(control).toBeFocused();
+  }
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Actions for Report.pdf" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("menuitem", { name: "Details", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  await expect(
+    page.getByRole("menuitem", { name: "Choose destination…" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("combobox", { name: "Destination" }),
+  ).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Destination" })).toHaveValue(
+    "Archive",
+  );
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Cancel", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: "Move", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Files", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .getByRole("link", { name: "My drive" }),
+  ).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    page.getByRole("treeitem", { name: "Documents", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("treeitem", { name: "Archive", exact: true }),
+  ).toBeFocused();
+  await expect(
+    page
+      .getByRole("region", { name: "Archive files" })
+      .getByRole("listitem", { name: "Report.pdf" }),
+  ).toBeVisible();
+});

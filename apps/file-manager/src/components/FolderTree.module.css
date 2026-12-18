@@ -16,6 +16,7 @@
   background: var(--surface-panel);
 }
 .line {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   min-height: var(--control-height);

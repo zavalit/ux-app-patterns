@@ -138,3 +138,66 @@ test("invalid names and move conflicts preserve collection identity", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("listitem")).toHaveCount(2);
 });
+
+test("quick moves clamp the final page and prevent duplicate names in Archive", async ({
+  page,
+}) => {
+  await page.goto("/#Media");
+  await page.getByRole("button", { name: "Next page" }).click();
+  for (const name of ["Transcript.txt", "Credits.txt"]) {
+    await page.getByRole("button", { name: "Actions for " + name }).click();
+    await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+    await page
+      .getByRole("menuitem", { name: "Move to Archive", exact: true })
+      .click();
+  }
+  await expect(page.getByRole("listitem")).toHaveCount(4);
+  await expect(page.getByText("This folder is empty")).toHaveCount(0);
+  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Move to Archive", exact: true })
+    .click();
+  await page.getByRole("treeitem", { name: "Documents", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Move to Archive", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
+});
+
+test("undo waits for a conflicting name to be resolved after repeated mutations", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Actions for Notes.txt" }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  async function rename(from: string, to: string) {
+    await page.getByRole("button", { name: "Actions for " + from }).click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(to);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Rename", exact: true })
+      .click();
+  }
+  await rename("Report.pdf", "Notes.txt");
+  await expect(
+    page.getByRole("button", { name: "Undo delete" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Rename the conflicting file" }),
+  ).toBeVisible();
+  await rename("Notes.txt", "Report.pdf");
+  await page.getByRole("button", { name: "Undo delete" }).click();
+  await expect(
+    page.getByRole("listitem", { name: "Notes.txt", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("listitem", { name: "Report.pdf", exact: true }),
+  ).toHaveCount(1);
+});

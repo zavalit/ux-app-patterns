@@ -53,6 +53,13 @@
   let visible = $derived(matches.slice(page * 4, page * 4 + 4)),
     current = $derived(files.find((f) => f.id === subject)),
     targets = $derived(files.filter((f) => subjects.includes(f.id))),
+    undoConflict = $derived(
+      undoFiles.some((deleted) =>
+        files.some(
+          (f) => f.folder === deleted.folder && f.name === deleted.name,
+        ),
+      ),
+    ),
     moveConflict = $derived(
       targets.some((target) =>
         files.some(
@@ -126,7 +133,10 @@
     if (a === "Archive") {
       const file = files.find((f) => f.id === id);
       if (file) {
+        if (files.some((f) => f.folder === "Archive" && f.name === file.name))
+          return;
         file.folder = "Archive";
+        page = Math.min(page, Math.max(0, Math.ceil(matches.length / 4) - 1));
         selected = selected.filter((x) => x !== id);
         message = "Moved " + file.name + " to Archive";
         await tick();
@@ -138,7 +148,16 @@
     subject = id;
     subjects = id ? [id] : [...selected];
     name = a === "Rename" ? (files.find((f) => f.id === id)?.name ?? "") : "";
-    destination = folders.find((f) => f !== folder) ?? "";
+    destination =
+      folders.find(
+        (f) =>
+          f !== folder &&
+          !files.some(
+            (existing) =>
+              existing.folder === f &&
+              targets.some((target) => target.name === existing.name),
+          ),
+      ) ?? "";
     invoker = trigger;
     await tick();
     dialog.showModal();
@@ -202,240 +221,262 @@
   }
 </script>
 
-<Shell
-  name="File Manager"
-  title={overview ? "Drive overview" : folder.split("/").at(-1)!}
->
-  {#snippet nav()}<a href="#overview">Drive overview</a>
-    <a href="#Documents">Browse files</a>
-    <MenuButton
-      label="Go to folder"
-      items={folders.map((f) => ({
-        label: f,
-        href: "#" + encodeURIComponent(f),
-      }))}
-    />{/snippet}
-  {#snippet actions()}<Button
-      primary
-      onclick={(e) => open("New folder", 0, e.currentTarget)}
-    >
-      New folder
-    </Button>{/snippet}
-  {#if overview}<section class={s.panel}>
-      <h2>Folders</h2>
-      <ul class={styles.folders}>
-        {#each folders as f (f)}<li>
-            <a href={"#" + encodeURIComponent(f)}>{f}</a>
-          </li>{/each}
-      </ul>
-    </section>{:else}
-    <div class={s.columns}>
-      <aside class={s.side} aria-label="Drive">
-        <h2>My drive</h2>
-        <FolderTree {folders} current={folder} {declared} {navigationTree} />
-        <label>
-          Storage <meter
-            min="0"
-            max="200"
-            value={files.reduce((sum, f) => sum + f.size, 0)}
-          ></meter>
-        </label>
-      </aside>
-      <section class={s.panel} aria-label={folder + " files"}>
-        <nav class={styles.breadcrumb} aria-label="Breadcrumb">
-          <a href="#overview">My drive</a>
-          / {#each folder.split("/") as part, i (i)}{#if i === folder.split("/").length - 1}<span
-                aria-current="page"
-              >
-                {part}
-              </span>{:else}<a
-                href={"#" +
-                  encodeURIComponent(
-                    folder
-                      .split("/")
-                      .slice(0, i + 1)
-                      .join("/"),
-                  )}
-              >
-                {part}
-              </a>
-              /
-            {/if}{/each}
-        </nav>
-        <h2 tabindex="-1" bind:this={heading}>Files</h2>
-        <div class={s.row} role="search" aria-label="Files in current folder">
+<div class={styles.app}>
+  <Shell
+    name="File Manager"
+    title={overview ? "Drive overview" : folder.split("/").at(-1)!}
+  >
+    {#snippet nav()}<a href="#overview">Drive overview</a>
+      <a href="#Documents">Browse files</a>
+      <MenuButton
+        label="Go to folder"
+        items={folders.map((f) => ({
+          label: f,
+          href: "#" + encodeURIComponent(f),
+        }))}
+      />{/snippet}
+    {#snippet actions()}<Button
+        primary
+        onclick={(e) => open("New folder", 0, e.currentTarget)}
+      >
+        New folder
+      </Button>{/snippet}
+    {#if overview}<section class={s.panel}>
+        <h2>Folders</h2>
+        <ul class={styles.folders}>
+          {#each folders as f (f)}<li>
+              <a href={"#" + encodeURIComponent(f)}>{f}</a>
+            </li>{/each}
+        </ul>
+      </section>{:else}
+      <div class={s.columns}>
+        <aside class={s.side} aria-label="Drive">
+          <h2>My drive</h2>
+          <FolderTree {folders} current={folder} {declared} {navigationTree} />
           <label>
-            Search files <input
-              type="search"
-              value={query}
-              oninput={(e) => search(e.currentTarget.value)}
-            />
+            Storage <meter
+              min="0"
+              max="200"
+              value={files.reduce((sum, f) => sum + f.size, 0)}
+            ></meter>
           </label>
-          <Button disabled={!query} onclick={() => search("")}>
-            Clear search
-          </Button>
+        </aside>
+        <section class={s.panel} aria-label={folder + " files"}>
+          <nav class={styles.breadcrumb} aria-label="Breadcrumb">
+            <a href="#overview">My drive</a>
+            / {#each folder.split("/") as part, i (i)}{#if i === folder.split("/").length - 1}<span
+                  aria-current="page"
+                >
+                  {part}
+                </span>{:else}<a
+                  href={"#" +
+                    encodeURIComponent(
+                      folder
+                        .split("/")
+                        .slice(0, i + 1)
+                        .join("/"),
+                    )}
+                >
+                  {part}
+                </a>
+                /
+              {/if}{/each}
+          </nav>
+          <h2 tabindex="-1" bind:this={heading}>Files</h2>
+          <div class={s.row} role="search" aria-label="Files in current folder">
+            <label>
+              Search files <input
+                type="search"
+                value={query}
+                oninput={(e) => search(e.currentTarget.value)}
+              />
+            </label>
+            <Button disabled={!query} onclick={() => search("")}>
+              Clear search
+            </Button>
+            <label>
+              Type <select bind:value={filter} onchange={() => (page = 0)}>
+                <option>All</option>
+                <option>PDF</option>
+                <option>Text</option>
+              </select>
+            </label>
+            <Button onclick={() => (ascending = !ascending)}>
+              {ascending ? "Oldest first" : "Newest first"}
+            </Button>
+          </div>
           <label>
-            Type <select bind:value={filter} onchange={() => (page = 0)}>
-              <option>All</option>
-              <option>PDF</option>
-              <option>Text</option>
+            <input
+              type="checkbox"
+              checked={!!visible.length &&
+                visible.every((f) => selected.includes(f.id))}
+              indeterminate={visible.some((f) => selected.includes(f.id)) &&
+                !visible.every((f) => selected.includes(f.id))}
+              disabled={!visible.length}
+              onchange={selectPage}
+            />
+            Select all on this page
+          </label>
+          <div class={s.row} role="group" aria-label="Selected file actions">
+            <span>{selected.length} selected</span>
+            <Button
+              disabled={!selected.length}
+              onclick={(e) => open("Move", 0, e.currentTarget)}
+            >
+              Move selected
+            </Button>
+            <Button
+              disabled={!selected.length}
+              onclick={(e) => open("Delete", 0, e.currentTarget)}
+            >
+              Delete selected
+            </Button>
+          </div>
+          {#if loading}<p
+              role="status"
+              aria-label="Search progress"
+              aria-busy="true"
+            >
+              Searching…
+            </p>{:else if appliedQuery}<p
+              role="status"
+              aria-label="Search results"
+            >
+              {matches.length} matching files in {folder}
+            </p>{/if}{#if !visible.length}<p>
+              {query || filter !== "All"
+                ? "No matching files"
+                : "This folder is empty"}
+            </p>{:else}<FileList
+              files={visible}
+              {selected}
+              onselect={select}
+              onaction={open}
+              {activeDescendant}
+              archiveNames={files
+                .filter((f) => f.folder === "Archive")
+                .map((f) => f.name)}
+            />{/if}
+          {#if matches.length > 4}<div class={s.row}>
+              <Button disabled={page === 0} onclick={() => page--}>
+                Previous page
+              </Button>
+              <span>Page {page + 1}</span>
+              <Button
+                disabled={(page + 1) * 4 >= matches.length}
+                onclick={() => page++}
+              >
+                Next page
+              </Button>
+            </div>{/if}
+        </section>
+      </div>{/if}
+    <p role="status" class={s.notice}>{message}</p>
+    {#if undoFiles.length}<Button
+        disabled={undoConflict}
+        onclick={() => {
+          files = [...files, ...undoFiles];
+          undoFiles = [];
+          message = "Files restored";
+          heading?.focus();
+        }}
+      >
+        Undo delete
+      </Button>{/if}
+    {#if undoConflict}<p role="status">
+        Rename the conflicting file before undoing this deletion.
+      </p>{/if}
+    <dialog
+      bind:this={dialog}
+      role={action === "Delete" ? "alertdialog" : undefined}
+      aria-labelledby="file-action-title"
+      aria-describedby={action === "Delete" ? "delete-description" : undefined}
+      onkeydown={(e) => {
+        if (e.key !== "Tab") return;
+        const controls = [
+          ...e.currentTarget.querySelectorAll<HTMLElement>(
+            "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+          ),
+        ];
+        const first = controls[0],
+          last = controls.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }}
+      oncancel={(e) => {
+        e.preventDefault();
+        dismiss();
+      }}
+    >
+      <form
+        class={s.stack}
+        onsubmit={(e) => {
+          e.preventDefault();
+          commit();
+        }}
+      >
+        <h2 id="file-action-title">
+          {action}{current
+            ? " " + current.name
+            : subjects.length > 1
+              ? " " + subjects.length + " files"
+              : ""}
+        </h2>
+        {#if action === "Delete"}<p id="delete-description">
+            Delete {targets.length === 1
+              ? targets[0]?.name
+              : targets.length + " files"} from {folder}? You can undo this
+            deletion until the next delete.
+          </p>{/if}
+        {#if action === "Move"}<label>
+            Destination <select bind:value={destination}>
+              {#each folders.filter((f) => f !== folder) as f (f)}<option>
+                  {f}
+                </option>{/each}
             </select>
           </label>
-          <Button onclick={() => (ascending = !ascending)}>
-            {ascending ? "Oldest first" : "Newest first"}
-          </Button>
-        </div>
-        <label>
-          <input
-            type="checkbox"
-            checked={!!visible.length &&
-              visible.every((f) => selected.includes(f.id))}
-            indeterminate={visible.some((f) => selected.includes(f.id)) &&
-              !visible.every((f) => selected.includes(f.id))}
-            disabled={!visible.length}
-            onchange={selectPage}
-          />
-          Select all on this page
-        </label>
-        <div class={s.row} role="group" aria-label="Selected file actions">
-          <span>{selected.length} selected</span>
-          <Button
-            disabled={!selected.length}
-            onclick={(e) => open("Move", 0, e.currentTarget)}
+          {#if moveConflict}<p role="alert">
+              A file with this name already exists in the destination.
+            </p>{/if}{:else if action === "Rename" || action === "New folder"}<label
           >
-            Move selected
-          </Button>
-          <Button
-            disabled={!selected.length}
-            onclick={(e) => open("Delete", 0, e.currentTarget)}
-          >
-            Delete selected
-          </Button>
-        </div>
-        {#if loading}<p role="status">Searching…</p>{/if}{#if !visible.length}<p
-          >
-            {query || filter !== "All"
-              ? "No matching files"
-              : "This folder is empty"}
-          </p>{:else}<FileList
-            files={visible}
-            {selected}
-            onselect={select}
-            onaction={open}
-            {activeDescendant}
-          />{/if}
-        {#if matches.length > 4}<div class={s.row}>
-            <Button disabled={page === 0} onclick={() => page--}>
-              Previous page
-            </Button>
-            <span>Page {page + 1}</span>
-            <Button
-              disabled={(page + 1) * 4 >= matches.length}
-              onclick={() => page++}
+            Name <input required bind:value={name} />
+          </label>{:else if action === "Details" && current}<p>
+            {current.kind} · {current.size} KB · {current.folder}
+          </p>{/if}
+        <div class={s.row}>
+          <Button onclick={dismiss}>
+            {action === "Details" ? "Close" : "Cancel"}
+          </Button>{#if action !== "Details"}<Button
+              primary
+              type="submit"
+              disabled={(action === "Move" && (!destination || moveConflict)) ||
+                (action === "Rename" &&
+                  files.some(
+                    (f) =>
+                      f.id !== subject &&
+                      f.folder === folder &&
+                      f.name === name.trim(),
+                  )) ||
+                ((action === "Rename" || action === "New folder") &&
+                  (!name.trim() ||
+                    name.includes("/") ||
+                    (action === "New folder" &&
+                      overview &&
+                      ["overview", "content"].includes(name.trim())) ||
+                    (action === "New folder" &&
+                      folders.includes(
+                        overview ? name.trim() : folder + "/" + name.trim(),
+                      ))))}
             >
-              Next page
-            </Button>
-          </div>{/if}
-      </section>
-    </div>{/if}
-  <p role="status" class={s.notice}>{message}</p>
-  {#if undoFiles.length}<Button
-      onclick={() => {
-        files = [...files, ...undoFiles];
-        undoFiles = [];
-        message = "Files restored";
-        heading?.focus();
-      }}
-    >
-      Undo delete
-    </Button>{/if}
-  <dialog
-    bind:this={dialog}
-    role={action === "Delete" ? "alertdialog" : undefined}
-    aria-labelledby="file-action-title"
-    aria-describedby={action === "Delete" ? "delete-description" : undefined}
-    onkeydown={(e) => {
-      if (e.key !== "Tab") return;
-      const controls = [
-        ...e.currentTarget.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
-        ),
-      ];
-      const first = controls[0],
-        last = controls.at(-1);
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last?.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      }
-    }}
-    oncancel={(e) => {
-      e.preventDefault();
-      dismiss();
-    }}
-  >
-    <form
-      class={s.stack}
-      onsubmit={(e) => {
-        e.preventDefault();
-        commit();
-      }}
-    >
-      <h2 id="file-action-title">
-        {action}{current
-          ? " " + current.name
-          : subjects.length > 1
-            ? " " + subjects.length + " files"
-            : ""}
-      </h2>
-      {#if action === "Delete"}<p id="delete-description">
-          Delete {targets.length === 1
-            ? targets[0]?.name
-            : targets.length + " files"} from {folder}? You can undo this
-          deletion until the next delete.
-        </p>{/if}
-      {#if action === "Move"}<label>
-          Destination <select bind:value={destination}>
-            {#each folders.filter((f) => f !== folder) as f (f)}<option>
-                {f}
-              </option>{/each}
-          </select>
-        </label>
-        {#if moveConflict}<p role="alert">
-            A file with this name already exists in the destination.
-          </p>{/if}{:else if action === "Rename" || action === "New folder"}<label
-        >
-          Name <input required bind:value={name} />
-        </label>{:else if action === "Details" && current}<p>
-          {current.kind} · {current.size} KB · {current.folder}
-        </p>{/if}
-      <div class={s.row}>
-        <Button onclick={dismiss}>
-          {action === "Details" ? "Close" : "Cancel"}
-        </Button>{#if action !== "Details"}<Button
-            primary
-            type="submit"
-            disabled={(action === "Move" && (!destination || moveConflict)) ||
-              (action === "Rename" &&
-                files.some(
-                  (f) =>
-                    f.id !== subject &&
-                    f.folder === folder &&
-                    f.name === name.trim(),
-                )) ||
-              ((action === "Rename" || action === "New folder") &&
-                (!name.trim() ||
-                  name.includes("/") ||
-                  (action === "New folder" &&
-                    folders.includes(
-                      overview ? name.trim() : folder + "/" + name.trim(),
-                    ))))}
-          >
-            {action === "New folder" ? "Create" : action}
-          </Button>{/if}
-      </div>
-    </form>
-  </dialog>
-</Shell>
+              {action === "New folder" ? "Create" : action}
+            </Button>{/if}
+        </div>
+      </form>
+    </dialog>
+  </Shell>
+</div>

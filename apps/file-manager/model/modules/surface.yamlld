@@ -1,31 +1,145 @@
 '@context':
-  - "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld"
-  - "https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld"
-  - "https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld"
-id: "urn:ux-app-patterns:file-manager:document-surface"
-type: "UJGDocument"
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+id: urn:ux-app-patterns:file-manager:document-surface
+type: UJGDocument
 nodes:
-  - id: "urn:ux-app-patterns:file-manager:surface-documents"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:documents"
-  - id: "urn:ux-app-patterns:file-manager:surface-archive"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:archive"
-  - id: "urn:ux-app-patterns:file-manager:surface-file"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:file"
-  - id: "urn:ux-app-patterns:file-manager:surface-used"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:used"
-  - id: "urn:ux-app-patterns:file-manager:surface-overview"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:overview"
-  - id: "urn:ux-app-patterns:file-manager:surface-cmd-offer-move"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:cmd-offer-move"
-  - id: "urn:ux-app-patterns:file-manager:surface-cmd-commit-move"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:cmd-commit-move"
-  - id: "urn:ux-app-patterns:file-manager:surface-destination"
-    type: "Surface"
-    graphNode: "urn:ux-app-patterns:file-manager:destination"
+- id: urn:ux-app-patterns:file-manager:surface-documents
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-archive
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-research
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-media
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-listing
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:listing
+- id: urn:ux-app-patterns:file-manager:surface-file
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file
+- id: urn:ux-app-patterns:file-manager:surface-used
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:used
+- id: urn:ux-app-patterns:file-manager:surface-overview
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:overview
+- id: urn:ux-app-patterns:file-manager:surface-searching
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:searching
+- id: urn:ux-app-patterns:file-manager:surface-results
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:results
+- id: urn:ux-app-patterns:file-manager:surface-destination
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:destination
+- id: urn:ux-app-patterns:file-manager:surface-rename-form
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:rename-form
+- id: urn:ux-app-patterns:file-manager:surface-delete-confirmation
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:delete-confirmation
+- id: urn:ux-app-patterns:file-manager:surface-folder-name
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-name
+- id: urn:ux-app-patterns:file-manager:surface-file-details
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file-details
+- id: urn:ux-app-patterns:file-manager:surface-cmd-offer-move
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-offer-move
+- id: urn:ux-app-patterns:file-manager:surface-cmd-commit-move
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-commit-move
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-move
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-move
+- id: urn:ux-app-patterns:file-manager:surface-cmd-commit-rename
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-commit-rename
+- id: urn:ux-app-patterns:file-manager:surface-cmd-commit-delete
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-commit-delete
+- id: urn:ux-app-patterns:file-manager:surface-cmd-commit-create
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-commit-create
+- id: urn:ux-app-patterns:file-manager:surface-cmd-create-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-create-folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-undo-delete
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-undo-delete
+- id: urn:ux-app-patterns:file-manager:surface-cmd-search
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-search
+- id: urn:ux-app-patterns:file-manager:surface-cmd-filter
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-filter
+- id: urn:ux-app-patterns:file-manager:surface-cmd-sort-oldest
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-sort
+- id: urn:ux-app-patterns:file-manager:surface-cmd-sort-newest
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-sort
+- id: urn:ux-app-patterns:file-manager:surface-cmd-next-page
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-next-page
+- id: urn:ux-app-patterns:file-manager:surface-cmd-previous-page
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-previous-page
+- id: urn:ux-app-patterns:file-manager:surface-cmd-clear-search
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-clear-search
+- id: urn:ux-app-patterns:file-manager:surface-cmd-select-many
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-select-many
+- id: urn:ux-app-patterns:file-manager:surface-cmd-move-selected
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-move-selected
+- id: urn:ux-app-patterns:file-manager:surface-cmd-delete-selected
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-delete-selected
+- id: urn:ux-app-patterns:file-manager:surface-cmd-leave-browser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-leave-browser
+- id: urn:ux-app-patterns:file-manager:surface-cmd-reenter-browser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-reenter-browser
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-details
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-details
+- id: urn:ux-app-patterns:file-manager:surface-cmd-close-details
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-close-details
+- id: urn:ux-app-patterns:file-manager:surface-cmd-offer-delete
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-offer-delete
+- id: urn:ux-app-patterns:file-manager:surface-cmd-offer-rename
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-offer-rename
+- id: urn:ux-app-patterns:file-manager:surface-cmd-quick-archive
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-quick-archive
+- id: urn:ux-app-patterns:file-manager:surface-file-controls
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file
+- id: urn:ux-app-patterns:file-manager:surface-current-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-select-file
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-select-file
+- id: urn:ux-app-patterns:file-manager:surface-cmd-deselect-file
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-deselect-file

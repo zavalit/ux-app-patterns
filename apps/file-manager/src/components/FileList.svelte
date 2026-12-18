@@ -8,12 +8,14 @@
     onselect,
     onaction,
     activeDescendant = false,
+    archiveNames = [],
   }: {
     files: FileItem[];
     selected: number[];
     onselect: (id: number) => void;
     onaction: (name: string, id: number) => void;
     activeDescendant?: boolean;
+    archiveNames?: string[];
   } = $props();
 </script>
 
@@ -42,7 +44,8 @@
               },
               {
                 label: "Move to Archive",
-                disabled: file.folder === "Archive",
+                disabled:
+                  file.folder === "Archive" || archiveNames.includes(file.name),
                 run: () => onaction("Archive", file.id),
               },
             ],

@@ -4,6 +4,27 @@ for (const route of ["folders", "overview"] as const) {
   test("move and revisit via " + route, async ({ page }) => {
     await page.goto("/");
     const doc = page.getByRole("region", { name: "Documents files" });
+    const tree = page.getByRole("tree", { name: "Folders" });
+    const originalTree = await tree.elementHandle();
+    const meter = page.getByRole("meter", { name: "Storage" });
+    const originalMeter = await meter.elementHandle();
+    const storage = await meter.getAttribute("value");
+    const folderCollection = node("file-manager", "graph", "folders");
+    expect(folderCollection.memberState).toBe(
+      node("file-manager", "graph", "folder").id,
+    );
+    expect(node("file-manager", "graph", "open-folder").from).toBe(
+      folderCollection.memberState,
+    );
+    expect(node("file-manager", "graph", "open-folder").to).toBe(
+      folderCollection.memberState,
+    );
+    expect(node("file-manager", "graph", "leave-browser").from).toBe(
+      node("file-manager", "graph", "browser").id,
+    );
+    expect(node("file-manager", "graph", "reenter-browser").toEntry).toBe(
+      node("file-manager", "graph", "entry-browse").id,
+    );
     const moveModel = node(
       "file-manager",
       "observability",
@@ -49,15 +70,26 @@ for (const route of ["folders", "overview"] as const) {
         .getByRole("region", { name: "Archive files" })
         .getByRole("listitem", { name: "Report.pdf" }),
     ).toBeVisible();
+    expect(
+      await meter.evaluate((el, original) => el === original, originalMeter),
+    ).toBe(true);
+    await expect(meter).toHaveAttribute("value", storage!);
     if (route === "overview") {
       await page.getByRole("link", { name: "Drive overview" }).click();
       await expect(page.getByRole("tree", { name: "Folders" })).toHaveCount(0);
       await page.getByRole("link", { name: "Browse files" }).click();
+      expect(
+        await tree.evaluate((el, original) => el === original, originalTree),
+      ).toBe(false);
     } else
       await page
         .getByRole("tree", { name: "Folders" })
         .getByRole("treeitem", { name: "Documents", exact: true })
         .click();
+    if (route === "folders")
+      expect(
+        await tree.evaluate((el, original) => el === original, originalTree),
+      ).toBe(true);
     await expect(doc.getByRole("listitem")).toHaveCount(1);
     await expect(
       doc.getByRole("listitem", { name: "Notes.txt" }),
@@ -76,4 +108,32 @@ test("active descendant menu exposes the focused command", async ({ page }) => {
   );
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
+});
+
+test("single-file move cancellation, Back/Forward and obsolete searches preserve data", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Choose destination…" }).click();
+  await page
+    .getByRole("combobox", { name: "Destination" })
+    .selectOption("Archive");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Actions for Report.pdf" }),
+  ).toBeFocused();
+  await page.getByRole("searchbox", { name: "Search files" }).fill("Report");
+  await page.getByRole("treeitem", { name: "Archive", exact: true }).click();
+  await page.clock.runFor(250);
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await expect(
+    page.getByRole("searchbox", { name: "Search files" }),
+  ).toHaveValue("");
+  await page.goBack();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await page.goForward();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
 });

@@ -96,3 +96,24 @@ for (const url of ["/", "/declared-tree/", "/navigation-tree/"]) {
     },
   );
 }
+
+test("computed accessibility hierarchy exposes actual parent and child levels", async ({
+  page,
+}) => {
+  await page.goto("/#Documents%2FResearch%2FDrafts");
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  for (const [name, level] of [
+    ["Documents", 1],
+    ["Research", 2],
+    ["Drafts", 3],
+  ] as const) {
+    const item = nodes.find(
+      (n) => n.role?.value === "treeitem" && n.name?.value === name,
+    );
+    expect(item?.properties?.find((p) => p.name === "level")?.value.value).toBe(
+      level,
+    );
+  }
+  await session.detach();
+});
