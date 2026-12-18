@@ -1,15 +1,233 @@
+.app :global(main) {
+  padding-block: 1.5rem;
+}
+.app :global(h1) {
+  font-size: 2rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app :global(main > div:first-child) {
+  margin-bottom: 1.25rem;
+}
+.app :global(dialog) {
+  overflow-wrap: anywhere;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.sidebar {
+  padding: 0.5rem 1rem 0.5rem 0;
+  border-right: 1px solid var(--border-color);
+}
+.sidebar h2 {
+  font: inherit;
+  font-weight: 650;
+  margin-bottom: 0.5rem;
+}
+.sidebar > label {
+  margin-top: 1.25rem;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+.sidebar meter {
+  width: 100%;
+}
+.contents {
+  min-width: 0;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+}
+.folderHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--type-small);
+}
+.breadcrumb [aria-current] {
+  font-weight: 650;
+}
+.toolbar {
+  background: var(--surface-page);
+  border-block: 1px solid var(--border-color);
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: end;
+}
+.search,
+.viewControls,
+.bulkActions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.search {
+  flex: 1 1 18rem;
+}
+.search label {
+  flex: 1;
+  min-width: 0;
+}
+.search input {
+  width: 100%;
+  min-width: 0;
+}
+.viewControls {
+  flex-wrap: wrap;
+}
+.toolbar label {
+  font-size: var(--type-small);
+}
+.viewControls label {
+  display: grid;
+  gap: 0.25rem;
+}
+.selection {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.bulkActions {
+  flex: 1;
+  flex-wrap: wrap;
+  font-size: var(--type-small);
+}
+.bulkActions > span {
+  flex: 1 1 12rem;
+}
+.toolbar button {
+  font-size: var(--type-small);
+  padding: 0.4rem 0.6rem;
+}
+.hint {
+  color: var(--text-secondary);
+  font-size: var(--type-small);
+}
+.contents > p,
+.contents > div:last-child:not(.folderHeader, .toolbar) {
+  padding: 0.75rem 1rem;
+}
+.feedback:not(:empty) {
+  margin-block: 1rem 0.5rem;
+}
+.affectedFiles {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1.5rem;
+  max-height: 12rem;
+  overflow: auto;
+}
 .folders {
   margin: 0;
   padding-inline-start: var(--space-lg);
 }
-.breadcrumb {
-  overflow-wrap: anywhere;
+.folderToggle {
+  display: none;
 }
-
-.app :global(h1) {
-  min-width: 0;
-  overflow-wrap: anywhere;
+@media (max-width: 900px) {
+  .longLabel {
+    display: none;
+  }
+  .selection > label {
+    flex-basis: 100%;
+  }
+  .workspace {
+    grid-template-columns: 10.5rem minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .search {
+    flex-basis: 100%;
+  }
+  .bulkActions > span {
+    flex-basis: 9rem;
+  }
 }
-.app :global(dialog) {
-  overflow-wrap: anywhere;
+@media (max-width: 600px) {
+  .app :global(header) {
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .app :global(header nav) {
+    gap: 0.5rem 1rem;
+    font-size: var(--type-small);
+  }
+  .app :global(main) {
+    padding: 1rem;
+  }
+  .app :global(h1) {
+    font-size: 1.75rem;
+  }
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .folderToggle {
+    display: block;
+    font-size: var(--type-small);
+  }
+  .sidebar {
+    display: none;
+    max-height: 16rem;
+    overflow: auto;
+    width: 100%;
+    border: 1px solid var(--border-color);
+    padding: 0.75rem;
+    border-radius: var(--border-radius);
+  }
+  .navOpen {
+    display: block;
+  }
+  .contents {
+    width: 100%;
+  }
+  .folderHeader,
+  .toolbar {
+    padding: 0.75rem;
+  }
+  .folderHeader > button {
+    flex-shrink: 0;
+    font-size: var(--type-small);
+  }
+  .search {
+    flex-basis: 100%;
+  }
+  .search label {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .search > button {
+    align-self: end;
+  }
+  .viewControls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .selection {
+    gap: 0.5rem;
+  }
+  .bulkActions {
+    flex-basis: 100%;
+    gap: 0.4rem;
+  }
+  .bulkActions > span {
+    flex-basis: 100%;
+  }
 }

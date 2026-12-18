@@ -32,6 +32,7 @@
       <span class={styles.meta}>{file.size} KB</span>
       <MenuButton
         label={"Actions for " + file.name}
+        compact
         {activeDescendant}
         items={[
           { label: "Details", run: () => onaction("Details", file.id) },
@@ -46,6 +47,12 @@
                 label: "Move to Archive",
                 disabled:
                   file.folder === "Archive" || archiveNames.includes(file.name),
+                description:
+                  file.folder === "Archive"
+                    ? "Already in Archive"
+                    : archiveNames.includes(file.name)
+                      ? "Archive already contains this name"
+                      : undefined,
                 run: () => onaction("Archive", file.id),
               },
             ],

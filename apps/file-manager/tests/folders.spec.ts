@@ -81,10 +81,6 @@ for (const url of ["/", "/declared-tree/", "/navigation-tree/"]) {
       if (url === "/navigation-tree/") {
         await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
         await page.keyboard.press("Tab");
-        await expect(
-          page.getByRole("button", { name: "New folder" }),
-        ).toBeFocused();
-        await page.keyboard.press("Tab");
         await expect(archive).toBeFocused();
       } else await expect(archive).toBeFocused();
       await page.keyboard.press("Tab");
@@ -101,6 +97,9 @@ test("computed accessibility hierarchy exposes actual parent and child levels", 
   page,
 }) => {
   await page.goto("/#Documents%2FResearch%2FDrafts");
+  await expect(
+    page.getByRole("treeitem", { name: "Drafts", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   const session = await page.context().newCDPSession(page);
   const { nodes } = await session.send("Accessibility.getFullAXTree");
   for (const [name, level] of [

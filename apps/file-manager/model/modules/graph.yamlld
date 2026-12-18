@@ -208,23 +208,31 @@ nodes:
             subjourneys:
             - urn:ux-app-patterns:file-manager:delete
           transitions:
+          # Addressing a concrete member does not check it. Contextual operations
+          # below start at that member regardless of its observable checkbox state.
+          - id: urn:ux-app-patterns:file-manager:address-file
+            type: Transition
+            label: Address a file in the current listing
+            from: urn:ux-app-patterns:file-manager:listing
+            to: urn:ux-app-patterns:file-manager:file
+          - id: urn:ux-app-patterns:file-manager:address-result
+            type: Transition
+            label: Address a file in the search results
+            from: urn:ux-app-patterns:file-manager:results
+            to: urn:ux-app-patterns:file-manager:file
           - id: urn:ux-app-patterns:file-manager:select-file
             type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
+            from: urn:ux-app-patterns:file-manager:file
             to: urn:ux-app-patterns:file-manager:file
             command:
               id: urn:ux-app-patterns:file-manager:cmd-select-file
               type: Command
-              label: Select file
-          - id: urn:ux-app-patterns:file-manager:select-result
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:results
-            to: urn:ux-app-patterns:file-manager:file
-            command: urn:ux-app-patterns:file-manager:cmd-select-file
+              label: Select file for bulk operations
           - id: urn:ux-app-patterns:file-manager:deselect-file
             type: Transition
             from: urn:ux-app-patterns:file-manager:file
-            to: urn:ux-app-patterns:file-manager:listing
+            to: urn:ux-app-patterns:file-manager:file
+            condition: urn:ux-app-patterns:file-manager:selected-file
             command:
               id: urn:ux-app-patterns:file-manager:cmd-deselect-file
               type: Command

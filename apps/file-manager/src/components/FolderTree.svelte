@@ -4,11 +4,13 @@
   let {
     folders,
     current,
+    revealFolder = "",
     declared = false,
     navigationTree = false,
   }: {
     folders: string[];
     current: string;
+    revealFolder?: string;
     declared?: boolean;
     navigationTree?: boolean;
   } = $props();
@@ -18,6 +20,20 @@
   const parent = (f: string) => f.split("/").slice(0, -1).join("/");
   const name = (f: string) => f.split("/").at(-1)!;
   const children = (p: string) => folders.filter((f) => parent(f) === p);
+  $effect(() => {
+    const ancestors = revealFolder
+      .split("/")
+      .slice(0, -1)
+      .map((_, i) =>
+        revealFolder
+          .split("/")
+          .slice(0, i + 1)
+          .join("/"),
+      );
+    untrack(() => {
+      expanded = [...new Set([...expanded, ...ancestors])];
+    });
+  });
   let visible = $derived.by(() => {
     const list: string[] = [];
     function visit(p: string) {

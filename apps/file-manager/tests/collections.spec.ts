@@ -35,9 +35,11 @@ test("nested context, search loading/results/clear, filter and sort", async ({
   await page
     .getByRole("combobox", { name: "Type", exact: true })
     .selectOption("All");
-  await page.getByRole("button", { name: "Oldest first" }).click();
+  await page
+    .getByRole("combobox", { name: "Sort by name" })
+    .selectOption("false");
   await expect(region.getByRole("listitem").first()).toHaveAccessibleName(
-    "Notes.txt",
+    "Report.pdf",
   );
   await search.fill("nothing");
   await page.clock.runFor(200);
@@ -87,9 +89,7 @@ test("mixed selection recalls partial selection and bulk move/delete can cancel 
     .getByRole("button", { name: "Move", exact: true })
     .click();
   await expect(page.getByText("This folder is empty")).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Files", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await page.getByRole("treeitem", { name: "Archive", exact: true }).click();
   await all.check();
   await page.getByRole("button", { name: "Delete selected" }).click();
@@ -144,7 +144,7 @@ test("quick moves clamp the final page and prevent duplicate names in Archive", 
 }) => {
   await page.goto("/#Media");
   await page.getByRole("button", { name: "Next page" }).click();
-  for (const name of ["Transcript.txt", "Credits.txt"]) {
+  for (const name of ["Summary.pdf", "Transcript.txt"]) {
     await page.getByRole("button", { name: "Actions for " + name }).click();
     await page.getByRole("menuitem", { name: "Move", exact: true }).click();
     await page
@@ -190,9 +190,12 @@ test("undo waits for a conflicting name to be resolved after repeated mutations"
     page.getByRole("button", { name: "Undo delete" }),
   ).toBeDisabled();
   await expect(
-    page.getByRole("status").filter({ hasText: "Rename the conflicting file" }),
+    page.getByRole("status").filter({ hasText: "Cannot restore" }),
   ).toBeVisible();
   await rename("Notes.txt", "Report.pdf");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Cannot restore" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Undo delete" }).click();
   await expect(
     page.getByRole("listitem", { name: "Notes.txt", exact: true }),

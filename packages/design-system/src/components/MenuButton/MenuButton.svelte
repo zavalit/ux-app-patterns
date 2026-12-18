@@ -4,6 +4,7 @@
     run?: () => void;
     href?: string;
     disabled?: boolean;
+    description?: string;
     checked?: boolean;
     role?: "menuitemcheckbox" | "menuitemradio";
     children?: MenuAction[];
@@ -15,6 +16,7 @@
   import styles from "./MenuButton.module.css";
   let {
     label,
+    compact = false,
     items,
     activeDescendant = false,
     menubar = false,
@@ -24,6 +26,7 @@
     onside,
   }: {
     label: string;
+    compact?: boolean;
     items: MenuAction[];
     activeDescendant?: boolean;
     menubar?: boolean;
@@ -41,17 +44,36 @@
     active = $state(0),
     branch = $state(-1),
     child = $state(0);
+  let stacked = $state(false);
   function position(panel: HTMLElement, anchor: HTMLElement, side = false) {
     const box = anchor.getBoundingClientRect(),
       size = panel.getBoundingClientRect();
-    const left = side
-      ? box.right + size.width <= innerWidth
-        ? box.right
-        : box.left - size.width
-      : box.left;
-    const top = side
-      ? box.top
-      : box.bottom + size.height <= innerHeight
+    if (side) {
+      const parent = popup.getBoundingClientRect();
+      // When neither side fits, replace the parent view with a nested menu.
+      // The parent remains open so Escape/Left can restore its exact focus.
+      stacked =
+        parent.right + size.width + 4 > innerWidth &&
+        parent.left - size.width - 4 < 0;
+      panel.style.left =
+        (stacked
+          ? Math.max(4, Math.min(innerWidth - size.width - 4, parent.left))
+          : parent.right + size.width + 4 <= innerWidth
+            ? parent.right + 4
+            : parent.left - size.width - 4) + "px";
+      panel.style.top =
+        Math.max(
+          4,
+          Math.min(
+            innerHeight - size.height - 4,
+            stacked ? parent.top : box.top,
+          ),
+        ) + "px";
+      return;
+    }
+    const left = box.left;
+    const top =
+      box.bottom + size.height <= innerHeight
         ? box.bottom
         : box.top - size.height;
     panel.style.left =
@@ -61,7 +83,7 @@
   }
   function highlight(i: number, nested = false) {
     const count = nested
-      ? (items[branch]?.children?.length ?? 0)
+      ? (items[branch]?.children?.length ?? 0) + (stacked ? 1 : 0)
       : items.length;
     if (!count) return;
     const next = (i + count) % count;
@@ -83,11 +105,15 @@
     position(popup, trigger);
     highlight(i);
   }
-  function collapse(restore = true) {
+  async function collapse(restore = true) {
     if (branch < 0) return;
     sub?.hidePopover();
     branch = -1;
-    if (restore) highlight(active);
+    stacked = false;
+    if (restore) {
+      await tick();
+      highlight(active);
+    }
   }
   function close(restore = true) {
     collapse(false);
@@ -102,9 +128,15 @@
     await tick();
     sub?.showPopover();
     if (sub) position(sub, buttons[i], true);
+    await tick();
+    if (sub) position(sub, buttons[i], true);
     highlight(0, true);
   }
   function choose(i: number, nested = false) {
+    if (nested && stacked && i === items[branch]?.children?.length) {
+      collapse();
+      return;
+    }
     const item = nested ? items[branch]?.children?.[i] : items[i];
     if (!item || item.disabled) return;
     if (item.children) {
@@ -123,7 +155,12 @@
       return;
     }
     const index = nested ? child : active;
-    const list = nested ? (items[branch]?.children ?? []) : items;
+    const list = nested
+      ? [
+          ...(items[branch]?.children ?? []),
+          ...(stacked ? [{ label: "Back" }] : []),
+        ]
+      : items;
     if (k === "ArrowDown") highlight(index + 1, nested);
     else if (k === "ArrowUp") highlight(index - 1, nested);
     else if (k === "Home") highlight(0, nested);
@@ -148,10 +185,16 @@
   }
   $effect(() => {
     if (!opened) return;
-    function align() {
+    async function align() {
       position(popup, trigger);
-      if (branch >= 0 && sub?.matches(":popover-open"))
+      if (branch >= 0 && sub?.matches(":popover-open")) {
         position(sub, buttons[branch], true);
+        await tick();
+        if (branch < 0 || !sub?.matches(":popover-open")) return;
+        position(sub, buttons[branch], true);
+        if (!stacked && child >= (items[branch].children?.length ?? 0))
+          highlight((items[branch].children?.length ?? 1) - 1, true);
+      }
     }
     window.addEventListener("resize", align);
     window.addEventListener("scroll", align, true);
@@ -170,6 +213,7 @@
   tabindex={tabIndex}
   onfocus={ontriggerfocus}
   aria-haspopup="menu"
+  aria-label={compact ? label : undefined}
   aria-expanded={opened}
   aria-controls={id}
   onclick={() => (opened ? close() : open())}
@@ -181,12 +225,13 @@
     }
   }}
 >
-  {label}
+  {#if compact}<span aria-hidden="true">⋯</span>{:else}{label}{/if}
 </button>
 <div
   bind:this={popup}
   {id}
   class={styles.menu}
+  class:stacked
   popover="auto"
   role="menu"
   aria-label={label}
@@ -244,9 +289,27 @@
           role={item.role ?? "menuitem"}
           aria-checked={item.checked}
           aria-disabled={item.disabled || undefined}
+          aria-label={item.description ? item.label : undefined}
+          aria-describedby={item.description
+            ? id + "-sub-description-" + i
+            : undefined}
           onclick={() => choose(i, true)}
         >
-          {item.label}
+          {item.label}{#if item.description}<small
+              id={id + "-sub-description-" + i}
+            >
+              {item.description}
+            </small>{/if}
         </button>{/each}
+      {#if stacked}<button
+          bind:this={subButtons[items[branch].children!.length]}
+          id={id + "-sub-" + items[branch].children!.length}
+          class:active={child === items[branch].children!.length}
+          tabindex="-1"
+          role="menuitem"
+          onclick={() => collapse()}
+        >
+          ‹ Back
+        </button>{/if}
     </div>{/if}
 </div>

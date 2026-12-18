@@ -166,15 +166,7 @@ nodes:
   type: Message
   messageMeta: urn:ux-app-patterns:file-manager:text-20
   locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Oldest first
-- id: urn:ux-app-patterns:file-manager:text-21
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-21-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-21
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Newest first
+  messageValue: Sort by name
 - id: urn:ux-app-patterns:file-manager:text-22
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en

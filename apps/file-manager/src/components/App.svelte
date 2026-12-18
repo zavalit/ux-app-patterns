@@ -28,6 +28,8 @@
     ascending = $state(true),
     page = $state(0),
     loading = $state(false);
+  let folderNavOpen = $state(false),
+    revealFolder = $state("");
   let action = $state(""),
     subject = $state(0),
     name = $state(""),
@@ -48,28 +50,68 @@
           f.name.toLowerCase().includes(appliedQuery.toLowerCase()) &&
           (filter === "All" || f.kind === filter),
       )
-      .sort((a, b) => (ascending ? a.id - b.id : b.id - a.id)),
+      .sort(
+        (a, b) => (ascending ? 1 : -1) * a.name.localeCompare(b.name, "en"),
+      ),
   );
   let visible = $derived(matches.slice(page * 4, page * 4 + 4)),
     current = $derived(files.find((f) => f.id === subject)),
     targets = $derived(files.filter((f) => subjects.includes(f.id))),
+    hiddenSelected = $derived(
+      selected.filter((id) => !visible.some((f) => f.id === id)).length,
+    ),
+    recalled = $derived(
+      lastPartial.filter((id) => visible.some((f) => f.id === id)),
+    ),
+    willRecall = $derived(
+      !!visible.length &&
+        !visible.some((f) => selected.includes(f.id)) &&
+        !!recalled.length,
+    ),
     undoConflict = $derived(
-      undoFiles.some((deleted) =>
-        files.some(
-          (f) => f.folder === deleted.folder && f.name === deleted.name,
-        ),
+      undoFiles.some(
+        (deleted) =>
+          files.some(
+            (f) => f.folder === deleted.folder && f.name === deleted.name,
+          ) || folders.includes(deleted.folder + "/" + deleted.name),
       ),
     ),
     moveConflict = $derived(
-      targets.some((target) =>
-        files.some(
-          (f) =>
-            f.folder === destination &&
-            f.name === target.name &&
-            !subjects.includes(f.id),
-        ),
+      targets.some(
+        (target) =>
+          files.some(
+            (f) =>
+              f.folder === destination &&
+              f.name === target.name &&
+              !subjects.includes(f.id),
+          ) || folders.includes(destination + "/" + target.name),
       ),
     );
+  let nameError = $derived.by(() => {
+    if (action !== "Rename" && action !== "New folder") return "";
+    const value = name.trim();
+    if (!value) return "Enter a name.";
+    if (value === "." || value === ".." || /[/\\\\\u0000-\u001f]/.test(value))
+      return "Use a name without slashes or control characters; . and .. are not valid names.";
+    if (
+      action === "New folder" &&
+      overview &&
+      ["overview", "content"].includes(value)
+    )
+      return "This name is reserved. Choose another name.";
+    const parent = overview ? "" : folder;
+    if (
+      folders.includes(parent ? parent + "/" + value : value) ||
+      files.some(
+        (f) =>
+          f.folder === parent &&
+          f.name === value &&
+          (action !== "Rename" || f.id !== subject),
+      )
+    )
+      return "A file or folder with this name already exists here.";
+    return "";
+  });
   function navigate() {
     let decoded;
     try {
@@ -92,6 +134,8 @@
     clearTimeout(timer);
   }
   onMount(() => {
+    heading = document.querySelector("main h1") as HTMLHeadingElement;
+    heading?.setAttribute("tabindex", "-1");
     navigate();
     window.addEventListener("hashchange", navigate);
     return () => {
@@ -133,7 +177,11 @@
     if (a === "Archive") {
       const file = files.find((f) => f.id === id);
       if (file) {
-        if (files.some((f) => f.folder === "Archive" && f.name === file.name))
+        if (
+          file.folder === "Archive" ||
+          files.some((f) => f.folder === "Archive" && f.name === file.name) ||
+          folders.includes("Archive/" + file.name)
+        )
           return;
         file.folder = "Archive";
         page = Math.min(page, Math.max(0, Math.ceil(matches.length / 4) - 1));
@@ -152,6 +200,7 @@
       folders.find(
         (f) =>
           f !== folder &&
+          !targets.some((target) => folders.includes(f + "/" + target.name)) &&
           !files.some(
             (existing) =>
               existing.folder === f &&
@@ -173,6 +222,15 @@
     else heading?.focus();
   }
   async function commit() {
+    if (
+      nameError ||
+      (action === "Move" &&
+        (!folders.includes(destination) ||
+          destination === folder ||
+          moveConflict)) ||
+      ((action === "Move" || action === "Delete") && !targets.length)
+    )
+      return;
     const file = current;
     if (action === "Move" && targets.length && !moveConflict) {
       // Single and multi-selection share the same domain operation.
@@ -197,10 +255,9 @@
       message = "Renamed to " + file.name;
     }
     if (action === "New folder") {
-      folders = [
-        ...folders,
-        overview ? name.trim() : folder + "/" + name.trim(),
-      ];
+      revealFolder = overview ? name.trim() : folder + "/" + name.trim();
+      folders = [...folders, revealFolder];
+      folderNavOpen = true;
       message = "Created " + name.trim();
     }
     selected = selected.filter((id) =>
@@ -235,24 +292,44 @@
           href: "#" + encodeURIComponent(f),
         }))}
       />{/snippet}
-    {#snippet actions()}<Button
-        primary
-        onclick={(e) => open("New folder", 0, e.currentTarget)}
-      >
-        New folder
-      </Button>{/snippet}
     {#if overview}<section class={s.panel}>
-        <h2>Folders</h2>
+        <div class={styles.folderHeader}>
+          <h2>Folders</h2>
+          <Button
+            primary
+            onclick={(e) => open("New folder", 0, e.currentTarget)}
+          >
+            New folder
+          </Button>
+        </div>
         <ul class={styles.folders}>
           {#each folders as f (f)}<li>
               <a href={"#" + encodeURIComponent(f)}>{f}</a>
             </li>{/each}
         </ul>
       </section>{:else}
-      <div class={s.columns}>
-        <aside class={s.side} aria-label="Drive">
+      <div class={styles.workspace}>
+        <button
+          class={styles.folderToggle}
+          aria-expanded={folderNavOpen}
+          aria-controls="folder-navigation"
+          onclick={() => (folderNavOpen = !folderNavOpen)}
+        >
+          Folders {folderNavOpen ? "▴" : "▾"}
+        </button>
+        <aside
+          id="folder-navigation"
+          class={[styles.sidebar, folderNavOpen && styles.navOpen]}
+          aria-label="Drive"
+        >
           <h2>My drive</h2>
-          <FolderTree {folders} current={folder} {declared} {navigationTree} />
+          <FolderTree
+            {folders}
+            current={folder}
+            {revealFolder}
+            {declared}
+            {navigationTree}
+          />
           <label>
             Storage <meter
               min="0"
@@ -261,76 +338,129 @@
             ></meter>
           </label>
         </aside>
-        <section class={s.panel} aria-label={folder + " files"}>
-          <nav class={styles.breadcrumb} aria-label="Breadcrumb">
-            <a href="#overview">My drive</a>
-            / {#each folder.split("/") as part, i (i)}{#if i === folder.split("/").length - 1}<span
-                  aria-current="page"
-                >
-                  {part}
-                </span>{:else}<a
-                  href={"#" +
-                    encodeURIComponent(
-                      folder
-                        .split("/")
-                        .slice(0, i + 1)
-                        .join("/"),
-                    )}
-                >
-                  {part}
-                </a>
-                /
-              {/if}{/each}
-          </nav>
-          <h2 tabindex="-1" bind:this={heading}>Files</h2>
-          <div class={s.row} role="search" aria-label="Files in current folder">
-            <label>
-              Search files <input
-                type="search"
-                value={query}
-                oninput={(e) => search(e.currentTarget.value)}
-              />
-            </label>
-            <Button disabled={!query} onclick={() => search("")}>
-              Clear search
-            </Button>
-            <label>
-              Type <select bind:value={filter} onchange={() => (page = 0)}>
-                <option>All</option>
-                <option>PDF</option>
-                <option>Text</option>
-              </select>
-            </label>
-            <Button onclick={() => (ascending = !ascending)}>
-              {ascending ? "Oldest first" : "Newest first"}
+        <section class={styles.contents} aria-label={folder + " files"}>
+          <div class={styles.folderHeader}>
+            <nav class={styles.breadcrumb} aria-label="Breadcrumb">
+              <a href="#overview">My drive</a>
+              / {#each folder.split("/") as part, i (i)}{#if i === folder.split("/").length - 1}<span
+                    aria-current="page"
+                  >
+                    {part}
+                  </span>{:else}<a
+                    href={"#" +
+                      encodeURIComponent(
+                        folder
+                          .split("/")
+                          .slice(0, i + 1)
+                          .join("/"),
+                      )}
+                  >
+                    {part}
+                  </a>
+                  /
+                {/if}{/each}
+            </nav>
+            <Button
+              primary
+              onclick={(e) => open("New folder", 0, e.currentTarget)}
+            >
+              New folder
             </Button>
           </div>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!visible.length &&
-                visible.every((f) => selected.includes(f.id))}
-              indeterminate={visible.some((f) => selected.includes(f.id)) &&
-                !visible.every((f) => selected.includes(f.id))}
-              disabled={!visible.length}
-              onchange={selectPage}
-            />
-            Select all on this page
-          </label>
-          <div class={s.row} role="group" aria-label="Selected file actions">
-            <span>{selected.length} selected</span>
-            <Button
-              disabled={!selected.length}
-              onclick={(e) => open("Move", 0, e.currentTarget)}
+          <div class={styles.toolbar}>
+            <div
+              class={styles.search}
+              role="search"
+              aria-label="Files in current folder"
             >
-              Move selected
-            </Button>
-            <Button
-              disabled={!selected.length}
-              onclick={(e) => open("Delete", 0, e.currentTarget)}
-            >
-              Delete selected
-            </Button>
+              <label>
+                Search files <input
+                  type="search"
+                  value={query}
+                  oninput={(e) => search(e.currentTarget.value)}
+                />
+              </label>
+              <Button disabled={!query} onclick={() => search("")}>
+                Clear search
+              </Button>
+            </div>
+            <div class={styles.viewControls}>
+              <label>
+                Type <select bind:value={filter} onchange={() => (page = 0)}>
+                  <option>All</option>
+                  <option>PDF</option>
+                  <option>Text</option>
+                </select>
+              </label>
+              <label>
+                Sort by name <select
+                  bind:value={ascending}
+                  onchange={() => (page = 0)}
+                >
+                  <option value={true}>A–Z</option>
+                  <option value={false}>Z–A</option>
+                </select>
+              </label>
+            </div>
+            <div class={styles.selection}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!visible.length &&
+                    visible.every((f) => selected.includes(f.id))}
+                  indeterminate={visible.some((f) => selected.includes(f.id)) &&
+                    !visible.every((f) => selected.includes(f.id))}
+                  disabled={!visible.length}
+                  aria-describedby={willRecall ? "selection-recall" : undefined}
+                  onchange={selectPage}
+                />
+                Select all on this page
+              </label>
+              <div
+                class={styles.bulkActions}
+                role="group"
+                aria-label="Selected file actions"
+              >
+                <span role="status">
+                  {selected.length} selected in this folder{hiddenSelected
+                    ? ` · ${hiddenSelected} hidden by page or filter`
+                    : ""}
+                </span>
+                <Button
+                  aria-label="Clear selection"
+                  disabled={!selected.length}
+                  onclick={() => {
+                    selected = [];
+                    lastPartial = [];
+                  }}
+                >
+                  Clear
+                  <span class={styles.longLabel}>selection</span>
+                </Button>
+                <Button
+                  aria-label="Move selected"
+                  disabled={!selected.length}
+                  onclick={(e) => open("Move", 0, e.currentTarget)}
+                >
+                  Move
+                  <span class={styles.longLabel}>selected</span>
+                </Button>
+                <Button
+                  aria-label="Delete selected"
+                  disabled={!selected.length}
+                  onclick={(e) => open("Delete", 0, e.currentTarget)}
+                >
+                  Delete
+                  <span class={styles.longLabel}>selected</span>
+                </Button>
+              </div>
+            </div>
+            {#if willRecall}<p id="selection-recall" class={styles.hint}>
+                Select all will restore {recalled.length} previously selected {recalled.length ===
+                1
+                  ? "file"
+                  : "files"} on this page.
+              </p>{/if}
           </div>
           {#if loading}<p
               role="status"
@@ -353,9 +483,16 @@
               onselect={select}
               onaction={open}
               {activeDescendant}
-              archiveNames={files
-                .filter((f) => f.folder === "Archive")
-                .map((f) => f.name)}
+              archiveNames={[
+                ...files
+                  .filter((f) => f.folder === "Archive")
+                  .map((f) => f.name),
+                ...folders
+                  .filter(
+                    (f) => f.split("/").slice(0, -1).join("/") === "Archive",
+                  )
+                  .map((f) => f.split("/").at(-1)!),
+              ]}
             />{/if}
           {#if matches.length > 4}<div class={s.row}>
               <Button disabled={page === 0} onclick={() => page--}>
@@ -371,10 +508,11 @@
             </div>{/if}
         </section>
       </div>{/if}
-    <p role="status" class={s.notice}>{message}</p>
+    <p role="status" class={styles.feedback}>{message}</p>
     {#if undoFiles.length}<Button
         disabled={undoConflict}
         onclick={() => {
+          if (undoConflict) return;
           files = [...files, ...undoFiles];
           undoFiles = [];
           message = "Files restored";
@@ -384,13 +522,20 @@
         Undo delete
       </Button>{/if}
     {#if undoConflict}<p role="status">
-        Rename the conflicting file before undoing this deletion.
+        Cannot restore {undoFiles
+          .map((f) => f.name + " in " + f.folder)
+          .join(", ")}: a file or folder with the same name already exists.
+        Rename or move the conflicting item, then undo.
       </p>{/if}
     <dialog
       bind:this={dialog}
       role={action === "Delete" ? "alertdialog" : undefined}
       aria-labelledby="file-action-title"
-      aria-describedby={action === "Delete" ? "delete-description" : undefined}
+      aria-describedby={action === "Delete"
+        ? "delete-description affected-files"
+        : action === "Move"
+          ? "affected-files"
+          : undefined}
       onkeydown={(e) => {
         if (e.key !== "Tab") return;
         const controls = [
@@ -433,19 +578,52 @@
               : targets.length + " files"} from {folder}? You can undo this
             deletion until the next delete.
           </p>{/if}
+        {#if action === "Delete" || action === "Move"}<div id="affected-files">
+            <p>
+              {targets.length}
+              {targets.length === 1 ? "file" : "files"} in {folder}:
+            </p>
+            <ul class={styles.affectedFiles}>
+              {#each targets as target (target.id)}<li>
+                  {target.name}{#if !visible.some((f) => f.id === target.id)}&nbsp;
+                    <span class={styles.hint}>
+                      (hidden by page or filter)
+                    </span>{/if}
+                </li>{/each}
+            </ul>
+          </div>{/if}
         {#if action === "Move"}<label>
-            Destination <select bind:value={destination}>
+            Destination <select
+              bind:value={destination}
+              aria-invalid={moveConflict || !destination}
+              aria-describedby={moveConflict || !destination
+                ? "destination-error"
+                : undefined}
+            >
               {#each folders.filter((f) => f !== folder) as f (f)}<option>
                   {f}
                 </option>{/each}
             </select>
           </label>
-          {#if moveConflict}<p role="alert">
-              A file with this name already exists in the destination.
+          {#if moveConflict || !destination}<p
+              id="destination-error"
+              role="alert"
+            >
+              {moveConflict
+                ? "A file or folder with this name already exists in the destination. Choose another folder."
+                : "Choose an available destination folder."}
             </p>{/if}{:else if action === "Rename" || action === "New folder"}<label
           >
-            Name <input required bind:value={name} />
-          </label>{:else if action === "Details" && current}<p>
+            Name <input
+              required
+              bind:value={name}
+              aria-invalid={!!nameError}
+              aria-describedby={nameError ? "name-error" : undefined}
+            />
+          </label>
+          {#if nameError}<p id="name-error" role="alert">
+              {nameError}
+            </p>{/if}{:else if action === "Details" && current}<p>
             {current.kind} · {current.size} KB · {current.folder}
           </p>{/if}
         <div class={s.row}>
@@ -454,24 +632,8 @@
           </Button>{#if action !== "Details"}<Button
               primary
               type="submit"
-              disabled={(action === "Move" && (!destination || moveConflict)) ||
-                (action === "Rename" &&
-                  files.some(
-                    (f) =>
-                      f.id !== subject &&
-                      f.folder === folder &&
-                      f.name === name.trim(),
-                  )) ||
-                ((action === "Rename" || action === "New folder") &&
-                  (!name.trim() ||
-                    name.includes("/") ||
-                    (action === "New folder" &&
-                      overview &&
-                      ["overview", "content"].includes(name.trim())) ||
-                    (action === "New folder" &&
-                      folders.includes(
-                        overview ? name.trim() : folder + "/" + name.trim(),
-                      ))))}
+              disabled={!!nameError ||
+                (action === "Move" && (!destination || moveConflict))}
             >
               {action === "New folder" ? "Create" : action}
             </Button>{/if}

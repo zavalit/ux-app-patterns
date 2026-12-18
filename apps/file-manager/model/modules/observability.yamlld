@@ -57,8 +57,9 @@ nodes:
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-listing
     type: AccessibleLocator
-    role: heading
-    accessibleName: urn:ux-app-patterns:file-manager:text-9
+    role: region
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-main
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-file
   type: ObservationBinding
@@ -265,25 +266,15 @@ nodes:
     role: combobox
     accessibleName: urn:ux-app-patterns:file-manager:text-19
   expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-cmd-sort-oldest
+- id: urn:ux-app-patterns:file-manager:binding-cmd-sort
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-sort-oldest
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-sort
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
-  - id: urn:ux-app-patterns:file-manager:locator-cmd-sort-oldest
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-sort
     type: AccessibleLocator
-    role: button
+    role: combobox
     accessibleName: urn:ux-app-patterns:file-manager:text-20
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-cmd-sort-newest
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-sort-newest
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-cmd-sort-newest
-    type: AccessibleLocator
-    role: button
-    accessibleName: urn:ux-app-patterns:file-manager:text-21
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-next-page
   type: ObservationBinding
@@ -515,6 +506,8 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:locator-selected-file
     type: AccessibleLocator
     role: checkbox
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file
     accessibleFeatures:
     - id: urn:ux-app-patterns:file-manager:feature-selected-file
       type: AccessibleFeature

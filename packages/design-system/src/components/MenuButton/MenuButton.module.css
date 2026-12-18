@@ -28,3 +28,14 @@
 .menu :global(.active) {
   background: var(--surface-selected);
 }
+.menu:global(.stacked) {
+  visibility: hidden;
+}
+.menu .menu {
+  visibility: visible;
+}
+.menu small {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}

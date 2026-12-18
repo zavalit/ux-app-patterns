@@ -28,7 +28,10 @@ test("nested UJG collections, invocation and accessible relations correspond to 
   );
   await page.goto("/");
   const docs = page.getByRole("region", { name: "Documents files" });
-  await docs.getByRole("checkbox", { name: "Report.pdf", exact: true }).check();
+  await docs.getByRole("checkbox", { name: "Notes.txt", exact: true }).check();
+  await expect(
+    docs.getByRole("checkbox", { name: "Report.pdf", exact: true }),
+  ).not.toBeChecked();
   await expect(
     page.getByRole("checkbox", { name: "Select all on this page" }),
   ).toBeChecked({ indeterminate: true });
@@ -74,9 +77,7 @@ test("nested UJG collections, invocation and accessible relations correspond to 
   ).toBeVisible();
   await page.getByRole("treeitem", { name: "Review", exact: true }).click();
   const created = page.getByRole("region", { name: "Documents/Review files" });
-  await expect(
-    created.getByRole("heading", { name: "Files", exact: true }),
-  ).toBeVisible();
+  await expect(created).toBeVisible();
   expect(node("file-manager", "observability", "locator-folder").role).toBe(
     "region",
   );

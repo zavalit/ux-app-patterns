@@ -50,6 +50,37 @@ for (const width of [1366, 800, 375]) {
     await expect(page.getByRole("alertdialog")).toBeInViewport({ ratio: 1 });
     await inspect("delete-dialog");
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await page.clock.runFor(200);
+    await page
+      .getByRole("checkbox", { name: "Notes.txt", exact: true })
+      .check();
+    await page.getByRole("searchbox").fill("Report");
+    await page.clock.runFor(200);
+    await inspect("filtered-selection");
+    await page.getByRole("button", { name: "Move selected" }).click();
+    await inspect("bulk-move");
+    await page
+      .getByRole("combobox", { name: "Destination" })
+      .selectOption("Documents");
+    await inspect("destination-conflict");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Delete selected" }).click();
+    await inspect("bulk-delete");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New folder" }).click();
+    await page
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill("bad/name");
+    await inspect("invalid-name");
+    await page
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill("Sources");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(
+      page.getByRole("treeitem", { name: "Sources", exact: true }),
+    ).toBeVisible();
+    await inspect("folder-created");
     await page.getByRole("link", { name: "Drive overview" }).click();
     await inspect("overview");
   });

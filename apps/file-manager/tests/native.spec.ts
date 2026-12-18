@@ -30,9 +30,7 @@ test("native modal containment, cancel, delete and undo update storage", async (
   await actions.click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await alert.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Files", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(meter).toHaveAttribute("value", String(Number(before) - 2));
   await page.getByRole("button", { name: "Undo delete" }).click();
   await expect(meter).toHaveAttribute("value", before!);

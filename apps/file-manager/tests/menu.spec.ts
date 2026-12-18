@@ -123,7 +123,7 @@ for (const url of ["/", "/active-descendant/"]) {
         page.getByRole("checkbox", { name: "Notes.txt", exact: true }),
       ).toBeFocused();
       await trigger.click();
-      await page.getByRole("heading", { name: "Files", exact: true }).click();
+      await page.getByRole("heading", { level: 1 }).click();
       await expect(menu).toBeHidden();
       await expect(trigger).toHaveAttribute("aria-expanded", "false");
     },

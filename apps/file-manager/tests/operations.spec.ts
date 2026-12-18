@@ -83,7 +83,11 @@ test("last-row submenu stays visible and operable on a narrow screen", async ({
 }) => {
   await page.setViewportSize({ width: 375, height: 680 });
   await page.goto("/#Media");
-  const last = page.getByRole("button", { name: "Actions for Notes.txt" });
+  const last = page
+    .getByRole("list", { name: "Files", exact: true })
+    .getByRole("listitem")
+    .last()
+    .getByRole("button");
   await last.click();
   await page.getByRole("menuitem", { name: "Move", exact: true }).click();
   const option = page.getByRole("menuitem", { name: "Choose destination…" });
@@ -112,21 +116,29 @@ test("keyboard path from skip link through contextual move and destination visit
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
   for (const control of [
-    page.getByRole("button", { name: "New folder" }),
     page.getByRole("treeitem", { name: "Documents", exact: true }),
     page
       .getByRole("navigation", { name: "Breadcrumb" })
       .getByRole("link", { name: "My drive" }),
+    page.getByRole("button", { name: "New folder" }),
     page.getByRole("searchbox", { name: "Search files" }),
     page.getByRole("combobox", { name: "Type", exact: true }),
-    page.getByRole("button", { name: "Oldest first" }),
+    page.getByRole("combobox", { name: "Sort by name" }),
     page.getByRole("checkbox", { name: "Select all on this page" }),
-    page.getByRole("checkbox", { name: "Report.pdf", exact: true }),
+    page.getByRole("checkbox", { name: "Notes.txt", exact: true }),
   ]) {
     await page.keyboard.press("Tab");
     await expect(control).toBeFocused();
   }
   await page.keyboard.press("Space");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Actions for Notes.txt" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("checkbox", { name: "Report.pdf", exact: true }),
+  ).not.toBeChecked();
   await page.keyboard.press("Tab");
   await expect(
     page.getByRole("button", { name: "Actions for Report.pdf" }),
@@ -156,16 +168,11 @@ test("keyboard path from skip link through contextual move and destination visit
     page.getByRole("dialog").getByRole("button", { name: "Move", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await expect(
-    page.getByRole("heading", { name: "Files", exact: true }),
-  ).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(
-    page
-      .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "My drive" }),
-  ).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
+    page.getByRole("checkbox", { name: "Notes.txt", exact: true }),
+  ).toBeChecked();
+  await page.keyboard.press("Tab");
   await expect(
     page.getByRole("treeitem", { name: "Documents", exact: true }),
   ).toBeFocused();

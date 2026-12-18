@@ -48,7 +48,8 @@ for (const route of ["folders", "overview"] as const) {
       node("file-manager", "effect", "membership-change").id,
     );
     const report = doc.getByRole("listitem", { name: "Report.pdf" });
-    await report.getByRole("checkbox").check();
+    await doc.getByRole("checkbox", { name: "Notes.txt" }).check();
+    await expect(report.getByRole("checkbox")).not.toBeChecked();
     await report.getByRole("button").click();
     await page.getByRole("menuitem", { name: /^Move/, exact: true }).click();
     await page.getByRole("menuitem", { name: "Choose destination…" }).click();
@@ -60,7 +61,10 @@ for (const route of ["folders", "overview"] as const) {
       .getByRole("button", { name: "Move", exact: true })
       .click();
     await expect(report).toHaveCount(0);
-    await expect(doc.getByRole("heading", { name: "Files" })).toBeFocused();
+    await expect(
+      doc.getByRole("checkbox", { name: "Notes.txt" }),
+    ).toBeChecked();
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
     await page
       .getByRole("tree", { name: "Folders" })
       .getByRole("treeitem", { name: "Archive" })

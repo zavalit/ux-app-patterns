@@ -80,10 +80,7 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-filter
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-filter
-- id: urn:ux-app-patterns:file-manager:surface-cmd-sort-oldest
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:cmd-sort
-- id: urn:ux-app-patterns:file-manager:surface-cmd-sort-newest
+- id: urn:ux-app-patterns:file-manager:surface-cmd-sort
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-sort
 - id: urn:ux-app-patterns:file-manager:surface-cmd-next-page
