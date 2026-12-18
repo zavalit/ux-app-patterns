@@ -1,3 +1,7 @@
+.trigger,
+.menu {
+  color: var(--text-main);
+}
 .menu {
   position: fixed;
   inset: auto;
@@ -11,12 +15,16 @@
   overflow: auto;
   background: var(--surface-panel);
 }
-.menu button {
+.menu button,
+.menu a {
   display: block;
   width: 100%;
   text-align: left;
   border: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--border-radius);
+  text-decoration: none;
 }
-.menu button:global(.active) {
+.menu :global(.active) {
   background: var(--surface-selected);
 }

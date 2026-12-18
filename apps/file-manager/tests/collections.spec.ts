@@ -1,0 +1,140 @@
+import { test, expect } from "@playwright/test";
+
+test("nested context, search loading/results/clear, filter and sort", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/#Documents%2FResearch");
+  const region = page.getByRole("region", { name: "Documents/Research files" });
+  const tree = page.getByRole("tree", { name: "Folders" });
+  await expect(
+    tree.getByRole("treeitem", { name: "Research", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await search.fill("Report");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Searching…" }),
+  ).toBeVisible();
+  await page.clock.runFor(200);
+  await expect(region.getByRole("listitem")).toHaveCount(1);
+  await region.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Details", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText(
+    "12 KB · Documents/Research",
+  );
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    region.getByRole("button", { name: "Actions for Report.pdf" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await page.clock.runFor(200);
+  await page
+    .getByRole("combobox", { name: "Type", exact: true })
+    .selectOption("Text");
+  await expect(region.getByRole("listitem")).toHaveText(/Notes.txt/);
+  await page
+    .getByRole("combobox", { name: "Type", exact: true })
+    .selectOption("All");
+  await page.getByRole("button", { name: "Oldest first" }).click();
+  await expect(region.getByRole("listitem").first()).toHaveAccessibleName(
+    "Notes.txt",
+  );
+  await search.fill("nothing");
+  await page.clock.runFor(200);
+  await expect(region.getByText("No matching files")).toBeVisible();
+  await tree
+    .getByRole("treeitem", { name: "Research", exact: true })
+    .press("ArrowRight");
+  await tree.getByRole("treeitem", { name: "Drafts", exact: true }).click();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Research" })
+    .click();
+  await expect(region.getByRole("listitem")).toHaveCount(2);
+});
+
+test("mixed selection recalls partial selection and bulk move/delete can cancel or commit", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const all = page.getByRole("checkbox", { name: "Select all on this page" });
+  const notes = page.getByRole("checkbox", { name: "Notes.txt", exact: true });
+  await notes.press("Space");
+  await expect(all).toBeChecked({ indeterminate: true });
+  await all.press("Space");
+  await expect(all).toBeChecked();
+  await all.press("Space");
+  await expect(notes).not.toBeChecked();
+  await all.press("Space");
+  await expect(notes).toBeChecked();
+  await expect(all).toBeChecked({ indeterminate: true });
+  await all.press("Space");
+  const move = page.getByRole("button", { name: "Move selected" });
+  await move.click();
+  await page
+    .getByRole("combobox", { name: "Destination" })
+    .selectOption("Archive");
+  await page.keyboard.press("Escape");
+  await expect(move).toBeFocused();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await move.click();
+  await page
+    .getByRole("combobox", { name: "Destination" })
+    .selectOption("Archive");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Move", exact: true })
+    .click();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Files", exact: true }),
+  ).toBeFocused();
+  await page.getByRole("treeitem", { name: "Archive", exact: true }).click();
+  await all.check();
+  await page.getByRole("button", { name: "Delete selected" }).click();
+  const alert = page.getByRole("alertdialog");
+  await expect(alert).toHaveAccessibleDescription(
+    /Delete 2 files from Archive/,
+  );
+  await expect(alert.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await alert.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("This folder is empty")).toBeVisible();
+  await page.getByRole("button", { name: "Undo delete" }).click();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+});
+
+test("invalid names and move conflicts preserve collection identity", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  const rename = page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Rename", exact: true });
+  for (const invalid of [" ", "bad/name", "Notes.txt"]) {
+    await name.fill(invalid);
+    await expect(rename).toBeDisabled();
+  }
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Choose destination…" }).click();
+  await page
+    .getByRole("combobox", { name: "Destination" })
+    .selectOption("Documents/Research");
+  await expect(page.getByRole("alert")).toHaveText(/already exists/);
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: "Move", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New folder" }).click();
+  await name.fill("Research");
+  await expect(
+    page.getByRole("button", { name: "Create", exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+});

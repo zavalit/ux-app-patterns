@@ -33,7 +33,8 @@
     onside?: (delta: number) => void;
   } = $props();
   const id = $props.id();
-  let trigger: HTMLButtonElement, popup: HTMLDivElement, sub: HTMLDivElement;
+  let trigger: HTMLButtonElement, popup: HTMLDivElement;
+  let sub = $state<HTMLDivElement>();
   let buttons: HTMLElement[] = [],
     subButtons: HTMLElement[] = [];
   let opened = $state(false),
@@ -66,7 +67,8 @@
     const next = (i + count) % count;
     if (nested) {
       child = next;
-      subButtons[next]?.focus();
+      if (activeDescendant) sub?.focus();
+      else subButtons[next]?.focus();
     } else {
       active = next;
       if (activeDescendant) popup.focus();
@@ -98,8 +100,8 @@
     branch = i;
     child = 0;
     await tick();
-    sub.showPopover();
-    position(sub, buttons[i], true);
+    sub?.showPopover();
+    if (sub) position(sub, buttons[i], true);
     highlight(0, true);
   }
   function choose(i: number, nested = false) {
@@ -161,6 +163,7 @@
 </script>
 
 <button
+  class={styles.trigger}
   id={triggerId}
   bind:this={trigger}
   role={menubar ? "menuitem" : undefined}
@@ -176,8 +179,10 @@
       e.preventDefault();
       open(e.key === "ArrowUp" ? items.length - 1 : 0);
     }
-  }}>{label}</button
+  }}
 >
+  {label}
+</button>
 <div
   bind:this={popup}
   {id}
@@ -202,8 +207,10 @@
         role="menuitem"
         tabindex="-1"
         class:active={active === i}
-        onclick={() => close()}>{item.label}</a
-      >{:else}<button
+        onclick={() => close()}
+      >
+        {item.label}
+      </a>{:else}<button
         bind:this={buttons[i]}
         id={id + "-" + i}
         role={item.role ?? "menuitem"}
@@ -214,25 +221,32 @@
         aria-disabled={item.disabled || undefined}
         class:active={active === i}
         onclick={() => choose(i)}
-        >{item.label}{#if item.children}<span aria-hidden="true">
-            ›</span
-          >{/if}</button
-      >{/if}{/each}
+      >
+        {item.label}{#if item.children}<span aria-hidden="true">›</span>{/if}
+      </button>{/if}{/each}
   {#if branch >= 0}<div
       bind:this={sub}
       class={styles.menu}
       popover="auto"
       role="menu"
       aria-label={items[branch].label}
+      tabindex="-1"
+      aria-activedescendant={activeDescendant
+        ? id + "-sub-" + child
+        : undefined}
       onkeydown={(e) => key(e, true)}
     >
       {#each items[branch].children ?? [] as item, i (item.label)}<button
           bind:this={subButtons[i]}
+          id={id + "-sub-" + i}
+          class:active={child === i}
           tabindex="-1"
           role={item.role ?? "menuitem"}
           aria-checked={item.checked}
           aria-disabled={item.disabled || undefined}
-          onclick={() => choose(i, true)}>{item.label}</button
-        >{/each}
+          onclick={() => choose(i, true)}
+        >
+          {item.label}
+        </button>{/each}
     </div>{/if}
 </div>

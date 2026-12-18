@@ -19,13 +19,16 @@
 
 <ul class={styles.list} aria-label="Files">
   {#each files as file (file.id)}<li aria-label={file.name}>
-      <label
-        ><input
+      <label>
+        <input
           type="checkbox"
           checked={selected.includes(file.id)}
           onchange={() => onselect(file.id)}
-        />{file.name}</label
-      ><span class={styles.meta}>{file.size} KB</span><MenuButton
+        />
+        {file.name}
+      </label>
+      <span class={styles.meta}>{file.size} KB</span>
+      <MenuButton
         label={"Actions for " + file.name}
         {activeDescendant}
         items={[

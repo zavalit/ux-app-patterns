@@ -1,11 +1,17 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import st from "./FolderTree.module.css";
   let {
     folders,
     current,
     declared = false,
-  }: { folders: string[]; current: string; declared?: boolean } = $props();
+    navigationTree = false,
+  }: {
+    folders: string[];
+    current: string;
+    declared?: boolean;
+    navigationTree?: boolean;
+  } = $props();
   let expanded = $state(["Documents"]),
     active = $state("Documents");
   const id = $props.id();
@@ -23,6 +29,21 @@
     visit("");
     return list;
   });
+  $effect(() => {
+    const ancestors = current
+      .split("/")
+      .slice(0, -1)
+      .map((_, i) =>
+        current
+          .split("/")
+          .slice(0, i + 1)
+          .join("/"),
+      );
+    untrack(() => {
+      expanded = [...new Set([...expanded, ...ancestors])];
+    });
+    active = current;
+  });
   function toggle(f: string) {
     expanded = expanded.includes(f)
       ? expanded.filter((x) => x !== f)
@@ -33,9 +54,14 @@
     await tick();
     document.getElementById(id + f)?.focus();
   }
-  function go(f: string) {
-    focus(f);
+  async function go(f: string) {
+    await focus(f);
     location.hash = encodeURIComponent(f);
+    if (navigationTree) {
+      const heading = document.querySelector("main h1") as HTMLElement | null;
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus();
+    }
   }
   function key(e: KeyboardEvent, f: string) {
     e.stopPropagation();
@@ -53,6 +79,13 @@
     } else if (e.key === "ArrowLeft") {
       if (expanded.includes(f) && children(f).length) toggle(f);
       else if (parent(f)) focus(parent(f));
+    } else if (e.key === "*") {
+      expanded = [
+        ...new Set([
+          ...expanded,
+          ...children(parent(f)).filter((sibling) => children(sibling).length),
+        ]),
+      ];
     } else if (e.key === "Enter" || e.key === " ") go(f);
     else if (e.key.length === 1) {
       const result = [
@@ -72,6 +105,8 @@
         href={"#" + encodeURIComponent(f)}
         id={id + f}
         role="treeitem"
+        aria-label={name(f)}
+        onfocus={() => (active = f)}
         class={st.line}
         tabindex={active === f ? 0 : -1}
         aria-owns={children(f).length && expanded.includes(f)
@@ -97,9 +132,11 @@
               e.stopPropagation();
               toggle(f);
               focus(f);
-            }}>{expanded.includes(f) ? "▾" : "▸"}</span
-          >{/if}{name(f)}</a
-      >
+            }}
+          >
+            {expanded.includes(f) ? "▾" : "▸"}
+          </span>{/if}{name(f)}
+      </a>
       {#if children(f).length && expanded.includes(f)}<ul
           role="group"
           id={id + "-group-" + f}
@@ -107,6 +144,34 @@
           {@render branch(f, level + 1)}
         </ul>{/if}
     </li>{/each}{/snippet}
-<ul class={st.tree} role="tree" aria-label="Folders">
-  {@render branch("", 1)}
-</ul>
+<nav aria-label="Folders">
+  <ul
+    class={st.tree}
+    role="tree"
+    aria-label="Folders"
+    onfocusout={(e) => {
+      if (
+        navigationTree &&
+        !e.currentTarget.contains(e.relatedTarget as Node)
+      ) {
+        active = current;
+        expanded = [
+          ...new Set([
+            ...expanded,
+            ...current
+              .split("/")
+              .slice(0, -1)
+              .map((_, i) =>
+                current
+                  .split("/")
+                  .slice(0, i + 1)
+                  .join("/"),
+              ),
+          ]),
+        ];
+      }
+    }}
+  >
+    {@render branch("", 1)}
+  </ul>
+</nav>

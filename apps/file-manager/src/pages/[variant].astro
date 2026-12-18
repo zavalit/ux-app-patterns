@@ -4,6 +4,7 @@ import "@ux-app-patterns/design-system/tokens.css";
 import "@ux-app-patterns/design-system/base.css";
 export function getStaticPaths() {
   return [
+    { params: { variant: "navigation-tree" }, props: { navigationTree: true } },
     { params: { variant: "declared-tree" }, props: { declared: true } },
     {
       params: { variant: "active-descendant" },
@@ -15,10 +16,10 @@ export function getStaticPaths() {
 
 <!doctype html>
 <html lang="en">
-  <head
-    ><meta charset="utf-8" /><meta
+  <head>
+    <meta charset="utf-8" /><meta
       name="viewport"
       content="width=device-width, initial-scale=1"
-    /><title>File Manager</title></head
-  ><body><App {...Astro.props} client:load /></body>
+    /><title>File Manager</title>
+  </head><body><App {...Astro.props} client:load /></body>
 </html>

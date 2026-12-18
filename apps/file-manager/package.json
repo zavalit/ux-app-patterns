@@ -8,7 +8,7 @@
     "build": "pnpm --filter @ux-app-patterns/design-system build && astro build",
     "preview": "astro preview --port 4321",
     "check": "astro check && svelte-check --tsconfig tsconfig.json",
-    "test:e2e": "pnpm exec playwright test --config ../../playwright.config.ts --project=file-manager"
+    "test:e2e": "pnpm exec playwright test"
   },
   "dependencies": {
     "@ux-app-patterns/design-system": "workspace:*",
