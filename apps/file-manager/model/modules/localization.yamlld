@@ -319,3 +319,11 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-destination-field
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Destination
+- id: urn:ux-app-patterns:file-manager:text-clear-selection
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-clear-selection-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-clear-selection
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Clear selection

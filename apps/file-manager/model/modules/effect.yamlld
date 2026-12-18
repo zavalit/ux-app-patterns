@@ -7,6 +7,7 @@ type: UJGDocument
 nodes:
 - id: urn:ux-app-patterns:file-manager:membership-change
   type: Effect
+  label: Addressed or selected files moved; moved files leave bulk selection and unrelated selections remain
   producedResources:
   - id: urn:ux-app-patterns:file-manager:membership-change-produced
     type: EffectResource
@@ -24,7 +25,7 @@ nodes:
     label: File with new name
 - id: urn:ux-app-patterns:file-manager:deletion
   type: Effect
-  label: Files removed from folder
+  label: Addressed or selected files deleted; deleted files leave bulk selection and unrelated selections remain
   consumedResources:
   - id: urn:ux-app-patterns:file-manager:deletion-resource
     type: EffectResource
@@ -43,3 +44,12 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:folder-creation-resource
     type: EffectResource
     label: New child folder
+- id: urn:ux-app-patterns:file-manager:selection-addition
+  type: Effect
+  label: Addressed file added to the current folder's bulk selection; contents context retained
+- id: urn:ux-app-patterns:file-manager:selection-removal
+  type: Effect
+  label: Addressed file removed from the current folder's bulk selection; contents context retained
+- id: urn:ux-app-patterns:file-manager:selection-clear
+  type: Effect
+  label: Entire current-folder selection cleared, including hidden files; folder, query, filter and page retained

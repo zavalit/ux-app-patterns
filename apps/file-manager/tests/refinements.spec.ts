@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { node, messageFor } from "../../../tests/model";
+import { node, messageFor, modelNodes } from "../../../tests/model";
 
 for (const operation of ["Move", "Delete"]) {
   test(`${operation} confirms hidden selections across pages, filters and search`, async ({
@@ -284,12 +284,22 @@ test("UJG addressing and contextual move never require checkbox selection", asyn
   page,
 }) => {
   const file = node("file-manager", "graph", "file");
-  for (const key of ["address-file", "address-result"]) {
-    const address = node("file-manager", "graph", key);
-    expect(address.to).toBe(file.id);
-    expect(address.command).toBeUndefined();
-    expect(address.condition).toBeUndefined();
-  }
+  const folder = node("file-manager", "graph", "folder");
+  expect(folder.subjourneys).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: node("file-manager", "graph", "contents").id,
+      }),
+      expect.objectContaining({
+        id: node("file-manager", "graph", "file-members").id,
+      }),
+    ]),
+  );
+  expect(
+    modelNodes("file-manager", "graph").some((n) =>
+      /:address-(file|result)$/.test(n.id),
+    ),
+  ).toBe(false);
   for (const key of ["select-file", "deselect-file"]) {
     const selection = node("file-manager", "graph", key);
     expect(selection.from).toBe(file.id);

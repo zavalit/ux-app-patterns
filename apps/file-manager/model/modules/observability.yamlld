@@ -632,7 +632,7 @@ nodes:
     type: AccessibleLocator
     role: checkbox
     contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-file-list
+    - urn:ux-app-patterns:file-manager:locator-file
     accessibleFeatures:
     - id: urn:ux-app-patterns:file-manager:feature-cmd-select-file-checked
       type: AccessibleFeature
@@ -647,9 +647,41 @@ nodes:
     type: AccessibleLocator
     role: checkbox
     contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-file-list
+    - urn:ux-app-patterns:file-manager:locator-file
     accessibleFeatures:
     - id: urn:ux-app-patterns:file-manager:feature-cmd-deselect-file-checked
       type: AccessibleFeature
       accessibleFeatureName: checked
       accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:file-manager:unselected-file
+  type: ObservableCondition
+  collection: urn:ux-app-patterns:file-manager:folder-files
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-cmd-select-file
+- id: urn:ux-app-patterns:file-manager:selection-present
+  type: ObservableCondition
+  collection: urn:ux-app-patterns:file-manager:folders
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-selection-present
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-clear-selection
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-selection-present-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
+- id: urn:ux-app-patterns:file-manager:binding-cmd-clear-selection
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-clear-selection
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-clear-selection
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-clear-selection
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+  expectedMatchCount: 1
