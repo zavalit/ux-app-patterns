@@ -7,27 +7,27 @@ import type {
   Situation,
 } from "./components.ts";
 import type { ComponentConfig, JourneyConfig, SuiteConfig } from "./config.ts";
-import {
-  isRetaining,
-  offersOf,
-  openFrame,
-  positionsOf,
-  type Frame,
-} from "./frame.ts";
+import { isRetaining, offersOf, openFrame, type Frame } from "./frame.ts";
 import { nodeOf, type Id, type Model } from "./model.ts";
 import {
   recognizeAffordances,
   recognizeJourney,
   recognizeMembers,
+  recognizeObjects,
 } from "./observation.ts";
-import { realize, recognized, type Experience, type Step } from "./realize.ts";
+import {
+  neighborOf,
+  realize,
+  recognized,
+  type Experience,
+  type Step,
+} from "./realize.ts";
 
 /** What one configured journey gave in one input mode. The steps are kept when it failed. */
 export type JourneyResult = Readonly<{
   test: string;
   inputMode: string;
   journey: string;
-  model: Model;
   opened?: Frame;
   steps: readonly Step[];
 }> &
@@ -57,39 +57,29 @@ const build = <T, D extends unknown[]>(
   ...dependencies: D
 ): T => lookUp(factories, use, kind)(options, ...dependencies);
 
-const situationOf = (
-  { model, session }: Experience,
-  frame: Frame,
-): Situation => ({
+const situationOf = (experience: Experience, frame: Frame): Situation => ({
   frame,
-  offers: offersOf(model, frame),
+  offers: offersOf(experience.model, frame),
   affordances: (offer) =>
-    recognized(session, `What gives ${offer.relationship.id}`, () =>
-      recognizeAffordances(model, session.page, frame, offer),
+    recognized(experience, `What gives ${offer.relationship.id}`, (reading) =>
+      recognizeAffordances(reading, frame, offer),
     ),
-  members(collection) {
-    const { emptyState } = nodeOf(model, collection, "StateCollection");
-    const at = positionsOf(frame).find(
-      ({ journey: { at } }) =>
-        at.member?.collection === collection ||
-        [collection, emptyState].includes(at.vertex),
-    );
-    if (!at) throw new Error(`${collection} is not current`);
-    const stay = at.journey.at.id;
-    return recognized(session, `What ${collection} holds`, () =>
-      recognizeMembers(model, session.page, frame, collection, stay),
-    );
-  },
+  members: (collection, conditions = []) =>
+    recognized(experience, `What ${collection} holds`, (reading) =>
+      recognizeMembers(reading, frame, collection, conditions),
+    ),
+  neighbor: (offer) => neighborOf(experience, frame, offer),
+  objects: (stay, binding) =>
+    recognized(experience, `What ${binding} recognizes`, (reading) =>
+      recognizeObjects(reading, frame, stay, binding),
+    ),
 });
 
-const open = async (
-  { model, session }: Experience,
-  journey: Id,
-): Promise<Frame> =>
+const open = async (experience: Experience, journey: Id): Promise<Frame> =>
   openFrame(
     journey,
-    await recognized(session, `The entry of ${journey}`, () =>
-      recognizeJourney(model, session.page, journey),
+    await recognized(experience, `The entry of ${journey}`, (reading) =>
+      recognizeJourney(reading, journey),
     ),
   );
 
@@ -141,12 +131,26 @@ function compose(config: SuiteConfig, registry: Registry) {
     ]),
   );
 
+  /** The resolver that `use` names: one of an extension, or one for the Scenario given with it. */
+  const resolverOf = (
+    { use, scenario }: JourneyConfig["resolver"],
+    model: Model,
+  ): Resolver => {
+    if (scenario !== undefined)
+      return lookUp(
+        registry.scenarioResolvers,
+        use,
+        "Scenario resolver",
+      )(model, scenario);
+    const [extension = "", name = ""] = use.split("/");
+    const { resolvers } = lookUp(extensions, extension, "model extension");
+    return lookUp(resolvers, name, "resolver");
+  };
+
   const prepare = (
     item: JourneyConfig,
     assigned: ReadonlyMap<string, string>,
   ) => {
-    const [extension = "", name = ""] = item.resolver.split("/");
-    const { resolvers } = lookUp(extensions, extension, "model extension");
     const model = load(item.source);
     const { id, defaultEntry } = nodeOf(model, item.select, "Journey");
     if (defaultEntry === undefined)
@@ -155,7 +159,7 @@ function compose(config: SuiteConfig, registry: Registry) {
       model,
       journey: id,
       entry: defaultEntry,
-      resolver: lookUp(resolvers, name, "resolver"),
+      resolver: resolverOf(item.resolver, model),
       executor: lookUp(executors, item.executor, "executor"),
       modality: lookUp(
         selectors,
@@ -196,7 +200,6 @@ export async function runSuite(
       );
     results.push({
       ...names,
-      model,
       ...(opened && { opened }),
       steps,
       ...outcome,

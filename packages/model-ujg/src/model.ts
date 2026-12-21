@@ -35,8 +35,10 @@ type NodeProperties = {
   ObservationBinding: {
     observeSurface: Id;
     locators: readonly Id[];
+    surfaceInstanceResolver?: Id;
     expectedMatchCount?: number;
   };
+  SurfaceInstanceResolver: { instanceKeyFeature: Id };
   AccessibleLocator: {
     role?: string;
     accessibleName?: Id;
@@ -45,6 +47,7 @@ type NodeProperties = {
     accessibleRelations?: readonly Id[];
     contextLocators?: readonly Id[];
   };
+  CustomLocator: { extensions: Readonly<Record<string, unknown>> };
   AccessibleFeature: {
     accessibleFeatureName: string;
     accessibleFeatureValue: string;
@@ -52,7 +55,29 @@ type NodeProperties = {
   AccessibleRelation: { accessibleRelationType: string; targetLocator: Id };
   MessageMeta: { defaultLocale: Id };
   Message: { messageMeta: Id; locale: Id; messageValue: string };
+  Scenario: object;
+  Step: {
+    scenario: Id;
+    subject: Id;
+    previous?: Id;
+    conditions?: Id | readonly Id[];
+  };
+  TransitionMaterialization: {
+    materializationTransition: Id;
+    materializationModality: Id;
+    materializationSteps: readonly Id[];
+    materializationStartLocator?: Id;
+    materializationSourceState?: Id;
+    materializationSourceLocator?: Id;
+    materializationDestinationLocator?: Id;
+    materializationDirection?: Id;
+  };
+  MoveStep: Performed & { stepMoveKind?: Id };
+  ActivationStep: Performed;
+  ShortcutStep: Performed;
+  MutationStep: Performed;
 };
+type Performed = { stepLocator?: Id; previousStep?: Id };
 type Guarded = { condition?: Id; command?: Id };
 export type NodeType = keyof NodeProperties;
 export type Node<T extends NodeType = NodeType> = {
@@ -109,7 +134,7 @@ export function loadModel(source: string): Model {
           term["@type"] === "@id" && typeof item === "object"
             ? define(item as Record<string, unknown>)
             : item;
-        if (term["@container"] === "@set")
+        if (term["@container"] === "@set" || Array.isArray(given))
           return [name, [given].flat().map(read)];
         return [name, read(given)];
       });

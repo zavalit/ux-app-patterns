@@ -30,6 +30,14 @@ export function freshFiles(): FileItem[] {
       kind: "Text",
       size: 3,
     },
+    // Named like the file in Documents, and another file.
+    {
+      id: 22,
+      name: "Report.pdf",
+      folder: "Documents/Research",
+      kind: "PDF",
+      size: 7,
+    },
     ...[
       "Storyboard.pdf",
       "Index.txt",

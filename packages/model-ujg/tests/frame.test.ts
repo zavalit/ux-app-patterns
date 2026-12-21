@@ -7,6 +7,9 @@ import {
   destinationOf,
   difference,
   enter,
+  establish,
+  memberAmong,
+  occurrencesOf,
   offersOf,
   openFrame,
   type Frame,
@@ -22,9 +25,15 @@ const model = loadModel(
 );
 const urn = (name: string) => `urn:ux-app-patterns:file-manager:${name}`;
 
-const member = (collection: string, name: string): Member => ({
+const member = (
+  collection: string,
+  name: string,
+  index = 0,
+  of = 1,
+): Member => ({
   collection: urn(collection),
   objects: [{ binding: urn("binding"), role: "listitem", name }],
+  position: { index, of },
 });
 const place = (vertex: string, children: Place["children"] = []): Place => ({
   vertex: urn(vertex),
@@ -90,7 +99,7 @@ test("an action on a member enters a new stay at the same member", () => {
   const offer = offered(opened, "select-file");
   assert.deepEqual(destinationOf(model, opened, offer), {
     vertex: urn("file"),
-    same: member("folder-contents", "a.txt"),
+    member: member("folder-contents", "a.txt"),
   });
   const after = enter(model, opened, offer, {
     ...place("file"),
@@ -152,4 +161,69 @@ test("a member transition enters another member and nothing of the former one st
     "browser",
     "used",
   ]);
+});
+
+test("an entry with several members is no stay, blocks nothing, and is established once", () => {
+  const arrival = {
+    entry: urn("entry-contents"),
+    collection: urn("folder-contents"),
+  };
+  const arrived = openFrame(
+    urn("drive"),
+    place("browser", [
+      { journey: urn("view-controls"), at: place("result-controls") },
+      { journey: urn("content-rows"), at: arrival },
+    ]),
+  );
+  assert.ok(offered(arrived, "invoke-create"));
+  assert.throws(() => offered(arrived, "select-file"));
+
+  const rows = occurrencesOf(arrived).find(
+    ({ journey }) => journey.journey === urn("content-rows"),
+  )!.journey;
+  const file = {
+    ...place("file"),
+    member: member("folder-contents", "b.txt", 1, 3),
+  };
+  const after = establish(arrived, rows.id, file);
+  assert.deepEqual(vertices(difference(arrived, after).entered), ["file"]);
+  assert.deepEqual(difference(arrived, after).left, []);
+  assert.throws(() => establish(after, rows.id, file), /not arriving/);
+
+  const [forward, backward] = offersOf(model, after).filter(
+    ({ relationship }) => relationship.type === "AdjacentTransition",
+  );
+  assert.deepEqual(
+    [forward?.direction, backward?.direction],
+    ["forward", "backward"],
+  );
+  const crossed = enter(model, after, forward!, {
+    ...place("file"),
+    member: member("folder-contents", "c.txt", 2, 3),
+  });
+  assert.deepEqual(vertices(difference(after, crossed).left), ["file"]);
+  assert.deepEqual(vertices(difference(after, crossed).retained), [
+    "browser",
+    "result-controls",
+  ]);
+});
+
+test("members that look alike are told apart by place only while their number is the same", () => {
+  const twins = (of: number) =>
+    Array.from({ length: of }, (_, index) => ({
+      member: member("folder-contents", "a.txt", index, of),
+    }));
+  const second = twins(2)[1]!.member;
+  assert.equal(memberAmong(twins(2), second)?.member.position.index, 1);
+  assert.equal(memberAmong(twins(3), second), undefined);
+  assert.equal(
+    memberAmong([{ member: member("folder-contents", "a.txt", 4, 9) }], second)
+      ?.member.position.index,
+    4,
+  );
+
+  const keyed = twins(2).map(({ member: { objects, ...rest } }) => ({
+    member: { ...rest, objects: [{ ...objects[0]!, key: "same" }] },
+  }));
+  assert.equal(memberAmong(keyed, keyed[1]!.member), undefined);
 });

@@ -1,12 +1,11 @@
-// The file manager's own components: where its Journeys are, and one experience to lead through it. What the folders and
-// files are called, and what they hold, is read from the application.
+// The file manager's own components: where its Journeys are, and two experiences to lead through it. What the folders
+// and files are called, and what they hold, is read from the application.
 import {
-  sameMember,
+  positionsOf,
+  type Candidate,
   type Client,
-  type Member,
   type ModelExtension,
   type Offer,
-  type RecognizedObject,
   type Resolver,
   type Selection,
   type Situation,
@@ -49,106 +48,138 @@ const select = (
   choice: Omit<Selection, keyof Offer> = {},
 ): Selection => ({ ...offer(situation, name), ...choice });
 
-/** Whether an object that opens a folder is one of those by which `folder` was recognized. */
-const opens = ({ role, name }: RecognizedObject, { objects }: Member) =>
-  objects.some((object) => object.role === role && object.name === name);
-
 function ensure(held: boolean, otherwise: string): void {
   if (!held) throw new Error(otherwise);
 }
 
-async function currentFolder(situation: Situation): Promise<Member> {
-  const [found] = await situation.members(folders);
-  if (!found) throw new Error("No current folder is recognized");
-  return found.member;
+/** The current stay at the vertex `name`. */
+function stayAt({ frame }: Situation, name: string) {
+  const found = positionsOf(frame).find(
+    ({ journey }) => journey.at.vertex === named(name),
+  );
+  if (!found) throw new Error(`${name} is not current`);
+  return found.journey.at;
 }
 
-const holds = async (situation: Situation, file: Member) =>
-  (await situation.members(contents)).some(({ member }) =>
-    sameMember(member, file),
+/** What the row, folder or option is called to a person. */
+const nameOf = ({ member }: Pick<Candidate, "member">) =>
+  member.objects[0]?.name;
+
+const filesOf = async (situation: Situation) =>
+  (await situation.members(contents)).filter(
+    ({ state }) => state === named("file"),
   );
 
-/** The first file that the open folder shows. */
-async function firstFile(situation: Situation) {
-  const file = (await situation.members(contents)).find(
-    ({ state }) => state === named("file"),
-  )?.member;
-  const name = file?.objects[0]?.name;
-  if (!file || !name) throw new Error("The open folder shows no file");
-  return { file, name };
+/** Whether the open folder shows a file called `name`. That does not say which file it is. */
+const shows = async (situation: Situation, name: string) =>
+  (await filesOf(situation)).some((file) => nameOf(file) === name);
+
+async function currentFolder(situation: Situation): Promise<string> {
+  const [found] = await situation.members(folders);
+  const name = found && nameOf(found);
+  if (!name) throw new Error("The current folder is not named");
+  return name;
 }
 
-/** Opens the first folder on offer that is `wanted`. */
-async function openFolder(
-  situation: Situation,
-  wanted: (object: RecognizedObject) => boolean,
-): Promise<Selection & { through: RecognizedObject }> {
-  const open = offer(situation, "open-folder");
-  const through = (await situation.affordances(open)).find(wanted);
-  if (!through) throw new Error("No folder on offer is the one looked for");
-  return { ...open, through };
-}
-
-/**
- * Opens one folder after another until one holds `file`. The model does not say which folder the dialog proposed, so
- * the destination is found by looking.
- */
-async function* findFile(
+/** Goes to the folder that the Go to folder chooser calls `path`. */
+async function* goTo(
   start: Situation,
-  file: Member,
-  original: Member,
-): AsyncGenerator<Selection, Situation, Situation> {
-  let now = start;
-  const visited = [original];
-  while (!(await holds(now, file))) {
-    const next = await openFolder(
-      now,
-      (object) => !visited.some((folder) => opens(object, folder)),
-    );
-    now = yield next;
-    const entered = await currentFolder(now);
-    ensure(opens(next.through, entered), "Another folder opened");
-    visited.push(entered);
-  }
-  return now;
+  path: string,
+): AsyncGenerator<Selection | Candidate, Situation, Situation> {
+  let now = yield select(start, "invoke-folder-chooser");
+  const options = await now.members(named("folder-options"));
+  const [option, ...more] = options.filter((item) => nameOf(item) === path);
+  if (!option || more.length)
+    throw new Error(`The chooser does not offer one folder "${path}"`);
+  now = yield option;
+  return yield select(now, "choose-folder");
 }
 
-/** Moves the first file of the folder that is open, finds the folder it went to, and comes back. */
+/** Goes from a file to the one beside it, looks at its details and comes back to it. */
+async function* inspectNeighbor(
+  start: Situation,
+): ReturnType<Resolver["resolve"]> {
+  const [first] = await filesOf(start);
+  if (!first) throw new Error("The open folder shows no file");
+  let now = yield first;
+
+  const crossings = now.offers.filter(
+    ({ relationship }) => relationship.id === named("folder-contents-adjacent"),
+  );
+  let crossing: Offer | undefined;
+  for (const offered of crossings)
+    if ((await now.neighbor(offered))?.state === named("file"))
+      crossing ??= offered;
+  if (!crossing) throw new Error("No file is beside the first one");
+  now = yield crossing;
+  const reached = stayAt(now, "file");
+
+  now = yield select(now, "invoke-details");
+  now = yield select(now, "close-details");
+  ensure(
+    stayAt(now, "file").id === reached.id,
+    "Another stay than the one that opened Details was resumed",
+  );
+  return {
+    reason: "Details of a neighboring file were closed at the same stay",
+  };
+}
+
+/** Moves the first file of the open folder, visits the destination that the dialog had chosen, and comes back. */
 async function* moveAndRevisit(
   start: Situation,
 ): ReturnType<Resolver["resolve"]> {
   const original = await currentFolder(start);
-  const { file, name } = await firstFile(start);
+  const [file] = await filesOf(start);
+  const name = file && nameOf(file);
+  if (!name) throw new Error("The open folder shows no named file");
 
   let now = yield select(start, "search", { value: name });
   now = yield select(now, "search-completed", {
     assuming: [named("current-search-completed")],
   });
-  ensure(await holds(now, file), `Searching "${name}" does not show it`);
+  ensure(await shows(now, name), `Searching "${name}" does not show it`);
 
   now = yield select(now, "select-file");
   now = yield select(now, "move-selected");
   now = yield select(now, "cancel-move");
-  ensure(await holds(now, file), `"${name}" is gone after a cancelled move`);
+  ensure(await shows(now, name), `"${name}" is gone after a cancelled move`);
 
   now = yield select(now, "move-selected");
+  const [chosen] = await now.objects(
+    stayAt(now, "destination").id,
+    named("binding-chosen-destination"),
+  );
+  const destination = chosen?.name;
+  if (!destination) throw new Error("The dialog names no destination");
   now = yield select(now, "commit-move", {
     assuming: [named("destination-available")],
   });
-  ensure(!(await holds(now, file)), `"${name}" is still here after its move`);
+  ensure(!(await shows(now, name)), `"${name}" is still here after its move`);
 
-  now = yield* findFile(now, file, original);
-  now = yield await openFolder(now, (object) => opens(object, original));
+  now = yield* goTo(now, destination);
+  ensure(await shows(now, name), `"${destination}" shows no "${name}"`);
+
+  const open = offer(now, "open-folder");
+  const [through, ...more] = (await now.affordances(open)).filter(
+    ({ role, name }) => role === "treeitem" && name === original,
+  );
+  if (!through || more.length)
+    throw new Error(`The tree does not offer one folder "${original}"`);
+  now = yield { ...open, through };
   ensure(
-    sameMember(await currentFolder(now), original),
+    (await currentFolder(now)) === original,
     "Another folder than the original one opened",
   );
-  ensure(!(await holds(now, file)), `"${name}" is back in its former folder`);
+  ensure(!(await shows(now, name)), `"${name}" is back in its former folder`);
   return {
-    reason: `"${name}" was moved, found at its destination, and is absent from its original folder`,
+    reason: `"${destination}", chosen in the dialog, shows a file called "${name}", and "${original}" no longer does`,
   };
 }
 
 export const fileManagerExtension = (): ModelExtension => ({
-  resolvers: { "move-and-revisit": { resolve: moveAndRevisit } },
+  resolvers: {
+    "inspect-neighbor": { resolve: inspectNeighbor },
+    "move-and-revisit": { resolve: moveAndRevisit },
+  },
 });

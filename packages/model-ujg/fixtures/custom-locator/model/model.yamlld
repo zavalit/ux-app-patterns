@@ -1,0 +1,177 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld
+id: urn:ux-app-patterns:custom-locator:document
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:custom-locator:panel
+  type: Journey
+  defaultEntry: urn:ux-app-patterns:custom-locator:entry-panel
+  entries:
+  - id: urn:ux-app-patterns:custom-locator:entry-panel
+    type: JourneyEntry
+    state: urn:ux-app-patterns:custom-locator:board
+  states:
+  - id: urn:ux-app-patterns:custom-locator:board
+    type: CompositeState
+    label: Board
+    subjourneys:
+      - id: urn:ux-app-patterns:custom-locator:lamp-journey
+        type: Journey
+        defaultEntry: urn:ux-app-patterns:custom-locator:entry-lamp
+        entries:
+        - id: urn:ux-app-patterns:custom-locator:entry-lamp
+          type: JourneyEntry
+          state: urn:ux-app-patterns:custom-locator:dark
+        states:
+        - id: urn:ux-app-patterns:custom-locator:dark
+          type: State
+          label: Lamp is off
+        - id: urn:ux-app-patterns:custom-locator:lit
+          type: State
+          label: Lamp is on
+        transitions:
+        - id: urn:ux-app-patterns:custom-locator:switch-on
+          type: Transition
+          from: urn:ux-app-patterns:custom-locator:dark
+          to: urn:ux-app-patterns:custom-locator:lit
+          command: urn:ux-app-patterns:custom-locator:cmd-switch
+        - id: urn:ux-app-patterns:custom-locator:switch-off
+          type: Transition
+          from: urn:ux-app-patterns:custom-locator:lit
+          to: urn:ux-app-patterns:custom-locator:dark
+          command: urn:ux-app-patterns:custom-locator:cmd-switch
+      - id: urn:ux-app-patterns:custom-locator:slot-journey
+        type: Journey
+        defaultEntry: urn:ux-app-patterns:custom-locator:entry-slot
+        entries:
+        - id: urn:ux-app-patterns:custom-locator:entry-slot
+          type: JourneyEntry
+          state: urn:ux-app-patterns:custom-locator:slots
+        states:
+        - id: urn:ux-app-patterns:custom-locator:slot
+          type: State
+          label: Slot
+      - id: urn:ux-app-patterns:custom-locator:seat-journey
+        type: Journey
+        defaultEntry: urn:ux-app-patterns:custom-locator:entry-seat
+        entries:
+        - id: urn:ux-app-patterns:custom-locator:entry-seat
+          type: JourneyEntry
+          state: urn:ux-app-patterns:custom-locator:seats
+        states:
+        - id: urn:ux-app-patterns:custom-locator:seat
+          type: State
+          label: Seat
+- id: urn:ux-app-patterns:custom-locator:cmd-switch
+  type: Command
+  label: Switch the lamp
+- id: urn:ux-app-patterns:custom-locator:slots
+  type: StateCollection
+  memberState: urn:ux-app-patterns:custom-locator:slot
+  memberTransitions:
+  - id: urn:ux-app-patterns:custom-locator:slots-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:custom-locator:slot
+    to: urn:ux-app-patterns:custom-locator:slot
+- id: urn:ux-app-patterns:custom-locator:seats
+  type: StateCollection
+  memberState: urn:ux-app-patterns:custom-locator:seat
+  memberTransitions:
+  - id: urn:ux-app-patterns:custom-locator:seats-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:custom-locator:seat
+    to: urn:ux-app-patterns:custom-locator:seat
+- id: urn:ux-app-patterns:custom-locator:presence
+  type: ObservationEvent
+  label: Presence
+- id: urn:ux-app-patterns:custom-locator:surface-board
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:board
+- id: urn:ux-app-patterns:custom-locator:binding-board
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-board
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-board
+    type: CustomLocator
+    extensions:
+      org.openuji.css-locator:
+        selector: '.board'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:custom-locator:surface-dark
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:dark
+- id: urn:ux-app-patterns:custom-locator:binding-dark
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-dark
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-dark
+    type: CustomLocator
+    extensions:
+      org.openuji.css-locator:
+        selector: '.lamp:not(.lit)'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:custom-locator:surface-lit
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:lit
+- id: urn:ux-app-patterns:custom-locator:binding-lit
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-lit
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-lit
+    type: CustomLocator
+    extensions:
+      org.openuji.css-locator:
+        selector: '.lamp.lit'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:custom-locator:surface-switch
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:cmd-switch
+- id: urn:ux-app-patterns:custom-locator:binding-switch
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-switch
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-switch
+    type: CustomLocator
+    extensions:
+      org.openuji.css-locator:
+        selector: '.lamp'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:custom-locator:surface-slot
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:slot
+- id: urn:ux-app-patterns:custom-locator:binding-slot
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-slot
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-slot
+    type: CustomLocator
+    extensions:
+      org.openuji.css-locator:
+        selector: '.slot'
+- id: urn:ux-app-patterns:custom-locator:surface-seat
+  type: Surface
+  graphNode: urn:ux-app-patterns:custom-locator:seat
+- id: urn:ux-app-patterns:custom-locator:binding-seat
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:custom-locator:surface-seat
+  observationEvent: urn:ux-app-patterns:custom-locator:presence
+  locators:
+  - id: urn:ux-app-patterns:custom-locator:locator-seat
+    type: AccessibleLocator
+    role: listitem
+  surfaceInstanceResolver:
+    id: urn:ux-app-patterns:custom-locator:resolver-seat
+    type: SurfaceInstanceResolver
+    instanceKeyFeature:
+      id: urn:ux-app-patterns:custom-locator:feature-seat
+      type: AccessibleFeature
+      accessibleFeatureName: posinset
+      accessibleFeatureValue: '1'

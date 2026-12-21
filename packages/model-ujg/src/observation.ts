@@ -1,10 +1,15 @@
-// Reads the model's own recognition definitions against a page: which vertex is there, which concrete members, and
-// which objects offer a relationship. It holds nothing between two readings.
+// Reads the model's own recognition definitions against one situation of a page: which vertex is there, which concrete
+// members, and which objects offer a relationship. It holds nothing between two readings.
 import {
   collectionOf,
   containersOf,
+  holderOf,
+  memberAmong,
+  areAlike,
+  isAlike,
   positionAt,
-  sameMember,
+  surroundingsOf,
+  type Arrival,
   type Destination,
   type Frame,
   type Member,
@@ -12,7 +17,17 @@ import {
   type Offer,
   type Place,
   type RecognizedObject,
+  type Stay,
 } from "./frame.ts";
+import {
+  contextsOf,
+  queriesOf,
+  queryOf,
+  Unsettled,
+  type Scope,
+  type Target,
+  type View,
+} from "./locator.ts";
 import {
   isOf,
   nodeOf,
@@ -23,101 +38,34 @@ import {
   type Node,
 } from "./model.ts";
 
-/** An AccessibleLocator with everything it references resolved. */
-export type AccessibleQuery = Readonly<{
-  role: string;
-  name?: string;
-  features: Readonly<Record<string, string>>;
-  owns: readonly AccessibleQuery[];
-  within: readonly AccessibleQuery[];
-}>;
-
-/** What an executor can tell about its page. An object answers a request when it matches every query. */
-export type Page = Readonly<{
-  count(queries: readonly AccessibleQuery[]): Promise<number>;
-  objects(
-    queries: readonly AccessibleQuery[],
-  ): Promise<readonly Omit<RecognizedObject, "binding">[]>;
-}>;
-
-/** A page that changed while it was read. It says nothing about what is there. */
-export class Unsettled extends Error {}
-
-/** The names of the concrete objects that some locators stand for here, so that a row's button is that row's. */
-type Scope = ReadonlyMap<Id, string>;
+/** One look at a page through a model. */
+export type Reading = Readonly<{ model: Model; view: View }>;
 
 export type RecognizedMember = Readonly<{ state: Id; member: Member }>;
 
-const scopeOf = (
+/** A member with its targets, in the order of its objects. */
+type Present = RecognizedMember & Readonly<{ targets: readonly Target[] }>;
+
+/** A member that can be established where a Journey occurrence arrived, and the conditions observed at it. */
+export type Candidate = RecognizedMember &
+  Readonly<{ occurrence: OccurrenceId; conditions: readonly Id[] }>;
+
+const unbound: Scope = new Map();
+
+/** `scope`, in which the locators that recognize `member` stand for its targets. */
+const inMember = (
   model: Model,
-  members: readonly Pick<Member, "objects">[],
-): Scope =>
-  new Map(
-    members
-      .flatMap(({ objects }) => objects)
-      .flatMap(({ binding, name }) =>
-        nodeOf(model, binding, "ObservationBinding").locators.map(
-          (locator) => [locator, name] as const,
-        ),
-      ),
-  );
-
-const chainAt = (frame: Frame, stay: OccurrenceId) => {
-  const { journey, within } = positionAt(frame, stay);
-  return [...within, journey].map(({ at }) => at);
-};
-
-const membersAround = (frame: Frame, stay: OccurrenceId): readonly Member[] =>
-  chainAt(frame, stay).flatMap(({ member }) => member ?? []);
-
-function messageOf(model: Model, id: Id): string {
-  const { defaultLocale } = nodeOf(model, id, "MessageMeta");
-  const message = nodesOf(model, "Message").find(
-    ({ messageMeta, locale }) => messageMeta === id && locale === defaultLocale,
-  );
-  if (!message) throw new Error(`${id} has no message in its default locale`);
-  return message.messageValue;
-}
-
-function queryOf(model: Model, id: Id, scope: Scope): AccessibleQuery {
-  const locator = nodeOf(model, id, "AccessibleLocator");
-  if (locator.role === undefined || locator.accessibleDescription !== undefined)
-    throw new Error(`Unsupported: ${id} is not recognized by role and name`);
-  const name =
-    scope.get(id) ??
-    (locator.accessibleName && messageOf(model, locator.accessibleName));
-  return {
-    role: locator.role,
-    ...(name === undefined ? {} : { name }),
-    features: Object.fromEntries(
-      (locator.accessibleFeatures ?? [])
-        .map((feature) => nodeOf(model, feature, "AccessibleFeature"))
-        .map((item) => [
-          item.accessibleFeatureName,
-          item.accessibleFeatureValue,
-        ]),
-    ),
-    owns: (locator.accessibleRelations ?? []).map((relation) => {
-      const { accessibleRelationType, targetLocator } = nodeOf(
-        model,
-        relation,
-        "AccessibleRelation",
-      );
-      if (accessibleRelationType !== "owns")
-        throw new Error(`Unsupported: ${relation} is not an owns relation`);
-      return queryOf(model, targetLocator, scope);
-    }),
-    within: (locator.contextLocators ?? []).map((context) =>
-      queryOf(model, context, scope),
-    ),
-  };
-}
-
-const queriesOf = (
-  model: Model,
-  { locators }: Node<"ObservationBinding" | "ObservableCondition">,
   scope: Scope,
-) => locators.map((locator) => queryOf(model, locator, scope));
+  { member, targets }: Present,
+): Scope =>
+  new Map([
+    ...scope,
+    ...member.objects.flatMap(({ binding }, index) =>
+      nodeOf(model, binding, "ObservationBinding").locators.map(
+        (locator) => [locator, targets[index]!] as const,
+      ),
+    ),
+  ]);
 
 /** The bindings that recognize a State, CompositeState or Command. Each is a way of its own to recognize it. */
 function bindingsOf(model: Model, graphNode: Id) {
@@ -139,234 +87,388 @@ const isExpected = (
   expectedMatchCount === undefined ? count > 0 : count === expectedMatchCount;
 
 async function isRecognized(
-  model: Model,
-  page: Page,
+  { model, view }: Reading,
   vertex: Id,
   scope: Scope,
 ): Promise<boolean> {
   for (const binding of bindingsOf(model, vertex)) {
-    const count = await page.count(queriesOf(model, binding, scope));
-    if (isExpected(binding, count)) return true;
+    const found = await view.find(queriesOf(model, binding), scope);
+    if (isExpected(binding, found.length)) return true;
   }
   return false;
 }
 
-/** Whether `locator` is looked for inside one of `containers`. */
-const liesWithin = (
-  model: Model,
-  locator: Id,
-  containers: readonly Id[],
-): boolean =>
-  (nodeOf(model, locator, "AccessibleLocator").contextLocators ?? []).some(
-    (context) =>
-      containers.includes(context) || liesWithin(model, context, containers),
+/** What is observed of `target`, which `binding` found. */
+async function observed(
+  { model, view }: Reading,
+  binding: Node<"ObservationBinding">,
+  target: Target,
+): Promise<RecognizedObject> {
+  const object = { binding: binding.id, ...(await view.describe(target)) };
+  if (binding.surfaceInstanceResolver === undefined) return object;
+  const { instanceKeyFeature } = nodeOf(
+    model,
+    binding.surfaceInstanceResolver,
+    "SurfaceInstanceResolver",
   );
-
-/**
- * The bindings that recognize a member itself. One that looks inside the object of another, such as the button of a
- * row, finds a part of the same member.
- */
-function memberBindings(model: Model, state: Id) {
-  const bindings = bindingsOf(model, state);
-  const locators = bindings.flatMap((binding) => binding.locators);
-  return bindings.filter(
-    (binding) =>
-      !binding.locators.some((locator) => liesWithin(model, locator, locators)),
+  const { accessibleFeatureName } = nodeOf(
+    model,
+    instanceKeyFeature,
+    "AccessibleFeature",
   );
+  const key = await view.featureOf(target, accessibleFeatureName);
+  if (!key)
+    throw new Unsettled(`${binding.id} found an object without instance key`);
+  return { ...object, key };
 }
 
-async function membersOfState(
-  model: Model,
-  page: Page,
-  collection: Id,
-  state: Id,
-  scope: Scope,
-): Promise<readonly RecognizedMember[]> {
-  const recognized: (readonly RecognizedObject[])[] = [];
-  for (const binding of memberBindings(model, state)) {
-    const objects = await page.objects(queriesOf(model, binding, scope));
-    if (objects.length && isExpected(binding, objects.length))
-      recognized.push(
-        objects.map((item) => ({ binding: binding.id, ...item })),
-      );
-  }
-  const several = recognized.find((objects) => objects.length > 1);
-  if (several && recognized.length > 1)
-    throw new Error(
-      `Unsupported: several members of ${collection} are recognized in several ways, which the model does not relate`,
-    );
-  const members = several
-    ? several.map((object) => [object])
-    : recognized.length
-      ? [recognized.flat()]
-      : [];
-  return members.map((objects) => ({ state, member: { collection, objects } }));
-}
+type Match = Readonly<{
+  state: Id;
+  binding: Node<"ObservationBinding">;
+  target: Target;
+}>;
 
-async function membersOf(
-  model: Model,
-  page: Page,
+/** Every object that recognizes a member of `collection`, in presentation order. */
+async function matchesOf(
+  { model, view }: Reading,
   collection: Id,
   scope: Scope,
-): Promise<readonly RecognizedMember[]> {
-  const found: RecognizedMember[] = [];
+): Promise<readonly Match[]> {
+  const matches = new Map<Target, Match>();
   for (const state of nodeOf(model, collection, "StateCollection").memberState)
-    found.push(
-      ...(await membersOfState(model, page, collection, state, scope)),
-    );
-  return found;
+    for (const binding of bindingsOf(model, state)) {
+      const targets = await view.find(queriesOf(model, binding), scope);
+      if (isExpected(binding, targets.length))
+        for (const target of targets)
+          matches.set(target, { state, binding, target });
+    }
+  const arranged = await view.arrange([...matches.keys()]);
+  return arranged.flatMap(({ target, inside, equal }) => {
+    const match = matches.get(target)!;
+    const { state, binding } = match;
+    const same = equal.map((item) => matches.get(item)!);
+    if (same.some((other) => other.state !== state))
+      throw new Error(`An object is recognized as two States of ${collection}`);
+    // What another binding of the State finds inside a member, such as the button of a row, is a part of that member.
+    const isPart = inside
+      .map((item) => matches.get(item)!)
+      .some((other) => other.state === state && other.binding !== binding);
+    return isPart ? [] : [match];
+  });
 }
 
-/** The members that the current occurrence of `collection` shows now. */
-export function recognizeMembers(
-  model: Model,
-  page: Page,
+/** The objects of each member. Bindings that find one object each find the same member in several ways. */
+function membersIn(matches: readonly Match[]): readonly (readonly Match[])[] {
+  const members: Match[][] = [];
+  for (const match of matches) {
+    const alike = matches.filter(({ state }) => state === match.state);
+    const bindings = new Set(alike.map(({ binding }) => binding));
+    if (bindings.size > 1 && bindings.size < alike.length)
+      throw new Error(
+        `Unsupported: several members at ${match.state} are recognized in several ways, which the model does not relate`,
+      );
+    const member =
+      bindings.size > 1 && members.find(([one]) => one?.state === match.state);
+    if (member) member.push(match);
+    else members.push([match]);
+  }
+  return members;
+}
+
+/** The members of `collection` in the order in which they are presented. */
+async function membersOf(
+  reading: Reading,
+  collection: Id,
+  scope: Scope,
+): Promise<readonly Present[]> {
+  const members = membersIn(await matchesOf(reading, collection, scope));
+  const present: Present[] = [];
+  for (const [index, matches] of members.entries()) {
+    const objects: RecognizedObject[] = [];
+    for (const { binding, target } of matches)
+      objects.push(await observed(reading, binding, target));
+    present.push({
+      state: matches[0]!.state,
+      member: { collection, objects, position: { index, of: members.length } },
+      targets: matches.map(({ target }) => target),
+    });
+  }
+  return present;
+}
+
+/** The scope inside the last of `stays`, each recognized within the ones before; nothing when one is not there. */
+async function scopeWithin(
+  reading: Reading,
+  stays: readonly Stay[],
+): Promise<Scope | undefined> {
+  let scope = unbound;
+  for (const { vertex, member } of stays) {
+    if (member) {
+      const members = await membersOf(reading, member.collection, scope);
+      const found = memberAmong(members, member);
+      if (found?.state !== vertex) return undefined;
+      scope = inMember(reading.model, scope, found);
+    } else if (!(await isRecognized(reading, vertex, scope))) return undefined;
+  }
+  return scope;
+}
+
+/** The scope of `stay`, which has to be on the page. */
+async function scopeAt(
+  reading: Reading,
+  frame: Frame,
+  stay: OccurrenceId,
+): Promise<Scope> {
+  const scope = await scopeWithin(reading, surroundingsOf(frame, stay));
+  if (!scope) throw new Unsettled(`${stay} is not recognized`);
+  return scope;
+}
+
+/** Whether a stay is on the page, with the stays it is presented in. */
+export const isPresent = async (
+  reading: Reading,
+  frame: Frame,
+  stay: OccurrenceId,
+): Promise<boolean> =>
+  (await scopeWithin(reading, surroundingsOf(frame, stay))) !== undefined;
+
+/** Whether the page shows what recognizes `stay`, whatever is around it. */
+export async function isShown(
+  reading: Reading,
+  { vertex, member }: Stay,
+): Promise<boolean> {
+  return member
+    ? (await membersOf(reading, member.collection, unbound)).length > 0
+    : isRecognized(reading, vertex, unbound);
+}
+
+/** Whether a Condition holds at the member of its collection that `stays` lie in; nothing when that is not modeled. */
+async function holdsAt(
+  { model, view }: Reading,
+  id: Id,
+  members: readonly Member[],
+  scope: Scope,
+): Promise<boolean | undefined> {
+  const condition = nodeOf(model, id, "Condition", "ObservableCondition");
+  if (condition.type === "Condition") return undefined;
+  const member = members.find(
+    ({ collection }) => collection === condition.collection,
+  );
+  if (!member) return undefined;
+  const targets = member.objects
+    .flatMap(
+      ({ binding }) => nodeOf(model, binding, "ObservationBinding").locators,
+    )
+    .map((locator) => scope.get(locator)!);
+  for (const query of queriesOf(model, condition))
+    if (!(await view.find([query], scope, targets)).length) return false;
+  return true;
+}
+
+/** Whether a Condition holds at `stay`; nothing when the model gives no way to observe that there. */
+export async function observeCondition(
+  reading: Reading,
+  frame: Frame,
+  stay: OccurrenceId,
+  id: Id,
+): Promise<boolean | undefined> {
+  const members = surroundingsOf(frame, stay).flatMap(
+    ({ member }) => member ?? [],
+  );
+  return holdsAt(reading, id, members, await scopeAt(reading, frame, stay));
+}
+
+/** The current occurrence of `collection`: which Journey is there, the scope around it, and the members it shows. */
+async function presentedIn(reading: Reading, frame: Frame, collection: Id) {
+  const { journey, around } = holderOf(reading.model, frame, collection);
+  const scope = await scopeWithin(reading, around);
+  if (!scope) throw new Unsettled(`${collection} is not recognized`);
+  const members = await membersOf(reading, collection, scope);
+  return { journey, scope, members };
+}
+
+/** Whether every one of `conditions` is observed to hold at `found`. What cannot be observed does not count as held. */
+async function qualifies(
+  reading: Reading,
+  scope: Scope,
+  found: Present,
+  conditions: readonly Id[],
+): Promise<boolean> {
+  const inside = inMember(reading.model, scope, found);
+  for (const condition of conditions)
+    if (!(await holdsAt(reading, condition, [found.member], inside)))
+      return false;
+  return true;
+}
+
+/** The members `collection` shows in its current occurrence at which every one of `conditions` is observed to hold. */
+export async function recognizeMembers(
+  reading: Reading,
   frame: Frame,
   collection: Id,
-  stay: OccurrenceId,
-): Promise<readonly RecognizedMember[]> {
-  const around = membersAround(frame, stay).filter(
-    (member) => member.collection !== collection,
+  conditions: readonly Id[],
+): Promise<readonly Candidate[]> {
+  const { journey, scope, members } = await presentedIn(
+    reading,
+    frame,
+    collection,
   );
-  return membersOf(model, page, collection, scopeOf(model, around));
+  const candidates: Candidate[] = [];
+  for (const found of members)
+    if (await qualifies(reading, scope, found, conditions)) {
+      const { state, member } = found;
+      candidates.push({ occurrence: journey.id, state, member, conditions });
+    }
+  return candidates;
 }
 
-/** Where something is established: the entry that was selected, if any, and the members it lies within. */
-type Surroundings = Readonly<{ toEntry?: Id; members: readonly Member[] }>;
+/** The member presented directly after or before the one at the source of `offer`, an AdjacentTransition. */
+export async function recognizeNeighbor(
+  reading: Reading,
+  frame: Frame,
+  { relationship, source, direction }: Offer,
+): Promise<RecognizedMember | undefined> {
+  const { member } = positionAt(frame, source).journey.at;
+  if (!member)
+    throw new Error(`Unsupported: ${relationship.id} is not between members`);
+  const { members } = await presentedIn(reading, frame, member.collection);
+  const current = memberAmong(members, member);
+  if (!current) throw new Unsettled(`${source} is not recognized`);
+  const step = direction === "forward" ? 1 : -1;
+  const neighbor = members[members.indexOf(current) + step];
+  return neighbor && { state: neighbor.state, member: neighbor.member };
+}
+
+/** Where something is established: the entry that was selected, if any, and what is around it. */
+type Surroundings = Readonly<{ toEntry?: Id; scope: Scope }>;
 
 /** What is on the page inside `vertex`, once `vertex` itself was recognized there. */
 async function establishInside(
-  model: Model,
-  page: Page,
+  reading: Reading,
   vertex: Id,
-  { members, ...entering }: Surroundings,
-  member?: Member,
+  surroundings: Surroundings,
 ): Promise<Place | undefined> {
-  const node = nodeOf(model, vertex, "State", "CompositeState");
-  const surroundings = {
-    ...entering,
-    members: member ? [...members, member] : members,
-  };
-  const children: { journey: Id; at: Place }[] = [];
+  const node = nodeOf(reading.model, vertex, "State", "CompositeState");
+  const children: { journey: Id; at: Place | Arrival }[] = [];
   for (const journey of "subjourneys" in node ? node.subjourneys : []) {
-    const at = await establishJourney(model, page, journey, surroundings);
+    const at = await establishJourney(reading, journey, surroundings);
     if (!at) return undefined;
     children.push({ journey, at });
   }
-  return { vertex, ...(member && { member }), children };
+  return { vertex, children };
 }
 
-/** What the entry of a collection establishes. Several members leave the entry unresolved. */
-async function establishCollection(
-  model: Model,
-  page: Page,
-  { id, emptyState }: Node<"StateCollection">,
-  surroundings: Surroundings,
+async function establishMember(
+  reading: Reading,
+  found: Present,
+  { scope, ...entering }: Surroundings,
 ): Promise<Place | undefined> {
-  const scope = scopeOf(model, surroundings.members);
-  const [only, ...more] = await membersOf(model, page, id, scope);
-  if (more.length) return { vertex: id, children: [] };
-  if (only)
-    return establishInside(model, page, only.state, surroundings, only.member);
-  return emptyState && (await isRecognized(model, page, emptyState, scope))
-    ? establishInside(model, page, emptyState, surroundings)
-    : undefined;
+  const inside = await establishInside(reading, found.state, {
+    ...entering,
+    scope: inMember(reading.model, scope, found),
+  });
+  return inside && { ...inside, member: found.member };
+}
+
+/** What `entry` establishes. Where a collection shows several members, it only arrives: a resolver selects the member. */
+async function establishEntry(
+  reading: Reading,
+  entry: Id,
+  surroundings: Surroundings,
+): Promise<Place | Arrival | undefined> {
+  const { state } = nodeOf(reading.model, entry, "JourneyEntry");
+  const node = vertexOf(reading.model, state);
+  if (!isOf(node, ["StateCollection"]))
+    return establishVertex(reading, state, surroundings);
+  const [only, ...more] = await membersOf(reading, state, surroundings.scope);
+  if (more.length) return { entry, collection: state };
+  if (only) return establishMember(reading, only, surroundings);
+  return node.emptyState === undefined
+    ? undefined
+    : establishVertex(reading, node.emptyState, surroundings);
 }
 
 async function establishVertex(
-  model: Model,
-  page: Page,
+  reading: Reading,
   vertex: Id,
   surroundings: Surroundings,
 ): Promise<Place | undefined> {
-  const node = vertexOf(model, vertex);
-  if (isOf(node, ["StateCollection"]))
-    return establishCollection(model, page, node, surroundings);
-  if (collectionOf(model, vertex))
+  if (collectionOf(reading.model, vertex))
     throw new Error(`Unsupported: a movement names the member State ${vertex}`);
-  const scope = scopeOf(model, surroundings.members);
-  return (await isRecognized(model, page, vertex, scope))
-    ? establishInside(model, page, vertex, surroundings)
+  return (await isRecognized(reading, vertex, surroundings.scope))
+    ? establishInside(reading, vertex, surroundings)
     : undefined;
 }
 
 function establishJourney(
-  model: Model,
-  page: Page,
+  reading: Reading,
   journey: Id,
   surroundings: Surroundings,
-): Promise<Place | undefined> {
-  const { entries, defaultEntry } = nodeOf(model, journey, "Journey");
+): Promise<Place | Arrival | undefined> {
+  const { entries, defaultEntry } = nodeOf(reading.model, journey, "Journey");
   const entry =
     entries.find((id) => id === surroundings.toEntry) ?? defaultEntry;
   if (entry === undefined)
     throw new Error(`Unsupported: ${journey} leaves its entry open`);
-  const { state } = nodeOf(model, entry, "JourneyEntry");
-  return establishVertex(model, page, state, surroundings);
+  return establishEntry(reading, entry, surroundings);
 }
 
 /** What the default entry of `journey` establishes on a page that was just opened. */
-export const recognizeJourney = (model: Model, page: Page, journey: Id) =>
-  establishJourney(model, page, journey, { members: [] });
+export const recognizeJourney = (reading: Reading, journey: Id) =>
+  establishJourney(reading, journey, { scope: unbound });
 
-/** What `offer`'s destination is on the page now, or nothing while it is not recognized. */
-export async function recognizeDestination(
-  model: Model,
-  page: Page,
+/** What `candidate` establishes where its Journey occurrence arrived, or nothing while it does not qualify. */
+export async function recognizeCandidate(
+  reading: Reading,
   frame: Frame,
-  offer: Offer,
-  { vertex, toEntry, same, other }: Exclude<Destination, { exit: Id }>,
+  { state, member, conditions }: Candidate,
 ): Promise<Place | undefined> {
-  const surroundings = {
-    ...(toEntry === undefined ? {} : { toEntry }),
-    members: containersOf(model, frame, offer).flatMap(
-      ({ at }) => at.member ?? [],
-    ),
-  };
-  if (same) {
-    const members = await membersOf(
-      model,
-      page,
-      same.collection,
-      scopeOf(model, surroundings.members),
-    );
-    const there = members.some(
-      ({ state, member }) => state === vertex && sameMember(member, same),
-    );
-    return there
-      ? establishInside(model, page, vertex, surroundings, same)
-      : undefined;
-  }
-  const place = await establishVertex(model, page, vertex, surroundings);
-  const another = place?.member && !sameMember(place.member, other);
-  return other && !another ? undefined : place;
+  const { scope, members } = await presentedIn(
+    reading,
+    frame,
+    member.collection,
+  );
+  const found = memberAmong(members, member);
+  return found?.state === state &&
+    (await qualifies(reading, scope, found, conditions))
+    ? establishMember(reading, found, { scope })
+    : undefined;
 }
 
-/**
- * Whether a stay is on the page now, with everything it lies within: an absence that a binding expects says nothing
- * once the occurrence around it is gone.
- */
-export async function isPresent(
-  model: Model,
-  page: Page,
+/** What `offer`'s destination is on the page, or nothing while it is not recognized. */
+export async function recognizeDestination(
+  reading: Reading,
   frame: Frame,
-  stay: OccurrenceId,
-): Promise<boolean> {
-  const chain = chainAt(frame, stay);
-  for (const [index, { vertex, member }] of chain.entries()) {
-    const around = chain.slice(0, index).flatMap((at) => at.member ?? []);
-    const scope = scopeOf(model, member ? [...around, member] : around);
-    const unresolved = isOf(vertexOf(model, vertex), ["StateCollection"]);
-    if (!unresolved && !(await isRecognized(model, page, vertex, scope)))
-      return false;
+  offer: Offer,
+  destination: Exclude<Destination, { exit: Id }>,
+): Promise<Place | Arrival | undefined> {
+  const { model } = reading;
+  const { vertex, toEntry, member, other } = destination;
+  const scope = await scopeWithin(reading, containersOf(model, frame, offer));
+  if (!scope) return undefined;
+  const surroundings = { scope, ...(toEntry !== undefined && { toEntry }) };
+  if (member) {
+    const members = await membersOf(reading, member.collection, scope);
+    const found = memberAmong(members, member);
+    return found?.state === vertex
+      ? establishMember(reading, found, surroundings)
+      : undefined;
   }
-  return true;
+  if (other) {
+    const [only, ...more] = await membersOf(reading, vertex, scope);
+    return !only || more.length || areAlike(only.member, other)
+      ? undefined
+      : establishMember(reading, only, surroundings);
+  }
+  const { relationship } = offer;
+  return "to" in relationship
+    ? establishVertex(reading, vertex, surroundings)
+    : establishEntry(reading, relationship.toEntry!, surroundings);
 }
 
 /** The vertex whose object a command's locator is looked for in, if its context is one. */
 function vertexAround(model: Model, locator: Id): Id | undefined {
-  const { contextLocators = [] } = nodeOf(model, locator, "AccessibleLocator");
-  for (const context of contextLocators) {
+  for (const context of contextsOf(model, locator)) {
     const vertex =
       nodesOf(model, "ObservationBinding")
         .filter(({ locators }) => locators.includes(context))
@@ -379,75 +481,113 @@ function vertexAround(model: Model, locator: Id): Id | undefined {
   return undefined;
 }
 
-/** The ways to recognize a command that belong to `stay`. A folder row's link is not a way to act on another State. */
-function commandBindings(model: Model, frame: Frame, command: Id, stay: Id) {
-  const vertices = chainAt(frame, stay).map(({ vertex }) => vertex);
-  return bindingsOf(model, command).filter(({ locators }) =>
+/**
+ * The ways to recognize a command that belong to the last of `stays`. A folder row's link is not a way to act on
+ * another State, and a command that a member itself presents is given there.
+ */
+function commandBindings(model: Model, command: Id, stays: readonly Stay[]) {
+  const vertices = stays.map(({ vertex }) => vertex);
+  const bindings = bindingsOf(model, command).filter(({ locators }) =>
     locators
       .map((locator) => vertexAround(model, locator))
       .every((vertex) => vertex === undefined || vertices.includes(vertex)),
   );
+  const own = (stays.at(-1)?.member?.objects ?? []).flatMap(
+    ({ binding }) => nodeOf(model, binding, "ObservationBinding").locators,
+  );
+  const isOwn = (locator: Id): boolean =>
+    own.includes(locator) || contextsOf(model, locator).some(isOwn);
+  const presented = bindings.filter(({ locators }) => locators.some(isOwn));
+  return presented.length ? presented : bindings;
 }
 
-/** The objects through which the command of `offer` can be given now. */
-export async function recognizeAffordances(
-  model: Model,
-  page: Page,
+type Affordance = Readonly<{ object: RecognizedObject; target: Target }>;
+
+async function affordancesOf(
+  reading: Reading,
   frame: Frame,
   { relationship, source }: Offer,
-): Promise<readonly RecognizedObject[]> {
+): Promise<readonly Affordance[]> {
   if (!("command" in relationship) || relationship.command === undefined)
     return [];
-  const scope = scopeOf(model, membersAround(frame, source));
-  const found: RecognizedObject[] = [];
+  const { model, view } = reading;
+  const scope = await scopeAt(reading, frame, source);
+  const found: Affordance[] = [];
   for (const binding of commandBindings(
     model,
-    frame,
     relationship.command,
-    source,
+    surroundingsOf(frame, source),
   )) {
-    const objects = await page.objects(queriesOf(model, binding, scope));
-    if (isExpected(binding, objects.length))
-      found.push(...objects.map((item) => ({ binding: binding.id, ...item })));
+    const targets = await view.find(queriesOf(model, binding), scope);
+    if (isExpected(binding, targets.length))
+      for (const target of targets)
+        found.push({
+          object: await observed(reading, binding, target),
+          target,
+        });
   }
   return found;
 }
 
-/** The queries that find `object` among the affordances of `source`. */
-export const queriesFor = (
-  model: Model,
+/** The objects through which the command of `offer` can be given. */
+export const recognizeAffordances = async (
+  reading: Reading,
   frame: Frame,
-  source: OccurrenceId,
-  object: RecognizedObject,
-) =>
-  queriesOf(
-    model,
-    nodeOf(model, object.binding, "ObservationBinding"),
-    new Map([
-      ...scopeOf(model, membersAround(frame, source)),
-      ...scopeOf(model, [{ objects: [object] }]),
-    ]),
-  );
+  offer: Offer,
+): Promise<readonly RecognizedObject[]> =>
+  (await affordancesOf(reading, frame, offer)).map(({ object }) => object);
 
-/** Whether a Condition holds at `stay`; nothing when the model gives no way to observe that there. */
-export async function observeCondition(
-  model: Model,
-  page: Page,
+/** What the objects that `binding` finds are like. It has to belong to a vertex that is current and not suspended. */
+export async function recognizeObjects(
+  reading: Reading,
   frame: Frame,
   stay: OccurrenceId,
   id: Id,
-): Promise<boolean | undefined> {
-  const condition = nodeOf(model, id, "Condition", "ObservableCondition");
-  if (condition.type === "Condition") return undefined;
-  const members = membersAround(frame, stay);
-  const member = members.find(
-    ({ collection }) => collection === condition.collection,
-  );
-  if (!member) return undefined;
-  const containers = [...scopeOf(model, [member]).keys()];
-  if (!condition.locators.every((item) => liesWithin(model, item, containers)))
-    return undefined;
-  for (const query of queriesOf(model, condition, scopeOf(model, members)))
-    if (!(await page.count([query]))) return false;
-  return true;
+): Promise<readonly RecognizedObject[]> {
+  const { model, view } = reading;
+  const binding = nodeOf(model, id, "ObservationBinding");
+  const { graphNode } = nodeOf(model, binding.observeSurface, "Surface");
+  if (graphNode !== positionAt(frame, stay).journey.at.vertex)
+    throw new Error(`${id} does not recognize what is at ${stay}`);
+  const scope = await scopeAt(reading, frame, stay);
+  const targets = await view.find(queriesOf(model, binding), scope);
+  if (!isExpected(binding, targets.length)) return [];
+  const found: RecognizedObject[] = [];
+  for (const target of targets)
+    found.push(await observed(reading, binding, target));
+  return found;
+}
+
+/** What one step of an interaction is aimed at. */
+export type Aim =
+  | Readonly<{ locator: Id }>
+  /** An object through which the command can be given: this one, or the only one. */
+  | Readonly<{ affordance: RecognizedObject | "only" }>
+  | Readonly<{ member: Member }>;
+
+/** The targets that `aim` means at the source of `offer`. Only a single one can be acted on. */
+export async function targetsOf(
+  reading: Reading,
+  frame: Frame,
+  offer: Offer,
+  aim: Aim,
+): Promise<readonly Target[]> {
+  const { model, view } = reading;
+  const { source } = offer;
+  if ("locator" in aim)
+    return view.find(
+      [queryOf(model, aim.locator)],
+      await scopeAt(reading, frame, source),
+    );
+  if ("member" in aim) {
+    const { collection } = aim.member;
+    const { members } = await presentedIn(reading, frame, collection);
+    return memberAmong(members, aim.member)?.targets ?? [];
+  }
+  const { affordance } = aim;
+  return (await affordancesOf(reading, frame, offer))
+    .filter(
+      ({ object }) => affordance === "only" || isAlike(object, affordance),
+    )
+    .map(({ target }) => target);
 }

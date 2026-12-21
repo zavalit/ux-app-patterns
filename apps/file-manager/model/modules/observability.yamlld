@@ -90,6 +90,23 @@ nodes:
   locators:
   - urn:ux-app-patterns:file-manager:locator-destination
   expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-chosen-destination
+  type: ObservationBinding
+  label: The folder that the Move dialog has chosen
+  observeSurface: urn:ux-app-patterns:file-manager:surface-chosen-destination
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-chosen-destination
+    type: AccessibleLocator
+    role: option
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-destination-field
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-chosen-destination-selected
+      type: AccessibleFeature
+      accessibleFeatureName: selected
+      accessibleFeatureValue: 'true'
+  expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-rename-form
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-rename-form

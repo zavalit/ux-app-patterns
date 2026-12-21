@@ -23,6 +23,9 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-destination
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:destination
+- id: urn:ux-app-patterns:file-manager:surface-chosen-destination
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:destination
 - id: urn:ux-app-patterns:file-manager:surface-rename-form
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:rename-form

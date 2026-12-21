@@ -1,5 +1,5 @@
-// The one operation of a materialisation: a relationship the Graph offers is authorized, taken through a modality, and
-// its actual destination recognized. The successor Frame exists only if that destination was seen.
+// The one operation of a resolution: what a resolver selected is authorized, carried out, and its actual destination
+// recognized. The successor Frame exists only if that destination was seen.
 import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { ModalitySelector, Selection, Session } from "./components.ts";
@@ -8,39 +8,60 @@ import {
   destinationOf,
   difference,
   enter,
+  establish,
+  isArriving,
   offersOf,
-  sameMember,
+  type Destination,
   type Frame,
   type Offer,
-  type RecognizedObject,
 } from "./frame.ts";
+import { Unsettled } from "./locator.ts";
+import { materialize, type Action } from "./materialization.ts";
 import type { Id, Model } from "./model.ts";
 import {
   isPresent,
+  isShown,
   observeCondition,
-  queriesFor,
-  recognizeAffordances,
+  recognizeCandidate,
   recognizeDestination,
-  Unsettled,
+  recognizeNeighbor,
+  targetsOf,
+  type Candidate,
+  type Reading,
+  type RecognizedMember,
 } from "./observation.ts";
+
+/** One action that was performed, and what its object was like. */
+export type Performed = Readonly<{
+  kind: Action["kind"];
+  role?: string;
+  name?: string;
+}>;
 
 export type Interaction = Readonly<{
   modality: Id;
-  through: RecognizedObject;
-  value?: string;
+  /** The authored materialization; absent when it was derived. */
+  materialization?: Id;
+  performed: readonly Performed[];
 }>;
 
-/** One realized relationship. The path is the list of these. */
-export type Step = Offer &
-  Readonly<{
-    before: Frame;
-    after: Frame;
-    /** Absent when the application took the movement. */
-    interaction?: Interaction;
-    condition?: Readonly<{ id: Id; standing: "observed" | "assumed" }>;
-  }>;
+type Standing = Readonly<{ id: Id; standing: "observed" | "assumed" }>;
+type Between = Readonly<{
+  before: Frame;
+  after: Frame;
+  conditions: readonly Standing[];
+}>;
 
-/** The relationship was not taken: nothing was done to the application. */
+/** A realized relationship. The interaction is absent when the application took the movement. */
+export type Taken = Between & Offer & Readonly<{ interaction?: Interaction }>;
+
+/** A member that was established where an entry had arrived at its collection. */
+export type Established = Between & Readonly<{ established: Candidate }>;
+
+/** The path is the list of these. */
+export type Step = Taken | Established;
+
+/** The selection was not carried out: nothing was done to the application. */
 export class Refused extends Error {
   override name = "Refused";
 }
@@ -55,93 +76,6 @@ export type Experience = Readonly<{
   session: Session;
   modality: ModalitySelector;
 }>;
-
-async function authorize(
-  { model, session }: Experience,
-  frame: Frame,
-  { relationship, source, assuming = [] }: Selection,
-): Promise<Pick<Step, "condition">> {
-  const offered = offersOf(model, frame).some(
-    (offer) => offer.relationship === relationship && offer.source === source,
-  );
-  if (!offered)
-    throw new Refused(`The Graph does not offer ${relationship.id} here`);
-  if (!("condition" in relationship) || relationship.condition === undefined)
-    return {};
-  const id = relationship.condition;
-  const holds = await observeCondition(model, session.page, frame, source, id);
-  if (holds === false)
-    throw new Refused(`${id}, required by ${relationship.id}, does not hold`);
-  if (holds) return { condition: { id, standing: "observed" } };
-  if (!assuming.includes(id))
-    throw new Refused(
-      `${id}, required by ${relationship.id}, cannot be observed and was not stated as an assumption`,
-    );
-  return { condition: { id, standing: "assumed" } };
-}
-
-async function prepare(
-  { model, session, modality }: Experience,
-  frame: Frame,
-  { relationship, source, through, value }: Selection,
-): Promise<Interaction | undefined> {
-  if (relationship.type === "ApplicationTransition") return undefined;
-  const affordances = await recognized(
-    session,
-    `What gives ${relationship.id}`,
-    () =>
-      recognizeAffordances(model, session.page, frame, {
-        relationship,
-        source,
-      }),
-  );
-  const [object, ...more] = through
-    ? affordances.filter((item) => isDeepStrictEqual(item, through))
-    : affordances;
-  if (!object || more.length)
-    throw new Refused(
-      `${relationship.id} needs one object to act on, and ${more.length + (object ? 1 : 0)} are recognized`,
-    );
-  return {
-    modality: modality.select(session.modalities),
-    through: object,
-    ...(value === undefined ? {} : { value }),
-  };
-}
-
-/** The successor of `frame` if the page shows it now: what is entered or resumed is there, and what is left is not. */
-async function recognizeSuccessor(
-  { model, session: { page } }: Experience,
-  frame: Frame,
-  offer: Offer,
-): Promise<Frame | undefined> {
-  const destination = destinationOf(model, frame, offer);
-  let successor: Frame;
-  if ("exit" in destination) successor = complete(frame, offer);
-  else {
-    const place = await recognizeDestination(
-      model,
-      page,
-      frame,
-      offer,
-      destination,
-    );
-    if (!place) return undefined;
-    successor = enter(model, frame, offer, place);
-  }
-  const { entered, left, resumed } = difference(frame, successor);
-  for (const { id } of resumed)
-    if (!(await isPresent(model, page, successor, id))) return undefined;
-  for (const { id, vertex, member } of left) {
-    const again = entered.some(
-      (stay) => stay.vertex === vertex && sameMember(stay.member, member),
-    );
-    const unresolved = model.nodes.get(vertex)?.type === "StateCollection";
-    if (!again && !unresolved && (await isPresent(model, page, frame, id)))
-      return undefined;
-  }
-  return successor;
-}
 
 /** What `read` gives, or nothing when the page changed meanwhile. */
 async function sample<T>(
@@ -173,35 +107,196 @@ async function settled<T>(
 
 /** What the page shows once it is settled. Reading changes nothing, so it may be repeated. */
 export async function recognized<T>(
-  { timeoutMs }: Session,
+  { model, session }: Pick<Experience, "model" | "session">,
   what: string,
-  read: () => Promise<T | undefined>,
+  read: (reading: Reading) => Promise<T | undefined>,
 ): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  const seen = await settled(read, () => Date.now() >= deadline);
+  const deadline = Date.now() + session.timeoutMs;
+  const seen = await settled(
+    () => session.read((view) => read({ model, view })),
+    () => Date.now() >= deadline,
+  );
   if (seen === undefined) throw new Unestablished(`${what} was not recognized`);
   return seen;
 }
 
-/**
- * The successor that `interaction` leads to. Sampling goes on during the interaction, so that a short-lived destination
- * is seen; one that was there before it counts only once the interaction is done.
- */
-async function observeSuccessor(
-  experience: Experience,
+/** The member that `offer`, an AdjacentTransition, enters; nothing where the presented order ends. */
+export async function neighborOf(
+  experience: Pick<Experience, "model" | "session">,
   frame: Frame,
   offer: Offer,
-  interaction: () => Promise<void>,
+): Promise<RecognizedMember | undefined> {
+  const { neighbor } = await recognized(
+    experience,
+    `What is beside ${offer.source}`,
+    async (reading) => ({
+      neighbor: await recognizeNeighbor(reading, frame, offer),
+    }),
+  );
+  return neighbor;
+}
+
+async function authorize(
+  experience: Experience,
+  frame: Frame,
+  { relationship, source, direction, assuming = [] }: Selection,
+): Promise<readonly Standing[]> {
+  const offered = offersOf(experience.model, frame).some(
+    (offer) =>
+      offer.relationship === relationship &&
+      offer.source === source &&
+      offer.direction === direction,
+  );
+  if (!offered)
+    throw new Refused(`The Graph does not offer ${relationship.id} here`);
+  if (!("condition" in relationship) || relationship.condition === undefined)
+    return [];
+  const id = relationship.condition;
+  const { holds } = await recognized(experience, id, async (reading) => ({
+    holds: await observeCondition(reading, frame, source, id),
+  }));
+  if (holds === false)
+    throw new Refused(`${id}, required by ${relationship.id}, does not hold`);
+  if (holds) return [{ id, standing: "observed" }];
+  if (!assuming.includes(id))
+    throw new Refused(
+      `${id}, required by ${relationship.id}, cannot be observed and was not stated as an assumption`,
+    );
+  return [{ id, standing: "assumed" }];
+}
+
+/** Where a selection leads and what is to be done for it, all of it known before anything is done. */
+type Prepared = Readonly<{
+  destination: Destination;
+  modality?: Id;
+  materialization?: Id;
+  actions: readonly Action[];
+}>;
+
+async function prepare(
+  experience: Experience,
+  frame: Frame,
+  { through, value, ...offer }: Selection,
+): Promise<Prepared> {
+  const { model, session } = experience;
+  const { relationship, source } = offer;
+  if (relationship.type === "ApplicationTransition")
+    return { destination: destinationOf(model, frame, offer), actions: [] };
+  const neighbor =
+    relationship.type === "AdjacentTransition"
+      ? await neighborOf(experience, frame, offer)
+      : undefined;
+  if (relationship.type === "AdjacentTransition" && !neighbor)
+    throw new Refused(`Nothing is ${offer.direction} of ${source}`);
+
+  const modality = experience.modality.select(session.modalities);
+  const how = materialize(model, frame, offer, modality, {
+    ...(through && { through }),
+    ...(value !== undefined && { value }),
+    ...(neighbor && { neighbor }),
+  });
+  const [first] = how?.actions ?? [];
+  if (!how || !first?.aim)
+    throw new Refused(`Nothing says how ${relationship.id} is taken`);
+  for (const aim of [how.source, first.aim]) {
+    if (!aim) continue;
+    const count = await recognized(
+      experience,
+      `What gives ${relationship.id}`,
+      async (reading) => (await targetsOf(reading, frame, offer, aim)).length,
+    );
+    if (count !== 1)
+      throw new Refused(
+        `${relationship.id} needs one object to act on, and ${count} are recognized`,
+      );
+  }
+  return {
+    destination: neighbor
+      ? { vertex: neighbor.state, member: neighbor.member }
+      : destinationOf(model, frame, offer),
+    modality,
+    ...(how.id !== undefined && { materialization: how.id }),
+    actions: how.actions,
+  };
+}
+
+/** Performs `action` once, as soon as its object is recognized. */
+async function perform(
+  { model, session }: Experience,
+  frame: Frame,
+  offer: Offer,
+  modality: Id,
+  action: Action,
+): Promise<Performed> {
+  const deadline = Date.now() + session.timeoutMs;
+  while (Date.now() < deadline) {
+    const performed = await sample(() =>
+      session.interact(modality, async (hand) => {
+        const { kind, aim } = action;
+        if (!aim) {
+          await hand.activate();
+          return { kind };
+        }
+        const reading = { model, view: hand };
+        const [target, ...more] = await targetsOf(reading, frame, offer, aim);
+        if (!target || more.length) return undefined;
+        const observed = await hand.describe(target);
+        if (kind === "enter") await hand.enter(target, action.value);
+        else await hand[kind](target);
+        return { kind, ...observed };
+      }),
+    );
+    if (performed) return performed;
+    await setImmediate();
+  }
+  throw new Error(`There is not one object to ${action.kind}`);
+}
+
+/** The successor of `frame` if the page shows it now. */
+async function recognizeSuccessor(
+  reading: Reading,
+  frame: Frame,
+  offer: Offer,
+  destination: Destination,
+): Promise<Frame | undefined> {
+  let successor: Frame;
+  if ("exit" in destination) successor = complete(frame, offer);
+  else {
+    const place = await recognizeDestination(
+      reading,
+      frame,
+      offer,
+      destination,
+    );
+    if (!place) return undefined;
+    successor = enter(reading.model, frame, offer, place);
+  }
+  const { resumed, dismissed } = difference(frame, successor);
+  for (const stay of dismissed)
+    if (await isShown(reading, stay)) return undefined;
+  for (const { id } of resumed)
+    if (!(await isPresent(reading, successor, id))) return undefined;
+  return successor;
+}
+
+/**
+ * The successor that `act` leads to. Sampling goes on during the act, so that a short-lived destination is seen; one
+ * that was there before it counts only once the act is done.
+ */
+async function observeSuccessor(
+  { model, session }: Experience,
+  what: string,
+  recognize: (reading: Reading) => Promise<Frame | undefined>,
+  act: () => Promise<void>,
 ): Promise<Frame> {
-  const { id } = offer.relationship;
-  const read = () => recognizeSuccessor(experience, frame, offer);
+  const read = () => session.read((view) => recognize({ model, view }));
   const already = await sample(read);
   let performing = true;
   let deadline = Infinity;
-  const performed = interaction().then(
+  const performed = act().then(
     () => {
       performing = false;
-      deadline = Date.now() + experience.session.timeoutMs;
+      deadline = Date.now() + session.timeoutMs;
     },
     (error: unknown) => {
       deadline = 0;
@@ -215,45 +310,96 @@ async function observeSuccessor(
     ),
     performed,
   ]);
-  if (interacted.status === "rejected")
-    throw new Unestablished(`The interaction for ${id} did not finish`, {
-      cause: interacted.reason,
-    });
+  if (interacted.status === "rejected") throw interacted.reason;
   if (observed.status === "rejected") throw observed.reason;
   if (!observed.value)
-    throw new Unestablished(`The destination of ${id} was not recognized`);
+    throw new Unestablished(`The destination of ${what} was not recognized`);
   return observed.value;
 }
 
-/** Realizes `selection` from `frame`. */
-export async function realize(
+async function take(
   experience: Experience,
   frame: Frame,
   selection: Selection,
-): Promise<Step> {
-  const { model, session } = experience;
-  const { relationship, source, value } = selection;
-  const authorized = await authorize(experience, frame, selection);
-  const interaction = await prepare(experience, frame, selection);
-  const after = await observeSuccessor(
+): Promise<Taken> {
+  const { relationship, source, direction } = selection;
+  const offer: Offer = {
+    relationship,
+    source,
+    ...(direction && { direction }),
+  };
+  const conditions = await authorize(experience, frame, selection);
+  const { destination, modality, materialization, actions } = await prepare(
     experience,
     frame,
     selection,
-    async () => {
-      if (interaction)
-        await session.perform(
-          interaction.modality,
-          queriesFor(model, frame, source, interaction.through),
-          value,
-        );
+  );
+  const performed: Performed[] = [];
+  const act = async (action: Action | undefined) => {
+    if (!action || modality === undefined) return;
+    try {
+      performed.push(await perform(experience, frame, offer, modality, action));
+    } catch (cause) {
+      throw new Unestablished(
+        `The interaction for ${relationship.id} did not finish`,
+        { cause },
+      );
+    }
+  };
+  for (const action of actions.slice(0, -1)) await act(action);
+  const after = await observeSuccessor(
+    experience,
+    relationship.id,
+    (reading) => recognizeSuccessor(reading, frame, offer, destination),
+    () => act(actions.at(-1)),
+  );
+  return {
+    ...offer,
+    before: frame,
+    after,
+    conditions,
+    ...(modality !== undefined && {
+      interaction: {
+        modality,
+        performed,
+        ...(materialization !== undefined && { materialization }),
+      },
+    }),
+  };
+}
+
+async function settle(
+  experience: Experience,
+  frame: Frame,
+  candidate: Candidate,
+): Promise<Established> {
+  const { occurrence, state, conditions } = candidate;
+  if (!isArriving(frame, occurrence))
+    throw new Refused(
+      `${occurrence} is not arriving, so another member takes a relationship`,
+    );
+  const after = await recognized(
+    experience,
+    `The selected member at ${state}`,
+    async (reading) => {
+      const place = await recognizeCandidate(reading, frame, candidate);
+      return place && establish(frame, occurrence, place);
     },
   );
   return {
-    relationship,
-    source,
+    established: candidate,
     before: frame,
     after,
-    ...authorized,
-    ...(interaction && { interaction }),
+    conditions: conditions.map((id) => ({ id, standing: "observed" })),
   };
 }
+
+/** Carries out `selection` from `frame`. */
+export const realize = (
+  experience: Experience,
+  frame: Frame,
+  selection: Selection | Candidate,
+): Promise<Step> =>
+  "relationship" in selection
+    ? take(experience, frame, selection)
+    : settle(experience, frame, selection);

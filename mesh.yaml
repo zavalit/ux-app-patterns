@@ -7,6 +7,31 @@ model:
       use: file-manager-extension
 
 tests:
+  unselected-file:
+    journeys:
+      - id: browse
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: scenario
+          scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+    inputModes:
+      - id: pointer
+        journeys:
+          browse: pointer
+  neighboring-file:
+    journeys:
+      - id: inspect
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/inspect-neighbor
+    inputModes:
+      - id: pointer
+        journeys:
+          inspect: pointer
   move-file:
     journeys:
       - id: move

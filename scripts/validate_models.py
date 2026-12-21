@@ -58,9 +58,11 @@ def validate_app(app):
             definitions.add(ident)
             membership.add((URIRef(doc["id"]), CORE.members, URIRef(ident)))
             for key, value in node.items():
-                if key not in terms or key == "members" or node["type"] == "CustomLocator":
+                if key not in terms or key == "members":
                     raise ValueError(f"Unsupported declaration {key} in {source}")
                 for item in value if isinstance(value, list) else [value]:
+                    if key == "extensions":
+                        continue
                     if isinstance(item, dict):
                         inspect(item)
                     elif isinstance(terms[key], dict) and terms[key].get("@type") == "@id":
@@ -73,13 +75,15 @@ def validate_app(app):
         data.default_graph.parse(data=json.dumps(doc), format="json-ld", publicID=source.as_uri())
     if seen != set(directory.rglob("*.yamlld")):
         raise ValueError(f"Unreachable model document in {app.name}")
-    if references - definitions:
-        raise ValueError(f"Unresolved references: {references - definitions}")
-    if "observability" in modules:
+    if modules & {"observability", "scenario"}:
         modules.add("condition")
     for module in sorted(modules):
         data.default_graph.parse(VENDOR / (module + ".ttl"), format="turtle")
         shapes.parse(VENDOR / (module + ".shape.ttl"), format="turtle")
+    # The specification declares some nodes itself, such as the standard modalities and kinds of moves.
+    declared = {str(node) for node in data.default_graph.subjects(RDF.type) if str(node).startswith(BASE)}
+    if references - definitions - declared:
+        raise ValueError(f"Unresolved references: {references - definitions - declared}")
     for prefix, uri in shapes.namespaces():
         data.bind(prefix, uri)
     ok, _, report = validate(data, shacl_graph=shapes, inference="none", advanced=True)
@@ -89,5 +93,5 @@ def validate_app(app):
 
 
 if __name__ == "__main__":
-    for app in sorted((ROOT / "apps").iterdir()):
+    for app in [*sorted((ROOT / "apps").iterdir()), ROOT / "packages/model-ujg/fixtures/custom-locator"]:
         validate_app(app)

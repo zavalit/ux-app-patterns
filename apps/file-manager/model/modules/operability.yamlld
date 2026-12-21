@@ -1,0 +1,33 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/operability.context.jsonld
+id: urn:ux-app-patterns:file-manager:document-operability
+type: UJGDocument
+nodes:
+# Details is in the action menu of its file row, so the menu is opened first.
+- id: urn:ux-app-patterns:file-manager:invoke-details-by-pointer
+  type: TransitionMaterialization
+  materializationTransition: urn:ux-app-patterns:file-manager:invoke-details
+  materializationModality: https://ujg.specs.openuji.org/ed/ns/observability#pointer
+  materializationSourceState: urn:ux-app-patterns:file-manager:file
+  materializationSourceLocator: urn:ux-app-patterns:file-manager:locator-file
+  materializationSteps:
+  - id: urn:ux-app-patterns:file-manager:step-point-at-file-actions
+    type: MoveStep
+    stepMoveKind: https://ujg.specs.openuji.org/ed/ns/operability#pointAt
+    stepLocator: urn:ux-app-patterns:file-manager:locator-file-actions
+  - id: urn:ux-app-patterns:file-manager:step-open-file-actions
+    type: ActivationStep
+    stepLocator: urn:ux-app-patterns:file-manager:locator-file-actions
+    previousStep: urn:ux-app-patterns:file-manager:step-point-at-file-actions
+  - id: urn:ux-app-patterns:file-manager:step-point-at-details
+    type: MoveStep
+    stepMoveKind: https://ujg.specs.openuji.org/ed/ns/operability#pointAt
+    stepLocator: urn:ux-app-patterns:file-manager:locator-cmd-details
+    previousStep: urn:ux-app-patterns:file-manager:step-open-file-actions
+  - id: urn:ux-app-patterns:file-manager:step-activate-details
+    type: ActivationStep
+    stepLocator: urn:ux-app-patterns:file-manager:locator-cmd-details
+    previousStep: urn:ux-app-patterns:file-manager:step-point-at-details

@@ -20,7 +20,7 @@ function changed(t: TestContext, from: string, to: string): string {
     file,
     source
       .replace(from, to)
-      .replace(
+      .replaceAll(
         "./apps/",
         fileURLToPath(new URL("../../../apps/", import.meta.url)),
       ),
@@ -46,6 +46,18 @@ for (const [what, from, to, message] of refusedSettings)
   });
 
 const refusedComponents = [
+  [
+    "a Scenario the model does not have",
+    "scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents",
+    "scenario: urn:ux-app-patterns:file-manager:other",
+    /no Scenario/,
+  ],
+  [
+    "a Scenario for a resolver that takes none",
+    "use: demo/move-and-revisit",
+    "use: demo/move-and-revisit\n          scenario: urn:other",
+    /Scenario resolver demo/,
+  ],
   [
     "an unregistered executor",
     "use: playwright",

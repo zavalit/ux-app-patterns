@@ -14,7 +14,8 @@ export type JourneyConfig = Readonly<{
   source: string;
   select: string;
   executor: string;
-  resolver: string;
+  /** One of a model extension, or one that resolves the Scenario it names. */
+  resolver: Readonly<{ use: string; scenario?: string }>;
 }>;
 
 export type SuiteConfig = Readonly<{
@@ -127,13 +128,21 @@ const journeyIn =
       "executor",
       "resolver",
     ]);
-    const { use } = mapping(resolver, `${path}.resolver`, ["use"]);
+    const { use, scenario } = mapping(resolver, `${path}.resolver`, [
+      "use",
+      "scenario",
+    ]);
     return {
       id: text(id, `${path}.id`),
       source: resolve(directory, text(source, `${path}.source`)),
       select: text(select, `${path}.select`),
       executor: text(executor, `${path}.executor`),
-      resolver: text(use, `${path}.resolver.use`),
+      resolver: {
+        use: text(use, `${path}.resolver.use`),
+        ...(scenario !== undefined && {
+          scenario: text(scenario, `${path}.resolver.scenario`),
+        }),
+      },
     };
   };
 

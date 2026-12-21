@@ -1,7 +1,10 @@
 import {
+  cssExtension,
+  cssLocator,
   loadModel,
   playwrightExecutor,
   pointer,
+  scenarioResolver,
   type Registry,
 } from "@ux-app-patterns/model-ujg";
 import { fileManagerClient, fileManagerExtension } from "./file-manager.ts";
@@ -10,7 +13,11 @@ import { fileManagerClient, fileManagerExtension } from "./file-manager.ts";
 export const registry: Registry = {
   models: { "model-ujg": () => loadModel },
   extensions: { "file-manager-extension": fileManagerExtension },
-  executors: { playwright: playwrightExecutor },
+  scenarioResolvers: { scenario: scenarioResolver },
+  executors: {
+    playwright: (options, client) =>
+      playwrightExecutor(options, client, { [cssExtension]: cssLocator }),
+  },
   clients: { "file-manager-client": fileManagerClient },
   modalitySelectors: {
     pointer: () => ({
