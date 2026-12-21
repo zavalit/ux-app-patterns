@@ -285,9 +285,9 @@ nodes:
                   type: Command
                   label: Deselect file
           transitions:
-          # Progression by the application when the search finishes. No Command: the user does not invoke it.
+          # The application takes this when the search finishes. A consumer only recognizes the destination.
           - id: urn:ux-app-patterns:file-manager:search-completed
-            type: Transition
+            type: ApplicationTransition
             from: urn:ux-app-patterns:file-manager:pending-contents
             to: urn:ux-app-patterns:file-manager:established-contents
             condition: urn:ux-app-patterns:file-manager:current-search-completed
