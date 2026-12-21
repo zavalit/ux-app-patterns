@@ -35,3 +35,18 @@ The model uses Core, Graph, Surface, Localization, Observability, Conditions and
 - **Dialogs** are invoked Journeys. Cancel or Close reaches their only exit and resumes the source. Confirm is an OutgoingTransition that enters the affected experience afresh, even though the page, query and filter stay as they are. Creating a folder has one Journey per source, because the results differ: the folder contents or the drive overview.
 
 The application alone decides which files a command affects, which folder a re-entry shows, and what the query, filter and page are. Plain Conditions name such rules without defining them. Effects describe outcomes that recognizing a State does not prove. Opening a menu and moving focus stay below Graph.
+
+### Recognition limits
+
+Locators use only semantics the application exposes to assistive technology. Dialogs, row menus and the folder region have names that contain a file or folder name, so they are recognized by a distinctive object they own, such as the Destination field. Commands are scoped to the dialog, row, menu or control group they belong to.
+
+Specification gaps at the pinned revision:
+
+- **Names with a variable part.** Localization can declare `argumentNames`, but no module defines how a computed name such as “Move Report.pdf” matches a message with arguments. Locators therefore recognize the Move dialog but not which file it concerns.
+- **Identity of a repeated row.** `SurfaceInstanceResolver` needs an AccessibleFeature with one fixed value, and an accessible name is not a feature. Rows are recognized by kind; the file or folder a row represents cannot be derived.
+- **Exclusion.** A locator cannot say “not this name”. Breadcrumb links to parent folders cannot be told apart from “My drive” without naming the folders, so they have no binding. The tree, the folder menu, folder rows and the overview links still identify Open folder.
+- **Meaning of `owns`.** Observability suggests the relation name without defining it. The model uses the WAI-ARIA sense, in which an element owns its descendants.
+
+One ambiguity belongs to the application: New folder opens the same dialog from a folder and from the drive overview, and the modal dialog hides the page behind it. `folder-name` and `top-folder-name`, with their Create and Cancel commands, have the same evidence. Only the InvokingTransition that was taken tells them apart.
+
+On narrow screens the folder tree and the storage meter are not exposed until Folders is opened, so their bindings do not match before that.

@@ -239,22 +239,6 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-go-folder
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Go to folder
-- id: urn:ux-app-patterns:file-manager:text-documents-ancestor
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-documents-ancestor-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-documents-ancestor
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Documents
-- id: urn:ux-app-patterns:file-manager:text-research-ancestor
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-research-ancestor-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-research-ancestor
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Research
 - id: urn:ux-app-patterns:file-manager:text-destination-field
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -303,3 +287,11 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-my-drive
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: My drive
+- id: urn:ux-app-patterns:file-manager:text-main-navigation
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-main-navigation-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-main-navigation
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Main
