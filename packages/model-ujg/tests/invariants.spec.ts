@@ -82,33 +82,37 @@ test("a commit that the application refuses is an interaction without a destinat
   expect(String(failure)).toContain("is still shown");
 });
 
-test("a pending State that nobody saw is not inferred from the results", async () => {
-  /** Looks away from the moment something is entered until long after the search. */
-  const inattentive = (session: Session): Session => {
-    let entered = Promise.resolve();
-    return {
-      ...session,
-      read: async (work) => {
-        await entered;
-        return session.read(work);
-      },
-      hand: (modality) => {
-        const hand = session.hand(modality);
-        return {
-          ...hand,
-          enter: (ref, value) =>
-            (entered = hand.enter(ref, value).then(() => wait(600))),
-        };
-      },
+test("a pending State is seen while the interaction still goes on, and never inferred from the results", async () => {
+  /** Completes an entry only when the search is long over. */
+  const search = (mayLookMeanwhile: boolean) => {
+    const lingering = (session: Session): Session => {
+      let entered = Promise.resolve();
+      return {
+        ...session,
+        read: async (work) => {
+          if (!mayLookMeanwhile) await entered;
+          return session.read(work);
+        },
+        hand: (modality) => {
+          const hand = session.hand(modality);
+          return {
+            ...hand,
+            enter: (ref, value) =>
+              (entered = hand.enter(ref, value).then(() => wait(600))),
+          };
+        },
+      };
     };
-  };
-  const failure = await failureOf(
-    leadFiles(async function* (now) {
+    return leadFiles(async function* (now) {
       yield inFiles.take(now, "search", { value: "Report" });
       return "";
-    }, inattentive),
-  );
-  expect(failure).toBeInstanceOf(Unrealized);
+    }, lingering);
+  };
+  const [searched] = await search(true);
+  expect(searched!.destination).toMatchObject({
+    vertex: `${files}pending-contents`,
+  });
+  expect(await failureOf(search(false))).toBeInstanceOf(Unrealized);
 });
 
 /** Takes `relationship` from the first of three tiles that look the same, and says at which place it led to. */
@@ -132,29 +136,33 @@ async function placeAfter(
 const placeAfterMark = (change: string, model?: Model) =>
   placeAfter("mark", undefined, change, model);
 
-/** The board, with a key declared for its tiles. */
-const keyed: Model = {
+const boardWith = (...nodes: readonly object[]): Model => ({
   nodes: new Map(
-    [
-      ...board.nodes.values(),
-      {
-        ...board.nodes.get(`${tiles}binding-tile`),
-        surfaceInstanceResolver: "urn:resolver",
-      } as Node,
-      {
-        id: "urn:resolver",
-        type: "SurfaceInstanceResolver",
-        instanceKeyFeature: "urn:key",
-      } as const,
-      {
-        id: "urn:key",
-        type: "AccessibleFeature",
-        accessibleFeatureName: "keyshortcuts",
-        accessibleFeatureValue: "",
-      } as const,
-    ].map((node) => [node.id, node]),
+    [...board.nodes.values(), ...(nodes as Node[])].map((node) => [
+      node.id,
+      node,
+    ]),
   ),
-};
+});
+
+/** The board, with a key declared for its tiles. */
+const keyed = boardWith(
+  {
+    ...board.nodes.get(`${tiles}binding-tile`),
+    surfaceInstanceResolver: "urn:resolver",
+  },
+  {
+    id: "urn:resolver",
+    type: "SurfaceInstanceResolver",
+    instanceKeyFeature: "urn:key",
+  },
+  {
+    id: "urn:key",
+    type: "AccessibleFeature",
+    accessibleFeatureName: "keyshortcuts",
+    accessibleFeatureValue: "",
+  },
+);
 
 test("a member is followed when indistinguishable ones are reordered", async () => {
   expect(await placeAfterMark("")).toBe(0);
@@ -212,4 +220,60 @@ test("an empty collection does not qualify for a Condition of its members", asyn
   const failure = await failureOf(qualified);
   expect(failure).toBeInstanceOf(Unrealized);
   expect(String(failure)).toContain("qualifies");
+});
+
+/** Takes `relationship` from the first tile. */
+const takeFromTile = (
+  relationship: string,
+  change: string,
+  model: Model = board,
+) =>
+  lead(model, `${tiles}board`, tilesClient(change), async function* (now) {
+    now = yield inTiles.establish(now, "tiles", first);
+    yield inTiles.take(now, relationship);
+    return "";
+  });
+
+test("a State is established although the one before it is still shown", async () => {
+  const [, opened] = await takeFromTile("open", "beside");
+  expect(opened).toMatchObject({
+    outcome: "entered",
+    destination: { vertex: `${tiles}opened` },
+  });
+});
+
+test("a destination that was shown before the interaction is not reached by it", async () => {
+  /** A tile invokes what is opened, instead of leading to it. */
+  const invoking = [
+    {
+      ...board.nodes.get(`${tiles}tile`),
+      toEntryTransitions: [`${tiles}invoke`],
+    },
+    {
+      id: `${tiles}invoke`,
+      type: "InvokingTransition",
+      toEntry: "urn:entry",
+      command: `${tiles}cmd-open`,
+    },
+    {
+      id: "urn:invoked",
+      type: "Journey",
+      defaultEntry: "urn:entry",
+      entries: ["urn:entry"],
+    },
+    { id: "urn:entry", type: "JourneyEntry", state: `${tiles}opened` },
+  ];
+  /** The application may take away what is opened, so that it may be there only briefly. */
+  const taken = {
+    id: "urn:taken",
+    type: "ApplicationTransition",
+    from: `${tiles}opened`,
+    to: `${tiles}opened`,
+  };
+  for (const model of [boardWith(...invoking), boardWith(...invoking, taken)]) {
+    const failure = await failureOf(takeFromTile("invoke", "closing", model));
+    expect(failure).toBeInstanceOf(Unrealized);
+    expect((failure as Unrealized).performed).toHaveLength(2);
+    expect(String(failure)).toContain("opened is not recognized");
+  }
 });

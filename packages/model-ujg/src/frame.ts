@@ -321,7 +321,7 @@ export function hostOf(
 }
 
 /** The Journey occurrence beside the source that a CompositionTransition moves. */
-function siblingOf(
+export function siblingOf(
   model: Model,
   frame: Frame,
   { relationship, source }: Offer,
@@ -334,16 +334,21 @@ function siblingOf(
   return sibling;
 }
 
-/** Where the Journey occurrence is that `offer` moves. An invocation moves none. */
-export function movedFrom(
-  model: Model,
+/** Where the invoked Journeys around `source` are that `successor` no longer has. */
+export function closedBy(
   frame: Frame,
-  offer: Offer,
-): Stay | Unresolved | undefined {
-  if (offer.relationship.type === "InvokingTransition") return undefined;
-  if (offer.relationship.type === "CompositionTransition")
-    return siblingOf(model, frame, offer).at;
-  return stayOf(frame, offer.source);
+  source: OccurrenceId,
+  successor: Frame,
+): readonly Stay[] {
+  const kept = journeysOf(successor).map(({ journey }) => journey.id);
+  const located = locate(frame, source);
+  return [...located.around, located]
+    .filter(
+      ({ journey }, index, chain) =>
+        chain[index - 1]?.stay.invoked === journey &&
+        !kept.includes(journey.id),
+    )
+    .map(({ stay }) => stay);
 }
 
 /** The fixed entry that an entry transition names. */

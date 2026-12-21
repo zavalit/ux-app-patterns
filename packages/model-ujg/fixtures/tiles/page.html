@@ -25,7 +25,8 @@
   <script>
     // Three tiles that nobody can tell apart. The address says what else happens to them. After a mark, "#reorder" moves
     // them and "#replace" renders them anew. "#evade" moves the last two once the pointer comes, and "#same-key" gives
-    // all of them one key.
+    // all of them one key. "#beside" opens a tile beside them, and "#closing" starts with an opened one that the next
+    // request to open closes.
     const change = location.hash.slice(1);
     const tile = (number) => {
       const element = document.createElement("div");
@@ -38,8 +39,12 @@
       return element;
     };
     const tiles = [1, 2, 3].map(tile);
+    const opened = document.createElement("div");
+    opened.dataset.opened = "";
+    opened.innerHTML = "<i data-return></i>";
     const show = () => document.body.replaceChildren(...tiles);
     show();
+    if (change === "closing") document.body.append(opened);
     const evade = () => {
       tiles.push(...tiles.splice(1, 1));
       show();
@@ -56,8 +61,11 @@
           });
         show();
       }
-      if (target.matches("[data-open]"))
-        document.body.innerHTML = "<div data-opened><i data-return></i></div>";
+      if (target.matches("[data-open]")) {
+        if (change === "closing") opened.remove();
+        else if (change === "beside") document.body.append(opened);
+        else document.body.replaceChildren(opened);
+      }
       if (target.matches("[data-return]")) show();
     });
   </script>

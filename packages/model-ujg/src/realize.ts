@@ -8,6 +8,7 @@ import type {
   View,
 } from "./executor.ts";
 import {
+  closedBy,
   complete,
   enter,
   entryOf,
@@ -15,9 +16,9 @@ import {
   invokerOf,
   isMemberTransition,
   isStay,
-  movedFrom,
   permittedIn,
   resolveEntry,
+  siblingOf,
   stayOf,
   staysOf,
   unresolvedOf,
@@ -39,6 +40,7 @@ import {
   enters,
   isOf,
   nodeOf,
+  nodesOf,
   type Id,
   type Model,
 } from "./model.ts";
@@ -127,20 +129,24 @@ export class Unrealized extends Error {
   }
 }
 
-/** One look, or the reason why it did not show what was asked for. */
+/** One consistent look, or the reason why it did not show what was asked for. */
 async function look<T>(
   { model, session }: Experience,
   work: (reading: Reading) => Promise<T>,
 ): Promise<Readonly<{ seen: T }> | Readonly<{ missing: string }>> {
+  const deadline = Date.now() + session.timeoutMs;
   try {
-    const read = await session.read(async (view) => ({
-      seen: await work({ model, view }),
-    }));
-    return read ?? { missing: "the interface changed while it was read" };
+    do {
+      const read = await session.read(async (view) => ({
+        seen: await work({ model, view }),
+      }));
+      if (read) return read;
+    } while (Date.now() < deadline);
   } catch (error) {
     if (error instanceof NotRecognized) return { missing: error.message };
     throw error;
   }
+  throw new Refused("The interface kept changing while it was read");
 }
 
 /** Looks until something is recognized. Looking changes nothing, so it can be repeated. */
@@ -241,22 +247,11 @@ function leadsTo(model: Model, offer: Offer, goal: Goal, target: Id): boolean {
   return enters(model, vertex, target, toEntryOf(offer));
 }
 
-/**
- * Whether `offer` establishes something else than what is current. Then it is reached as soon as it is recognized and
- * what it replaces is gone. Otherwise only the completed interaction tells that it was entered again.
- */
-function isElsewhere(
-  model: Model,
-  frame: Frame,
-  offer: Offer,
-  goal: Goal,
-): boolean {
-  if (goal.kind === "member" || goal.kind === "anotherMember") return false;
-  const from = movedFrom(model, frame, offer);
-  if (!from) return true;
-  const current = isStay(from) ? from.vertex : from.collection;
-  return !leadsTo(model, offer, goal, current);
-}
+/** Whether the application can leave by itself what `offer` establishes, so that it may be there only briefly. */
+const isTemporary = (model: Model, offer: Offer, goal: Goal): boolean =>
+  nodesOf(model, "ApplicationTransition").some(({ from }) =>
+    leadsTo(model, offer, goal, from),
+  );
 
 /** Sees that the source is there and that the Condition of the relationship holds or is assumed. */
 async function authorize(
@@ -430,6 +425,18 @@ async function reachedAt(
   };
 }
 
+/** An invocation is over when what it showed is closed. What it covered may have been there all along. */
+async function requireClosed(
+  reading: Reading,
+  frame: Frame,
+  source: OccurrenceId,
+  successor: Frame,
+): Promise<void> {
+  for (const { id, vertex } of closedBy(frame, source, successor))
+    if (await isShown(reading, frame, id))
+      throw new NotRecognized(`${vertex}, which it closes, is still shown`);
+}
+
 /** Recognizes where `take` leads, and establishes the successor there. */
 async function reach(
   reading: Reading,
@@ -439,68 +446,63 @@ async function reach(
 ): Promise<Reached> {
   const { model, view } = reading;
   const { relationship, source, choice } = take;
-  const at = movedFrom(model, frame, take);
-  const from = at && "id" in at ? at : undefined;
-  if (
-    from &&
-    isElsewhere(model, frame, take, goal) &&
-    (await isShown(reading, frame, from.id))
-  )
-    throw new NotRecognized(`${from.vertex}, which it leaves, is still shown`);
-
   if (goal.kind === "exit") {
     const successor = complete(frame, source);
     const { id } = invokerOf(frame, source);
+    await requireClosed(reading, frame, source, successor);
     if (!(await isShown(reading, successor, id)))
       throw new NotRecognized(`${id}, which it resumes, is not shown`);
     return reachedAt(view, frame, successor, "resumed", stayOf(successor, id));
   }
 
   const host = hostOf(model, frame, take)?.id;
-  const isAgain = relationship.type === "CompositionTransition";
+  const at =
+    relationship.type === "CompositionTransition"
+      ? siblingOf(model, frame, take).at
+      : undefined;
+  const established = at && "id" in at ? at : undefined;
   const place = await recognizeDestination(
     reading,
     await situationOf(reading, frame, host),
     goal,
-    {
-      toEntry: toEntryOf(take),
-      choice,
-      established: isAgain ? from : undefined,
-    },
+    { toEntry: toEntryOf(take), choice, established },
   );
   const successor = enter(model, frame, take, place);
-  if (successor !== frame || !from)
+  if (successor !== frame || !established) {
+    await requireClosed(reading, frame, source, successor);
     return reachedAt(view, frame, successor, "entered", place);
-  if (choice && from.member?.collection !== choice.collection)
+  }
+  if (choice && established.member?.collection !== choice.collection)
     throw new NotRecognized("what is inside is retained, so none is chosen");
-  return reachedAt(view, frame, successor, "retained", from);
+  return reachedAt(view, frame, successor, "retained", established);
 }
 
 /**
- * Performs `act` and gives what `see` recognizes. What lies `elsewhere` can appear only briefly, so it is looked for
- * from the start; anything else is recognized once the interaction is complete.
+ * Performs `act` and looks meanwhile for what may be there only briefly. It is reached when it appears: what was shown
+ * before the interaction has to be absent first.
  */
-async function realizeBy(
+async function appearingDuring<T>(
   experience: Experience,
   act: () => Promise<void>,
-  see: (reading: Reading) => Promise<Reached>,
-  elsewhere: boolean,
-): Promise<Reached> {
+  see: (reading: Reading) => Promise<T>,
+): Promise<T | undefined> {
   let isActing = true;
+  let wasAbsent = "missing" in (await look(experience, see));
   const watch = async () => {
-    while (elsewhere && isActing) {
+    while (isActing) {
       const result = await look(experience, see);
-      if ("seen" in result) return result.seen;
+      if ("missing" in result) wasAbsent = true;
+      else if (wasAbsent) return result.seen;
     }
     return undefined;
   };
-  const [early] = await Promise.all([
+  const [appeared] = await Promise.all([
     watch(),
     act().finally(() => {
       isActing = false;
     }),
   ]);
-  return early ?? recognized(experience, "The destination", see);
+  return appeared;
 }
 
 /** The Conditions of a choice count as observed because a member that is established by it was found to meet them. */
@@ -552,12 +554,13 @@ async function takeRelationship(
       );
   };
   try {
-    const { successor, result } = await realizeBy(
-      experience,
-      act,
-      (reading) => reach(reading, frame, take, goal),
-      isElsewhere(model, frame, offer, goal),
-    );
+    const see = (reading: Reading) => reach(reading, frame, take, goal);
+    let reached: Reached | undefined;
+    if (interaction && isTemporary(model, offer, goal))
+      reached = await appearingDuring(experience, act, see);
+    else await act();
+    const { successor, result } =
+      reached ?? (await recognized(experience, "The destination", see));
     return {
       successor,
       step: {
