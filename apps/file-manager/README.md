@@ -25,8 +25,9 @@ The app has no browser tests at the moment.
 The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the [pinned ED revision](../../vendor/ujg-ed/README.md).
 
 - **Folder:** each folder is a composite of two co-present Journeys. `controls` holds search, selection and bulk operations. `contents` is either `pending-contents` or `established-contents`, never both.
+- **Pending and established** are told apart by the busy state of the Contents region. The “Searching…” status sits outside that region, so it can be announced while the region is busy.
 - **Established contents** are a composite of `view-controls`, which holds filter, order, paging and select-all, and `content-rows`.
-- **Rows:** `folder-contents` is one StateCollection with folder rows, file rows and an empty State. Entering it establishes a concrete row or, only when the application states emptiness, `empty-contents`.
+- **Rows:** `folder-contents` is one StateCollection with folder rows, file rows and an empty State. Entering it establishes a concrete row or, only when the established contents have no rows, `empty-contents`.
 - **Commands** belong to the State where the user acts. Folder rows open; file rows select, inspect, move, rename, delete and archive; the controls search, filter, sort, page and select.
 - **Search and Clear search** are CompositionTransitions with a Command: the controls stay current and the contents become pending. `search-completed` then leads to the established contents. It has no Command, because the application takes it when the latest search completes; a consumer waits for it and must not invoke anything.
 - **Filter, sort and paging** are CompositionTransitions to the entry of the row collection. Targeting `established-contents`, which is already current, would retain it and establish nothing.
@@ -45,6 +46,7 @@ Specification gaps at the pinned revision:
 - **Names with a variable part.** Localization can declare `argumentNames`, but no module defines how a computed name such as “Move Report.pdf” matches a message with arguments. Locators therefore recognize the Move dialog but not which file it concerns.
 - **Identity of a repeated row.** `SurfaceInstanceResolver` needs an AccessibleFeature with one fixed value, and an accessible name is not a feature. Rows are recognized by kind; the file or folder a row represents cannot be derived.
 - **Exclusion.** A locator cannot say “not this name”. Breadcrumb links to parent folders cannot be told apart from “My drive” without naming the folders, so they have no binding. The tree, the folder menu, folder rows and the overview links still identify Open folder.
+- **Presence and absence together.** One binding cannot require both an established Contents region and no rows in it. `binding-empty-contents` states only the absence, which also holds during a search. Recognize `established-contents` first, then its empty child State.
 - **Meaning of `owns`.** Observability suggests the relation name without defining it. The model uses the WAI-ARIA sense, in which an element owns its descendants.
 
 One ambiguity belongs to the application: New folder opens the same dialog from a folder and from the drive overview, and the modal dialog hides the page behind it. `folder-name` and `top-folder-name`, with their Create and Cancel commands, have the same evidence. Only the InvokingTransition that was taken tells them apart.

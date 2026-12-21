@@ -28,7 +28,7 @@
   } = $props();
 </script>
 
-<ul class={styles.list} aria-label="Contents">
+<ul class={styles.list}>
   {#each entries as entry (entry.kind === "folder" ? "folder:" + entry.path : entry.file.id)}{#if entry.kind === "folder"}<li
         aria-label={entry.name}
       >

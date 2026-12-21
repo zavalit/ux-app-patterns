@@ -507,61 +507,60 @@
                   : "files"} on this page.
               </p>{/if}
           </div>
-          {#if loading}<p
-              role="status"
-              aria-label="Search progress"
-              aria-busy="true"
-            >
+          {#if loading}<p role="status" aria-label="Search progress">
               Searching…
-            </p>{:else}{#if appliedQuery}<p
-                role="status"
-                aria-label="Search results"
+            </p>{:else if appliedQuery}<p
+              role="status"
+              aria-label="Search results"
+            >
+              {matches.length}
+              {matches.length === 1 ? "match" : "matches"} in {folder}
+            </p>{/if}
+          <!-- The status stays outside, because assistive technology may hold back changes inside a busy region. -->
+          <section
+            class={styles.results}
+            aria-label="Contents"
+            aria-busy={loading}
+          >
+            {#if !loading}{#if !contents.length}<p>
+                  This folder is empty
+                </p>{:else if !matches.length}<p role="status">
+                  Nothing in this folder matches the {appliedQuery
+                    ? "search"
+                    : ""}{appliedQuery && filter !== "All"
+                    ? " and "
+                    : ""}{filter !== "All" ? "type filter" : ""}.
+                </p>{:else}<FileList
+                  entries={visibleEntries}
+                  {selected}
+                  onselect={select}
+                  onaction={open}
+                  {activeDescendant}
+                  archiveNames={[
+                    ...files
+                      .filter((f) => f.folder === "Archive")
+                      .map((f) => f.name),
+                    ...folders
+                      .filter(
+                        (f) =>
+                          f.split("/").slice(0, -1).join("/") === "Archive",
+                      )
+                      .map((f) => f.split("/").at(-1)!),
+                  ]}
+                />{/if}{/if}
+          </section>
+          {#if !loading && matches.length > 4}<div class={s.row}>
+              <Button disabled={page === 0} onclick={() => page--}>
+                Previous page
+              </Button>
+              <span>Page {page + 1}</span>
+              <Button
+                disabled={(page + 1) * 4 >= matches.length}
+                onclick={() => page++}
               >
-                {matches.length}
-                {matches.length === 1 ? "match" : "matches"} in {folder}
-              </p>{/if}{#if !contents.length}<p
-                role="note"
-                aria-label="Empty contents"
-              >
-                This folder is empty
-              </p>{:else if !matches.length}<p
-                role="note"
-                aria-label="Empty contents"
-              >
-                Nothing in this folder matches the {appliedQuery
-                  ? "search"
-                  : ""}{appliedQuery && filter !== "All"
-                  ? " and "
-                  : ""}{filter !== "All" ? "type filter" : ""}.
-              </p>{:else}<FileList
-                entries={visibleEntries}
-                {selected}
-                onselect={select}
-                onaction={open}
-                {activeDescendant}
-                archiveNames={[
-                  ...files
-                    .filter((f) => f.folder === "Archive")
-                    .map((f) => f.name),
-                  ...folders
-                    .filter(
-                      (f) => f.split("/").slice(0, -1).join("/") === "Archive",
-                    )
-                    .map((f) => f.split("/").at(-1)!),
-                ]}
-              />{/if}
-            {#if matches.length > 4}<div class={s.row}>
-                <Button disabled={page === 0} onclick={() => page--}>
-                  Previous page
-                </Button>
-                <span>Page {page + 1}</span>
-                <Button
-                  disabled={(page + 1) * 4 >= matches.length}
-                  onclick={() => page++}
-                >
-                  Next page
-                </Button>
-              </div>{/if}{/if}
+                Next page
+              </Button>
+            </div>{/if}
         </section>
       </div>{/if}
     <p role="status" class={styles.feedback}>{message}</p>

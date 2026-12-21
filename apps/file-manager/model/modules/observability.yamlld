@@ -13,7 +13,14 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:locator-contents-list
   type: AccessibleLocator
   role: list
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-contents-region
+- id: urn:ux-app-patterns:file-manager:locator-contents-region
+  type: AccessibleLocator
+  role: region
   accessibleName: urn:ux-app-patterns:file-manager:text-9
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-folder
 - id: urn:ux-app-patterns:file-manager:binding-used
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-used
@@ -47,8 +54,20 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-10
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-contents-busy
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-searching
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-contents-busy
+    type: AccessibleLocator
+    role: region
+    accessibleName: urn:ux-app-patterns:file-manager:text-9
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
     accessibleFeatures:
-    - id: urn:ux-app-patterns:file-manager:feature-searching-busy
+    - id: urn:ux-app-patterns:file-manager:feature-contents-busy
       type: AccessibleFeature
       accessibleFeatureName: busy
       accessibleFeatureValue: 'true'
@@ -627,19 +646,19 @@ nodes:
     role: link
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder-row
-# The application states emptiness only for an established result, never while a search is pending.
+# Empty means that the established contents have no rows. An absence also holds while a search is pending, so this
+# binding counts only inside established-contents, the composite that holds the empty State.
 - id: urn:ux-app-patterns:file-manager:binding-empty-contents
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-empty-contents
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
-  - id: urn:ux-app-patterns:file-manager:locator-empty-contents
+  - id: urn:ux-app-patterns:file-manager:locator-established-row
     type: AccessibleLocator
-    role: note
-    accessibleName: urn:ux-app-patterns:file-manager:text-empty-contents
+    role: listitem
     contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-folder
-  expectedMatchCount: 1
+    - urn:ux-app-patterns:file-manager:locator-contents-established
+  expectedMatchCount: 0
 - id: urn:ux-app-patterns:file-manager:binding-folder-controls
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-folder-controls
@@ -766,14 +785,22 @@ nodes:
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-delete-confirmation
   expectedMatchCount: 1
-# Every established result enables the result controls; a pending search disables them. This is the composite's
-# child State recognized, so it needs neither a result count nor a row.
 - id: urn:ux-app-patterns:file-manager:binding-established-contents
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-established-contents
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
-  - urn:ux-app-patterns:file-manager:locator-result-controls
+  - id: urn:ux-app-patterns:file-manager:locator-contents-established
+    type: AccessibleLocator
+    role: region
+    accessibleName: urn:ux-app-patterns:file-manager:text-9
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-contents-established
+      type: AccessibleFeature
+      accessibleFeatureName: busy
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-result-controls
   type: ObservationBinding

@@ -271,14 +271,6 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-selected-file-actions
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Selected file actions
-- id: urn:ux-app-patterns:file-manager:text-empty-contents
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-empty-contents-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-empty-contents
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Empty contents
 - id: urn:ux-app-patterns:file-manager:text-my-drive
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
