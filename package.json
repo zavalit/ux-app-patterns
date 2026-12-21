@@ -6,11 +6,12 @@
   "scripts": {
     "tokens:build": "pnpm --filter @ux-app-patterns/design-system build",
     "check": "pnpm tokens:build && pnpm -r --if-present check && eslint . && prettier --check . && node scripts/boundaries.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs && pnpm --filter @ux-app-patterns/model-ujg test",
     "build": "pnpm tokens:build && pnpm --filter './apps/*' build",
     "storybook": "pnpm tokens:build && storybook dev -p 6006 --disable-telemetry",
     "build-storybook": "pnpm tokens:build && storybook build --disable-telemetry",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test && pnpm --filter @ux-app-patterns/model-ujg test:e2e",
+    "demo:propagation": "pnpm --filter @ux-app-patterns/model-ujg demo",
     "verify": "pnpm check && pnpm test && pnpm build && pnpm build-storybook && pnpm test:e2e && pnpm models:validate",
     "models:validate": ".venv/bin/python scripts/validate_models.py"
   },

@@ -1,0 +1,36 @@
+kind: suite
+
+model:
+  use: model-ujg
+  extensions:
+    - id: demo
+      use: file-manager-extension
+
+tests:
+  move-file:
+    journeys:
+      - id: move
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/move-and-revisit
+    inputModes:
+      - id: pointer
+        journeys:
+          move: pointer
+
+executors:
+  web:
+    use: playwright
+    options:
+      headless: ${HEADLESS:-true}
+      pauseMs: ${PAUSE_MS:-0}
+    client:
+      use: file-manager-client
+      options:
+        baseURL: http://localhost:4321
+
+modalitySelectors:
+  pointer:
+    use: pointer
