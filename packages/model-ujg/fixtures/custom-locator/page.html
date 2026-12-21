@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <title>Objects without sufficient accessible semantics</title>
+  <!-- Nothing here is how an interface should be built: the lamp and the slots have no role, name or state. -->
+  <style>
+    .lamp,
+    .slot {
+      width: 3rem;
+      height: 3rem;
+      margin: 1rem;
+      border: 1px solid;
+    }
+    .lamp.lit {
+      background: gold;
+    }
+  </style>
+  <div class="board">
+    <div class="lamp" onclick="this.classList.toggle('lit')"></div>
+    <div class="slots">
+      <div class="slot"></div>
+      <div class="slot"></div>
+      <div class="slot"></div>
+    </div>
+    <ul>
+      <li aria-posinset="1" aria-setsize="3">Seat</li>
+      <li aria-posinset="2" aria-setsize="3">Seat</li>
+      <li aria-posinset="3" aria-setsize="3">Seat</li>
+    </ul>
+  </div>
+</html>

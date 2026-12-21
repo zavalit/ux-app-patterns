@@ -199,6 +199,15 @@ importers:
         specifier: 5.8.1
         version: 5.8.1
 
+  packages/model-ujg:
+    dependencies:
+      '@playwright/test':
+        specifier: 1.64.1
+        version: 1.64.1
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
 packages:
 
   '@adobe/css-tools@4.5.0':

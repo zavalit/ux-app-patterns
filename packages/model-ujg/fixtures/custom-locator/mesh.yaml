@@ -1,0 +1,35 @@
+kind: suite
+
+model:
+  use: model-ujg
+  extensions:
+    - id: fixture
+      use: custom-locator-extension
+
+tests:
+  custom-locator:
+    journeys:
+      - id: switch
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:custom-locator:panel
+        executor: web
+        resolver:
+          use: fixture/lead
+    inputModes:
+      - id: pointer
+        journeys:
+          switch: pointer
+
+executors:
+  web:
+    use: playwright
+    options:
+      headless: ${HEADLESS:-true}
+      pauseMs: ${PAUSE_MS:-0}
+      timeoutMs: 2000
+    client:
+      use: custom-locator-client
+
+modalitySelectors:
+  pointer:
+    use: pointer

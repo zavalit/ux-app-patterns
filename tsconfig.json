@@ -17,5 +17,6 @@
     ".storybook/**/*.ts",
     "tests/**/*.ts",
     "playwright.config.ts"
-  ]
+  ],
+  "exclude": ["**/node_modules", "packages/model-ujg"]
 }
