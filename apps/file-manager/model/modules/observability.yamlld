@@ -10,68 +10,7 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:presence
   type: ObservationEvent
   label: Presence
-- id: urn:ux-app-patterns:file-manager:binding-documents
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-documents
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-documents
-    type: AccessibleLocator
-    role: region
-    accessibleName: urn:ux-app-patterns:file-manager:name-1
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-archive
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-archive
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-archive
-    type: AccessibleLocator
-    role: region
-    accessibleName: urn:ux-app-patterns:file-manager:name-2
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-research
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-research
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-research
-    type: AccessibleLocator
-    role: region
-    accessibleName: urn:ux-app-patterns:file-manager:text-7
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-media
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-media
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-media
-    type: AccessibleLocator
-    role: region
-    accessibleName: urn:ux-app-patterns:file-manager:text-8
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-listing
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-listing
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-listing
-    type: AccessibleLocator
-    role: region
-    contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-main
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-file
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-file
-    type: AccessibleLocator
-    role: listitem
-    contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-file-list
-- id: urn:ux-app-patterns:file-manager:locator-file-list
+- id: urn:ux-app-patterns:file-manager:locator-contents-list
   type: AccessibleLocator
   role: list
   accessibleName: urn:ux-app-patterns:file-manager:text-9
@@ -165,6 +104,8 @@ nodes:
     type: AccessibleLocator
     role: menuitem
     accessibleName: urn:ux-app-patterns:file-manager:text-11
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-commit-move
   type: ObservationBinding
@@ -366,7 +307,6 @@ nodes:
     role: treeitem
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-tree
-  expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-details
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-details
@@ -376,6 +316,8 @@ nodes:
     type: AccessibleLocator
     role: menuitem
     accessibleName: urn:ux-app-patterns:file-manager:text-29
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-close-details
   type: ObservationBinding
@@ -398,6 +340,8 @@ nodes:
     type: AccessibleLocator
     role: menuitem
     accessibleName: urn:ux-app-patterns:file-manager:text-14
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-offer-rename
   type: ObservationBinding
@@ -408,6 +352,8 @@ nodes:
     type: AccessibleLocator
     role: menuitem
     accessibleName: urn:ux-app-patterns:file-manager:text-13
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-quick-archive
   type: ObservationBinding
@@ -418,63 +364,13 @@ nodes:
     type: AccessibleLocator
     role: menuitem
     accessibleName: urn:ux-app-patterns:file-manager:text-31
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:locator-tree
   type: AccessibleLocator
   role: tree
   accessibleName: urn:ux-app-patterns:file-manager:text-32
-- id: urn:ux-app-patterns:file-manager:locator-report-in-documents
-  type: AccessibleLocator
-  role: listitem
-  accessibleName: urn:ux-app-patterns:file-manager:name-6
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-documents
-- id: urn:ux-app-patterns:file-manager:locator-report-in-archive
-  type: AccessibleLocator
-  role: listitem
-  accessibleName: urn:ux-app-patterns:file-manager:name-6
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-archive
-- id: urn:ux-app-patterns:file-manager:locator-report-in-research
-  type: AccessibleLocator
-  role: listitem
-  accessibleName: urn:ux-app-patterns:file-manager:name-6
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-research
-- id: urn:ux-app-patterns:file-manager:locator-report-in-media
-  type: AccessibleLocator
-  role: listitem
-  accessibleName: urn:ux-app-patterns:file-manager:name-6
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-media
-- id: urn:ux-app-patterns:file-manager:binding-report-in-documents
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - urn:ux-app-patterns:file-manager:locator-report-in-documents
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-report-in-archive
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - urn:ux-app-patterns:file-manager:locator-report-in-archive
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-report-in-research
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - urn:ux-app-patterns:file-manager:locator-report-in-research
-  expectedMatchCount: 1
-- id: urn:ux-app-patterns:file-manager:binding-report-in-media
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - urn:ux-app-patterns:file-manager:locator-report-in-media
-  expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:locator-mixed-selection
   type: AccessibleLocator
   role: checkbox
@@ -484,24 +380,9 @@ nodes:
     type: AccessibleFeature
     accessibleFeatureName: checked
     accessibleFeatureValue: mixed
-- id: urn:ux-app-patterns:file-manager:locator-current-research
-  type: AccessibleLocator
-  role: treeitem
-  accessibleName: urn:ux-app-patterns:file-manager:text-33
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-tree
-  accessibleFeatures:
-  - id: urn:ux-app-patterns:file-manager:feature-current-research-current
-    type: AccessibleFeature
-    accessibleFeatureName: current
-    accessibleFeatureValue: page
-  - id: urn:ux-app-patterns:file-manager:feature-current-research-selected
-    type: AccessibleFeature
-    accessibleFeatureName: selected
-    accessibleFeatureValue: 'true'
 - id: urn:ux-app-patterns:file-manager:selected-file
   type: ObservableCondition
-  collection: urn:ux-app-patterns:file-manager:folder-files
+  collection: urn:ux-app-patterns:file-manager:folder-contents
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-selected-file
     type: AccessibleLocator
@@ -513,23 +394,6 @@ nodes:
       type: AccessibleFeature
       accessibleFeatureName: checked
       accessibleFeatureValue: 'true'
-- id: urn:ux-app-patterns:file-manager:locator-report-actions
-  type: AccessibleLocator
-  role: button
-  accessibleName: urn:ux-app-patterns:file-manager:text-report-actions
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-documents
-  accessibleRelations:
-  - id: urn:ux-app-patterns:file-manager:relation-report-actions-controls
-    type: AccessibleRelation
-    accessibleRelationType: controls
-    targetLocator: urn:ux-app-patterns:file-manager:locator-report-menu
-- id: urn:ux-app-patterns:file-manager:locator-report-menu
-  type: AccessibleLocator
-  role: menu
-  accessibleName: urn:ux-app-patterns:file-manager:text-report-actions
-  contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-documents
 - id: urn:ux-app-patterns:file-manager:locator-breadcrumb
   type: AccessibleLocator
   role: navigation
@@ -570,13 +434,6 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-research-ancestor
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-breadcrumb
-- id: urn:ux-app-patterns:file-manager:binding-file-controls
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file-controls
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - urn:ux-app-patterns:file-manager:locator-report-actions
-  expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-mixed-selection
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-select-many
@@ -589,7 +446,7 @@ nodes:
   observeSurface: urn:ux-app-patterns:file-manager:surface-current-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
-  - urn:ux-app-patterns:file-manager:locator-current-research
+  - urn:ux-app-patterns:file-manager:locator-current-folder-item
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:locator-destination
   type: AccessibleLocator
@@ -655,7 +512,7 @@ nodes:
       accessibleFeatureValue: 'true'
 - id: urn:ux-app-patterns:file-manager:unselected-file
   type: ObservableCondition
-  collection: urn:ux-app-patterns:file-manager:folder-files
+  collection: urn:ux-app-patterns:file-manager:folder-contents
   locators:
   - urn:ux-app-patterns:file-manager:locator-cmd-select-file
 - id: urn:ux-app-patterns:file-manager:selection-present
@@ -684,4 +541,184 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-clear-selection
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder
+  expectedMatchCount: 1
+# Rows share the listitem role. A folder row owns a link, a file row owns a checkbox.
+- id: urn:ux-app-patterns:file-manager:locator-row-link
+  type: AccessibleLocator
+  role: link
+- id: urn:ux-app-patterns:file-manager:locator-row-checkbox
+  type: AccessibleLocator
+  role: checkbox
+- id: urn:ux-app-patterns:file-manager:binding-file
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-file
+    type: AccessibleLocator
+    role: listitem
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-contents-list
+    accessibleRelations:
+    - id: urn:ux-app-patterns:file-manager:relation-file-owns-checkbox
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator: urn:ux-app-patterns:file-manager:locator-row-checkbox
+- id: urn:ux-app-patterns:file-manager:binding-folder-row
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-folder-row
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-folder-row
+    type: AccessibleLocator
+    role: listitem
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-contents-list
+    accessibleRelations:
+    - id: urn:ux-app-patterns:file-manager:relation-folder-row-owns-link
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator: urn:ux-app-patterns:file-manager:locator-row-link
+- id: urn:ux-app-patterns:file-manager:binding-open-folder-row
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-open-folder-row
+    type: AccessibleLocator
+    role: link
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder-row
+# The application states emptiness only for an established result, never while a search is pending.
+- id: urn:ux-app-patterns:file-manager:binding-empty-contents
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-empty-contents
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-empty-contents
+    type: AccessibleLocator
+    role: note
+    accessibleName: urn:ux-app-patterns:file-manager:text-empty-contents
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-folder-controls
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-folder-controls
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-folder-controls
+    type: AccessibleLocator
+    role: search
+    accessibleName: urn:ux-app-patterns:file-manager:text-current-folder
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:locator-selection-actions
+  type: AccessibleLocator
+  role: group
+  accessibleName: urn:ux-app-patterns:file-manager:text-selected-file-actions
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-folder
+- id: urn:ux-app-patterns:file-manager:binding-selection-status
+  type: ObservationBinding
+  label: Count of selected files, including how many the current view hides
+  observeSurface: urn:ux-app-patterns:file-manager:surface-selection-status
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-selection-status
+    type: AccessibleLocator
+    role: status
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-selection-actions
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:locator-file-menu
+  type: AccessibleLocator
+  role: menu
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-file
+- id: urn:ux-app-patterns:file-manager:binding-file-controls
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file-controls
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-file-actions
+    type: AccessibleLocator
+    role: button
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file
+    accessibleRelations:
+    - id: urn:ux-app-patterns:file-manager:relation-file-actions-controls
+      type: AccessibleRelation
+      accessibleRelationType: controls
+      targetLocator: urn:ux-app-patterns:file-manager:locator-file-menu
+- id: urn:ux-app-patterns:file-manager:locator-current-folder-item
+  type: AccessibleLocator
+  role: treeitem
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-tree
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-current-folder-current
+    type: AccessibleFeature
+    accessibleFeatureName: current
+    accessibleFeatureValue: page
+  - id: urn:ux-app-patterns:file-manager:feature-current-folder-selected
+    type: AccessibleFeature
+    accessibleFeatureName: selected
+    accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:file-manager:binding-my-drive
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-leave-browser
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-my-drive
+    type: AccessibleLocator
+    role: link
+    accessibleName: urn:ux-app-patterns:file-manager:text-my-drive
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-breadcrumb
+  expectedMatchCount: 1
+# The same dialog appears from the overview; the invoking State tells the two apart.
+- id: urn:ux-app-patterns:file-manager:binding-top-folder-name
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-top-folder-name
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-cmd-commit-create
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-cancel-create
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-cancel-create
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-cancel-create
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-12
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder-name
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-cancel-rename
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-cancel-rename
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-cancel-rename
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-12
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-rename-form
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-cancel-delete
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-cancel-delete
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-cancel-delete
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-12
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-delete-confirmation
   expectedMatchCount: 1

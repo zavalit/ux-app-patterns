@@ -7,22 +7,6 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:en
   type: Locale
   localeCode: en
-- id: urn:ux-app-patterns:file-manager:name-1
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:name-1-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:name-1
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Documents files
-- id: urn:ux-app-patterns:file-manager:name-2
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:name-2-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:name-2
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Archive files
 - id: urn:ux-app-patterns:file-manager:name-3
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -47,30 +31,6 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:name-5
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Move
-- id: urn:ux-app-patterns:file-manager:name-6
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:name-6-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:name-6
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Report.pdf
-- id: urn:ux-app-patterns:file-manager:text-7
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-7-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-7
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Documents/Research files
-- id: urn:ux-app-patterns:file-manager:text-8
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-8-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-8
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Media files
 - id: urn:ux-app-patterns:file-manager:text-9
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -78,7 +38,7 @@ nodes:
   type: Message
   messageMeta: urn:ux-app-patterns:file-manager:text-9
   locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Files
+  messageValue: Contents
 - id: urn:ux-app-patterns:file-manager:text-10
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -150,7 +110,7 @@ nodes:
   type: Message
   messageMeta: urn:ux-app-patterns:file-manager:text-18
   locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Search files
+  messageValue: Search this folder
 - id: urn:ux-app-patterns:file-manager:text-19
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -198,7 +158,7 @@ nodes:
   type: Message
   messageMeta: urn:ux-app-patterns:file-manager:text-25
   locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Select all on this page
+  messageValue: Select all files on this page
 - id: urn:ux-app-patterns:file-manager:text-26
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -255,14 +215,6 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-32
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Folders
-- id: urn:ux-app-patterns:file-manager:text-33
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-33-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-33
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Research
 - id: urn:ux-app-patterns:file-manager:text-search-results
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -271,14 +223,6 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-search-results
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Search results
-- id: urn:ux-app-patterns:file-manager:text-report-actions
-  type: MessageMeta
-  defaultLocale: urn:ux-app-patterns:file-manager:en
-- id: urn:ux-app-patterns:file-manager:text-report-actions-en
-  type: Message
-  messageMeta: urn:ux-app-patterns:file-manager:text-report-actions
-  locale: urn:ux-app-patterns:file-manager:en
-  messageValue: Actions for Report.pdf
 - id: urn:ux-app-patterns:file-manager:text-breadcrumb
   type: MessageMeta
   defaultLocale: urn:ux-app-patterns:file-manager:en
@@ -327,3 +271,35 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-clear-selection
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Clear selection
+- id: urn:ux-app-patterns:file-manager:text-current-folder
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-current-folder-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-current-folder
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Current folder
+- id: urn:ux-app-patterns:file-manager:text-selected-file-actions
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-selected-file-actions-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-selected-file-actions
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Selected file actions
+- id: urn:ux-app-patterns:file-manager:text-empty-contents
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-empty-contents-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-empty-contents
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Empty contents
+- id: urn:ux-app-patterns:file-manager:text-my-drive
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-my-drive-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-my-drive
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: My drive

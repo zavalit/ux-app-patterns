@@ -506,9 +506,15 @@
             >
               {matches.length}
               {matches.length === 1 ? "match" : "matches"} in {folder}
-            </p>{/if}{#if !loading && !contents.length}<p>
+            </p>{/if}{#if !loading && !contents.length}<p
+              role="note"
+              aria-label="Empty contents"
+            >
               This folder is empty
-            </p>{:else if !loading && !matches.length}<p>
+            </p>{:else if !loading && !matches.length}<p
+              role="note"
+              aria-label="Empty contents"
+            >
               Nothing in this folder matches the {appliedQuery
                 ? "search"
                 : ""}{appliedQuery && filter !== "All"
