@@ -44,13 +44,13 @@ test("nested UJG collections, invocation and accessible relations correspond to 
     ]),
   );
   await page.goto("/");
-  const docs = page.getByRole("region", { name: "Documents files" });
+  const docs = page.getByRole("region", { name: "Documents contents" });
   await docs.getByRole("checkbox", { name: "Notes.txt", exact: true }).check();
   await expect(
     docs.getByRole("checkbox", { name: "Report.pdf", exact: true }),
   ).not.toBeChecked();
   await expect(
-    page.getByRole("checkbox", { name: "Select all on this page" }),
+    page.getByRole("checkbox", { name: "Select all files on this page" }),
   ).toBeChecked({ indeterminate: true });
   expect(
     node("file-manager", "observability", "feature-mixed-selection-checked")
@@ -118,7 +118,9 @@ test("nested UJG collections, invocation and accessible relations correspond to 
     page.getByRole("treeitem", { name: "Review", exact: true }),
   ).toBeVisible();
   await page.getByRole("treeitem", { name: "Review", exact: true }).click();
-  const created = page.getByRole("region", { name: "Documents/Review files" });
+  const created = page.getByRole("region", {
+    name: "Documents/Review contents",
+  });
   await expect(created).toBeVisible();
   expect(node("file-manager", "observability", "locator-folder").role).toBe(
     "region",
@@ -187,7 +189,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
       );
       const clearName = messageFor("file-manager", selection) as string;
       await page.goto("/");
-      const region = page.getByRole("region", { name: "Documents files" });
+      const region = page.getByRole("region", { name: "Documents contents" });
       const original = await region.elementHandle();
       const trigger = region.getByRole("button", {
         name: messageFor("file-manager", locator) as string,
@@ -213,7 +215,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
           .getByRole("combobox", { name: "Type", exact: true })
           .selectOption(filter);
       await expect(region.getByRole("listitem")).toHaveCount(
-        view === "listing" ? 2 : 1,
+        view === "listing" ? 3 : 1,
       );
       await expect(
         region.getByRole("button", { name: clearName, exact: true }),
@@ -267,7 +269,10 @@ for (const view of ["listing", "filtered", "search"] as const) {
           exact: true,
         })
         .click();
-      await expect(region.getByRole("listitem")).toHaveCount(0);
+      // Only the Research folder row remains in the unfiltered listing.
+      await expect(region.getByRole("listitem")).toHaveCount(
+        view === "listing" ? 1 : 0,
+      );
       await expect(region.getByRole("searchbox")).toHaveValue(query);
       await expect(
         region.getByRole("combobox", { name: "Type", exact: true }),
@@ -292,7 +297,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
       } else {
         await page.getByRole("button", { name: "Undo delete" }).click();
         await expect(region.getByRole("listitem")).toHaveCount(
-          view === "listing" ? 2 : 1,
+          view === "listing" ? 3 : 1,
         );
         await expect(
           region.getByRole("checkbox", { name: "Notes.txt", exact: true }),
@@ -332,7 +337,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
     for (const key of ["surface-searching", "surface-results"])
       expect(node("file-manager", "surface", key).graphNode).toBe(listing.id);
     await page.goto("/#Media");
-    const region = page.getByRole("region", { name: "Media files" });
+    const region = page.getByRole("region", { name: "Media contents" });
     const original = await region.elementHandle();
     await region
       .getByRole("checkbox", { name: "Notes.txt", exact: true })
@@ -382,7 +387,9 @@ for (const view of ["listing", "filtered", "search"] as const) {
       true,
     );
     if (view === "listing")
-      await expect(region.getByText("Page 2", { exact: true })).toBeVisible();
+      await expect(
+        region.getByText("Page 2 of 2", { exact: true }),
+      ).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Media");
   });
 }
@@ -423,7 +430,7 @@ for (const operation of [
       "locator-cmd-" + locatorKey,
     );
     await page.goto("/");
-    const region = page.getByRole("region", { name: "Documents files" });
+    const region = page.getByRole("region", { name: "Documents contents" });
     const original = await region.elementHandle();
     await region
       .getByRole("checkbox", { name: "Notes.txt", exact: true })

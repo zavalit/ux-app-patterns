@@ -27,7 +27,9 @@ for (const width of [1366, 800, 375]) {
           ),
         ).toEqual([]);
     }
-    await page.getByRole("searchbox", { name: "Search files" }).fill("Report");
+    await page
+      .getByRole("searchbox", { name: "Search this folder" })
+      .fill("Report");
     await expect(
       page.getByRole("status", { name: "Search progress" }),
     ).toHaveAttribute("aria-busy", "true");
@@ -35,7 +37,7 @@ for (const width of [1366, 800, 375]) {
     await page.clock.runFor(200);
     await expect(
       page.getByRole("status", { name: "Search results" }),
-    ).toHaveText("1 matching files in Documents/Research");
+    ).toHaveText("1 match in Documents/Research");
     await inspect("search-results");
     await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
     await page.getByRole("menuitem", { name: "Move", exact: true }).click();

@@ -36,7 +36,9 @@ test("removing a sibling from search results preserves the focused file", async 
   await page.clock.install();
   await page.goto("/");
   await page.clock.pauseAt(new Date(Date.now() + 10000));
-  await page.getByRole("searchbox", { name: "Search files" }).fill("Notes");
+  await page
+    .getByRole("searchbox", { name: "Search this folder" })
+    .fill("Notes");
   const notes = page.getByRole("checkbox", { name: "Notes.txt" });
   await notes.focus();
   const before = await notes.elementHandle();

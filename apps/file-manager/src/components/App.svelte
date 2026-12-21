@@ -6,7 +6,7 @@
   import Button from "@ux-app-patterns/design-system/button";
   import s from "@ux-app-patterns/design-system/layout.module.css";
   import FolderTree from "./FolderTree.svelte";
-  import FileList from "./FileList.svelte";
+  import FileList, { entryName, type Entry } from "./FileList.svelte";
   import { freshFiles, initialFolders } from "../fixtures";
   let {
     activeDescendant = false,
@@ -42,24 +42,43 @@
     heading = $state<HTMLHeadingElement>(),
     invoker: HTMLElement | null = null,
     timer: ReturnType<typeof setTimeout>;
+  const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
+  // The current folder's own contents: immediate child folders and the files directly in it.
+  let contents = $derived<Entry[]>([
+    ...folders
+      .filter((f) => parentOf(f) === folder)
+      .map((path) => ({
+        kind: "folder" as const,
+        path,
+        name: path.split("/").at(-1)!,
+      })),
+    ...files
+      .filter((f) => f.folder === folder)
+      .map((file) => ({ kind: "file" as const, file })),
+  ]);
+  // Folders precede files in both orders; names order each group.
   let matches = $derived(
-    files
+    contents
       .filter(
-        (f) =>
-          f.folder === folder &&
-          f.name.toLowerCase().includes(appliedQuery.toLowerCase()) &&
-          (filter === "All" || f.kind === filter),
+        (entry) =>
+          entryName(entry).toLowerCase().includes(appliedQuery.toLowerCase()) &&
+          (filter === "All" ||
+            (entry.kind === "file" && entry.file.kind === filter)),
       )
       .sort(
-        (a, b) => (ascending ? 1 : -1) * a.name.localeCompare(b.name, "en"),
+        (a, b) =>
+          (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1) ||
+          (ascending ? 1 : -1) * entryName(a).localeCompare(entryName(b), "en"),
       ),
   );
-  let visible = $derived(matches.slice(page * 4, page * 4 + 4)),
+  let visibleEntries = $derived(matches.slice(page * 4, page * 4 + 4)),
+    visible = $derived(
+      visibleEntries.flatMap((entry) =>
+        entry.kind === "file" ? [entry.file] : [],
+      ),
+    ),
     current = $derived(files.find((f) => f.id === subject)),
     targets = $derived(files.filter((f) => subjects.includes(f.id))),
-    hiddenSelected = $derived(
-      selected.filter((id) => !visible.some((f) => f.id === id)).length,
-    ),
     recalled = $derived(
       lastPartial.filter((id) => visible.some((f) => f.id === id)),
     ),
@@ -137,12 +156,23 @@
     heading = document.querySelector("main h1") as HTMLHeadingElement;
     heading?.setAttribute("tabindex", "-1");
     navigate();
-    window.addEventListener("hashchange", navigate);
+    // A folder row or breadcrumb link that navigated away is gone; continue at the new folder's heading.
+    const changed = async () => {
+      navigate();
+      await tick();
+      if (!document.activeElement || document.activeElement === document.body)
+        heading?.focus();
+    };
+    window.addEventListener("hashchange", changed);
     return () => {
-      window.removeEventListener("hashchange", navigate);
+      window.removeEventListener("hashchange", changed);
       clearTimeout(timer);
     };
   });
+  // Selected files the current view does not show stay selected and are reported as hidden.
+  let hiddenSelected = $derived(
+    selected.filter((id) => !visible.some((f) => f.id === id)).length,
+  );
   function select(id: number) {
     selected = selected.includes(id)
       ? selected.filter((x) => x !== id)
@@ -338,7 +368,7 @@
             ></meter>
           </label>
         </aside>
-        <section class={styles.contents} aria-label={folder + " files"}>
+        <section class={styles.contents} aria-label={folder + " contents"}>
           <div class={styles.folderHeader}>
             <nav class={styles.breadcrumb} aria-label="Breadcrumb">
               <a href="#overview">My drive</a>
@@ -371,10 +401,10 @@
             <div
               class={styles.search}
               role="search"
-              aria-label="Files in current folder"
+              aria-label="Current folder"
             >
               <label>
-                Search files <input
+                Search this folder <input
                   type="search"
                   value={query}
                   oninput={(e) => search(e.currentTarget.value)}
@@ -414,7 +444,7 @@
                   aria-describedby={willRecall ? "selection-recall" : undefined}
                   onchange={selectPage}
                 />
-                Select all on this page
+                Select all files on this page
               </label>
               <div
                 class={styles.bulkActions}
@@ -472,13 +502,19 @@
               role="status"
               aria-label="Search results"
             >
-              {matches.length} matching files in {folder}
-            </p>{/if}{#if !visible.length}<p>
-              {query || filter !== "All"
-                ? "No matching files"
-                : "This folder is empty"}
-            </p>{:else}<FileList
-              files={visible}
+              {matches.length}
+              {matches.length === 1 ? "match" : "matches"} in {folder}
+            </p>{/if}{#if !loading && !contents.length}<p>
+              This folder is empty
+            </p>{:else if !loading && !matches.length}<p>
+              Nothing in this folder matches the {appliedQuery
+                ? "search"
+                : ""}{appliedQuery && filter !== "All"
+                ? " and "
+                : ""}{filter !== "All" ? "type filter" : ""}.
+            </p>{:else if visibleEntries.length}<FileList
+              entries={visibleEntries}
+              busy={loading}
               {selected}
               onselect={select}
               onaction={open}
@@ -498,7 +534,7 @@
               <Button disabled={page === 0} onclick={() => page--}>
                 Previous page
               </Button>
-              <span>Page {page + 1}</span>
+              <span>Page {page + 1} of {Math.ceil(matches.length / 4)}</span>
               <Button
                 disabled={(page + 1) * 4 >= matches.length}
                 onclick={() => page++}

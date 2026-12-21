@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 for (const route of ["folders", "overview"] as const) {
   test("move and revisit via " + route, async ({ page }) => {
     await page.goto("/");
-    const doc = page.getByRole("region", { name: "Documents files" });
+    const doc = page.getByRole("region", { name: "Documents contents" });
     const tree = page.getByRole("tree", { name: "Folders" });
     const originalTree = await tree.elementHandle();
     const meter = page.getByRole("meter", { name: "Storage" });
@@ -71,7 +71,7 @@ for (const route of ["folders", "overview"] as const) {
       .click();
     await expect(
       page
-        .getByRole("region", { name: "Archive files" })
+        .getByRole("region", { name: "Archive contents" })
         .getByRole("listitem", { name: "Report.pdf" }),
     ).toBeVisible();
     expect(
@@ -94,7 +94,7 @@ for (const route of ["folders", "overview"] as const) {
       expect(
         await tree.evaluate((el, original) => el === original, originalTree),
       ).toBe(true);
-    await expect(doc.getByRole("listitem")).toHaveCount(1);
+    await expect(doc.getByRole("listitem")).toHaveCount(2);
     await expect(
       doc.getByRole("listitem", { name: "Notes.txt" }),
     ).toBeVisible();
@@ -129,15 +129,17 @@ test("single-file move cancellation, Back/Forward and obsolete searches preserve
   await expect(
     page.getByRole("button", { name: "Actions for Report.pdf" }),
   ).toBeFocused();
-  await page.getByRole("searchbox", { name: "Search files" }).fill("Report");
+  await page
+    .getByRole("searchbox", { name: "Search this folder" })
+    .fill("Report");
   await page.getByRole("treeitem", { name: "Archive", exact: true }).click();
   await page.clock.runFor(250);
   await expect(page.getByText("This folder is empty")).toBeVisible();
   await expect(
-    page.getByRole("searchbox", { name: "Search files" }),
+    page.getByRole("searchbox", { name: "Search this folder" }),
   ).toHaveValue("");
   await page.goBack();
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("listitem")).toHaveCount(3);
   await page.goForward();
   await expect(page.getByText("This folder is empty")).toBeVisible();
 });

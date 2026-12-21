@@ -5,12 +5,14 @@ test("nested context, search loading/results/clear, filter and sort", async ({
 }) => {
   await page.clock.install();
   await page.goto("/#Documents%2FResearch");
-  const region = page.getByRole("region", { name: "Documents/Research files" });
+  const region = page.getByRole("region", {
+    name: "Documents/Research contents",
+  });
   const tree = page.getByRole("tree", { name: "Folders" });
   await expect(
     tree.getByRole("treeitem", { name: "Research", exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  const search = page.getByRole("searchbox", { name: "Search files" });
+  const search = page.getByRole("searchbox", { name: "Search this folder" });
   await search.fill("Report");
   await expect(
     page.getByRole("status").filter({ hasText: "Searching…" }),
@@ -38,12 +40,18 @@ test("nested context, search loading/results/clear, filter and sort", async ({
   await page
     .getByRole("combobox", { name: "Sort by name" })
     .selectOption("false");
+  // Folders precede files in either order.
   await expect(region.getByRole("listitem").first()).toHaveAccessibleName(
+    "Drafts",
+  );
+  await expect(region.getByRole("listitem").nth(1)).toHaveAccessibleName(
     "Report.pdf",
   );
   await search.fill("nothing");
   await page.clock.runFor(200);
-  await expect(region.getByText("No matching files")).toBeVisible();
+  await expect(
+    region.getByText(/^Nothing in this folder matches/),
+  ).toBeVisible();
   await tree
     .getByRole("treeitem", { name: "Research", exact: true })
     .press("ArrowRight");
@@ -53,14 +61,16 @@ test("nested context, search loading/results/clear, filter and sort", async ({
     .getByRole("navigation", { name: "Breadcrumb" })
     .getByRole("link", { name: "Research" })
     .click();
-  await expect(region.getByRole("listitem")).toHaveCount(2);
+  await expect(region.getByRole("listitem")).toHaveCount(3);
 });
 
 test("mixed selection recalls partial selection and bulk move/delete can cancel or commit", async ({
   page,
 }) => {
   await page.goto("/");
-  const all = page.getByRole("checkbox", { name: "Select all on this page" });
+  const all = page.getByRole("checkbox", {
+    name: "Select all files on this page",
+  });
   const notes = page.getByRole("checkbox", { name: "Notes.txt", exact: true });
   await notes.press("Space");
   await expect(all).toBeChecked({ indeterminate: true });
@@ -79,7 +89,7 @@ test("mixed selection recalls partial selection and bulk move/delete can cancel 
     .selectOption("Archive");
   await page.keyboard.press("Escape");
   await expect(move).toBeFocused();
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("listitem")).toHaveCount(3);
   await move.click();
   await page
     .getByRole("combobox", { name: "Destination" })
@@ -88,7 +98,12 @@ test("mixed selection recalls partial selection and bulk move/delete can cancel 
     .getByRole("dialog")
     .getByRole("button", { name: "Move", exact: true })
     .click();
-  await expect(page.getByText("This folder is empty")).toBeVisible();
+  // Documents keeps its Research folder, so it is not empty.
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+  await expect(
+    page.getByRole("listitem", { name: "Research", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("This folder is empty")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await page.getByRole("treeitem", { name: "Archive", exact: true }).click();
   await all.check();
@@ -136,7 +151,7 @@ test("invalid names and move conflicts preserve collection identity", async ({
     page.getByRole("button", { name: "Create", exact: true }),
   ).toBeDisabled();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("listitem")).toHaveCount(3);
 });
 
 test("quick moves clamp the final page and prevent duplicate names in Archive", async ({

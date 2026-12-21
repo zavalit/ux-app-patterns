@@ -1,13 +1,13 @@
 # File Manager
 
-A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures.
+A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Each folder lists its own contents: immediate child folders, which open that folder, followed by the files directly in it. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures.
 
 - `/`: computed tree properties and DOM-focus command menus; activation keeps focus in the tree.
 - `/declared-tree/`: explicit tree levels, positions and set sizes.
 - `/navigation-tree/`: link activation focuses the content heading; returning to the tree selects the current location.
 - `/active-descendant/`: command menus and their submenus retain focus on their menu containers.
 
-Every route uses the same domain operations. “Go to folder” is a navigation menu of real fragment links. Search applies to the current folder. Select All cycles through all, none and the last partial selection on the visible page. Undo restores the latest deleted batch after any conflicting file name is resolved. Duplicate names within a destination are rejected.
+Every route uses the same domain operations. Folder rows, the tree, the breadcrumb and “Go to folder” are real fragment links to the same folder experience. Search matches folder and file names in the current folder; a type filter keeps matching files only; folders precede files in either name order; pagination counts both. A pending search keeps the previous rows, marked busy, and never reports emptiness; an empty folder and an empty result are stated differently. Only files are selectable. Selected files that the current page, search or filter hides stay selected, and the selection status reports them as hidden; bulk operations and their dialogs include them. Select All cycles through all, none and the last partial selection on the visible page. Undo restores the latest deleted batch after any conflicting file name is resolved. Duplicate names within a destination are rejected.
 
 From the repository root:
 

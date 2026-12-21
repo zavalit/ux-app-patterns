@@ -77,7 +77,9 @@ test("clear selection also clears partial recall and search preserves selection"
   page,
 }) => {
   await page.goto("/");
-  const all = page.getByRole("checkbox", { name: "Select all on this page" });
+  const all = page.getByRole("checkbox", {
+    name: "Select all files on this page",
+  });
   const notes = page.getByRole("checkbox", { name: "Notes.txt", exact: true });
   await notes.check();
   await all.press("Space");
@@ -143,7 +145,7 @@ test("name errors explain rejection, clear on correction, and reject Enter witho
     await expect(submit).toBeEnabled();
     await page.keyboard.press("Escape");
   }
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("listitem")).toHaveCount(3);
   await expect(
     page.getByRole("button", { name: "Actions for Report.pdf" }),
   ).toBeVisible();
@@ -165,7 +167,9 @@ test("bulk destination conflicts are atomic and disappear when corrected", async
     .getByRole("dialog")
     .getByRole("button", { name: "Rename", exact: true })
     .click();
-  await page.getByRole("checkbox", { name: "Select all on this page" }).check();
+  await page
+    .getByRole("checkbox", { name: "Select all files on this page" })
+    .check();
   await page.getByRole("button", { name: "Move selected" }).click();
   const dialog = page.getByRole("dialog");
   const destination = dialog.getByRole("combobox", { name: "Destination" });
@@ -173,15 +177,27 @@ test("bulk destination conflicts are atomic and disappear when corrected", async
   await expect(destination).toHaveAccessibleDescription(/already exists/);
   await destination.press("Enter");
   await expect(dialog).toBeVisible();
+  // On some platforms Enter opens the native option list instead; close it without leaving the dialog.
+  if (
+    await destination.evaluate((el) => {
+      try {
+        return el.matches(":open");
+      } catch {
+        return false;
+      }
+    })
+  )
+    await destination.press("Escape");
+  await expect(dialog).toBeVisible();
   await destination.selectOption("Archive");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("listitem")).toHaveCount(3);
   await expect(
     page.getByRole("listitem", { name: "Unique.txt", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("checkbox", { name: "Select all on this page" }),
+    page.getByRole("checkbox", { name: "Select all files on this page" }),
   ).toBeChecked();
 });
 

@@ -4,7 +4,7 @@ test("mixed selection, contextual rename, deletion, empty destination and undo",
 }) => {
   await page.goto("/");
   const notes = page.getByRole("checkbox", { name: "Notes.txt" }),
-    all = page.getByRole("checkbox", { name: "Select all on this page" });
+    all = page.getByRole("checkbox", { name: "Select all files on this page" });
   await notes.check();
   expect(await all.evaluate((e: HTMLInputElement) => e.indeterminate)).toBe(
     true,
@@ -62,7 +62,7 @@ test("search, pagination, folder creation and safe keyboard skip", async ({
   await expect(page.getByText("Page 2")).toBeVisible();
   const search = page.getByRole("searchbox");
   await search.fill("zzzz");
-  await expect(page.getByText("No matching files")).toBeVisible();
+  await expect(page.getByText(/^Nothing in this folder matches/)).toBeVisible();
   await search.fill("");
   await expect(page.getByText("Page 1")).toBeVisible();
   await page.getByRole("button", { name: "New folder" }).click();
@@ -84,7 +84,7 @@ test("last-row submenu stays visible and operable on a narrow screen", async ({
   await page.setViewportSize({ width: 375, height: 680 });
   await page.goto("/#Media");
   const last = page
-    .getByRole("list", { name: "Files", exact: true })
+    .getByRole("list", { name: "Contents", exact: true })
     .getByRole("listitem")
     .last()
     .getByRole("button");
@@ -121,10 +121,13 @@ test("keyboard path from skip link through contextual move and destination visit
       .getByRole("navigation", { name: "Breadcrumb" })
       .getByRole("link", { name: "My drive" }),
     page.getByRole("button", { name: "New folder" }),
-    page.getByRole("searchbox", { name: "Search files" }),
+    page.getByRole("searchbox", { name: "Search this folder" }),
     page.getByRole("combobox", { name: "Type", exact: true }),
     page.getByRole("combobox", { name: "Sort by name" }),
-    page.getByRole("checkbox", { name: "Select all on this page" }),
+    page.getByRole("checkbox", { name: "Select all files on this page" }),
+    page
+      .getByRole("region", { name: "Documents contents" })
+      .getByRole("link", { name: "Research", exact: true }),
     page.getByRole("checkbox", { name: "Notes.txt", exact: true }),
   ]) {
     await page.keyboard.press("Tab");
@@ -183,7 +186,7 @@ test("keyboard path from skip link through contextual move and destination visit
   ).toBeFocused();
   await expect(
     page
-      .getByRole("region", { name: "Archive files" })
+      .getByRole("region", { name: "Archive contents" })
       .getByRole("listitem", { name: "Report.pdf" }),
   ).toBeVisible();
 });
