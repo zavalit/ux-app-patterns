@@ -287,3 +287,11 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-main-navigation
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Main
+- id: urn:ux-app-patterns:file-manager:text-name-field
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-name-field-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-name-field
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Name

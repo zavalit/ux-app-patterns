@@ -35,6 +35,7 @@
     name = $state(""),
     destination = $state(""),
     message = $state(""),
+    submissionAttempted = $state(false),
     undoFiles = $state<ReturnType<typeof freshFiles>>([]),
     subjects = $state<number[]>([]),
     lastPartial = $state<number[]>([]);
@@ -109,6 +110,7 @@
           ) || folders.includes(destination + "/" + target.name),
       ),
     );
+  // Whether the name is acceptable now. The dialog shows it only after a failed submission.
   let nameError = $derived.by(() => {
     if (action !== "Rename" && action !== "New folder") return "";
     const value = name.trim();
@@ -134,6 +136,7 @@
       return "A file or folder with this name already exists here.";
     return "";
   });
+  let shownNameError = $derived(submissionAttempted ? nameError : "");
   function navigate() {
     let decoded;
     try {
@@ -229,7 +232,9 @@
     }
     action = a;
     subject = id;
-    subjects = id ? [id] : [...selected];
+    // Creating a folder concerns no files, whatever is selected.
+    subjects = id ? [id] : a === "New folder" ? [] : [...selected];
+    submissionAttempted = false;
     name = a === "Rename" ? (files.find((f) => f.id === id)?.name ?? "") : "";
     destination =
       folders.find(
@@ -264,8 +269,10 @@
           destination === folder ||
           moveConflict)) ||
       ((action === "Move" || action === "Delete") && !targets.length)
-    )
+    ) {
+      submissionAttempted = true;
       return;
+    }
     // Confirming enters the folder afresh, so a search still pending is applied now.
     if (loading) establish();
     const file = current;
@@ -616,6 +623,7 @@
     >
       <form
         class={s.stack}
+        novalidate
         onsubmit={(e) => {
           e.preventDefault();
           commit();
@@ -673,12 +681,12 @@
             Name <input
               required
               bind:value={name}
-              aria-invalid={!!nameError}
-              aria-describedby={nameError ? "name-error" : undefined}
+              aria-invalid={shownNameError ? "true" : undefined}
+              aria-describedby={shownNameError ? "name-error" : undefined}
             />
           </label>
-          {#if nameError}<p id="name-error" role="alert">
-              {nameError}
+          {#if shownNameError}<p id="name-error" role="alert">
+              {shownNameError}
             </p>{/if}{:else if action === "Details" && current}<p>
             {current.kind} · {current.size} KB · {current.folder}
           </p>{/if}
@@ -688,8 +696,7 @@
           </Button>{#if action !== "Details"}<Button
               primary
               type="submit"
-              disabled={!!nameError ||
-                (action === "Move" && (!destination || moveConflict))}
+              disabled={action === "Move" && (!destination || moveConflict)}
             >
               {action === "New folder" ? "Create" : action}
             </Button>{/if}

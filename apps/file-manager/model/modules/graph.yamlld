@@ -548,7 +548,8 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:delete-cancelled
     type: JourneyExit
     label: Delete cancelled
-# The application evaluates these; no locator establishes them.
+# The application evaluates these; no locator establishes them. The two name Conditions are prerequisites of the
+# successful commit and its Effect, not of an enabled button. Submitting an unacceptable name takes no Transition.
 - id: urn:ux-app-patterns:file-manager:restore-available
   type: Condition
   label: A latest deleted batch exists and no destination file name conflicts

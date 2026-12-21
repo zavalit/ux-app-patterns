@@ -871,3 +871,17 @@ nodes:
     role: link
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-main-list-item
+# The name inputs. An input exposes invalid only after a failed submission, so its absence does not mean that the
+# name satisfies the commit Condition.
+- id: urn:ux-app-patterns:file-manager:locator-new-folder-name-field
+  type: AccessibleLocator
+  role: textbox
+  accessibleName: urn:ux-app-patterns:file-manager:text-name-field
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-folder-name
+- id: urn:ux-app-patterns:file-manager:locator-rename-name-field
+  type: AccessibleLocator
+  role: textbox
+  accessibleName: urn:ux-app-patterns:file-manager:text-name-field
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-rename-form
