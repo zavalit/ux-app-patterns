@@ -14,7 +14,7 @@ import {
 const vocabulary = "https://ujg.specs.openuji.org/ed/ns/operability#";
 
 /** An object that was selected already, with what it was called then. */
-export type Selected = Readonly<{ ref: Ref; description: Description }>;
+export type Selected = Description & Readonly<{ ref: Ref }>;
 export type Aim = Readonly<{ locator: Id }> | Selected;
 
 export type Action =

@@ -12,10 +12,9 @@ import {
   type Offer,
   type UnresolvedEntry,
 } from "./frame.ts";
-import { defaultEntryOf, nodeOf, type Id } from "./model.ts";
+import { defaultEntryOf, enters, type Id } from "./model.ts";
 import {
   alone,
-  describeAll,
   evaluate,
   NotRecognized,
   observeMembers,
@@ -62,15 +61,10 @@ function situate(experience: Experience, frame: Frame): Situation {
     permitted: permittedIn(model, frame),
     unresolved,
     members(collection) {
-      const { memberState, emptyState } = nodeOf(
-        model,
-        collection,
-        "StateCollection",
-      );
       const [found, ...more] = journeysOf(frame).filter(
         ({ journey: { at } }) =>
           "id" in at
-            ? [...memberState, emptyState].includes(at.vertex)
+            ? enters(model, collection, at.vertex)
             : at.collection === collection,
       );
       if (!found || more.length)
@@ -89,12 +83,13 @@ function situate(experience: Experience, frame: Frame): Situation {
       recognized(experience, stay, async (reading) => {
         const found = await recognizeStay(reading, frame, stay);
         if (!found.length) throw new NotRecognized(`${stay} is not recognized`);
-        const names = await describeAll(
-          reading,
-          found.flatMap(({ refs }) => refs),
-        );
-        return found.flatMap(({ binding, refs }) =>
-          refs.map((ref) => ({ binding: binding.id, ...names.get(ref) })),
+        return Promise.all(
+          found.flatMap(({ binding, refs }) =>
+            refs.map(async (ref) => ({
+              binding: binding.id,
+              ...(await reading.view.describe(ref)),
+            })),
+          ),
         );
       }),
     evaluate: (condition, stay) =>
@@ -110,7 +105,7 @@ export async function open(
   journey: Id,
 ): Promise<Frame> {
   const entry = defaultEntryOf(experience.model, journey);
-  const { place } = await recognized(experience, entry, (reading) =>
+  const place = await recognized(experience, entry, (reading) =>
     recognizeDestination(reading, alone, { kind: "entry", entry }, {}),
   );
   return openFrame(journey, place);

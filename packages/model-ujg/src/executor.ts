@@ -22,7 +22,10 @@ export type CustomQuery = Readonly<{
 /** What to look for, or an object that is already established. */
 export type Query = AccessibleQuery | CustomQuery | Readonly<{ ref: Ref }>;
 
-export type Description = Readonly<{ role?: string; name?: string }>;
+export type Description = Readonly<{
+  role?: string | undefined;
+  name?: string | undefined;
+}>;
 
 /** One consistent look at the interface. */
 export interface View {
@@ -34,9 +37,9 @@ export interface View {
     containers: readonly Ref[],
   ): Promise<readonly Ref[]>;
   arrange(refs: readonly Ref[]): Promise<readonly Ref[]>;
+  /** What an object that this look found is called. */
   describe(ref: Ref): Promise<Description>;
   featureOf(ref: Ref, feature: string): Promise<string | undefined>;
-  isPointedAt(ref: Ref): Promise<boolean>;
 }
 
 /** Performs one gesture. It rejects when the gesture could not be completed. */

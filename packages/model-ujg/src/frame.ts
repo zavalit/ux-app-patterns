@@ -264,7 +264,7 @@ export function openFrame(journey: Id, at: Place | Unresolved): Frame {
 export function resolveEntry(
   frame: Frame,
   id: OccurrenceId,
-  place: Place,
+  place: Place | Unresolved,
 ): Frame {
   const waiting = journeysOf(frame).find(({ journey }) => journey.id === id);
   if (!waiting || "id" in waiting.journey.at)
@@ -320,6 +320,32 @@ export function hostOf(
   return reentered(frame, source, entered)?.around.at(-1)?.stay;
 }
 
+/** The Journey occurrence beside the source that a CompositionTransition moves. */
+function siblingOf(
+  model: Model,
+  frame: Frame,
+  { relationship, source }: Offer,
+): JourneyOccurrence {
+  const entered = journeyOfEntry(model, entryOf(relationship));
+  const sibling = locate(frame, source)
+    .around.at(-1)
+    ?.stay.children.find(({ journey }) => journey === entered);
+  if (!sibling) throw new Error(`${entered} is not co-present with ${source}`);
+  return sibling;
+}
+
+/** Where the Journey occurrence is that `offer` moves. An invocation moves none. */
+export function movedFrom(
+  model: Model,
+  frame: Frame,
+  offer: Offer,
+): Stay | Unresolved | undefined {
+  if (offer.relationship.type === "InvokingTransition") return undefined;
+  if (offer.relationship.type === "CompositionTransition")
+    return siblingOf(model, frame, offer).at;
+  return stayOf(frame, offer.source);
+}
+
 /** The fixed entry that an entry transition names. */
 export function entryOf(relationship: Relationship): Id {
   if (!("toEntry" in relationship) || relationship.toEntry === undefined)
@@ -331,10 +357,11 @@ export function entryOf(relationship: Relationship): Id {
 export function enter(
   model: Model,
   frame: Frame,
-  { relationship, source }: Offer,
+  offer: Offer,
   place: Place | Unresolved,
 ): Frame {
-  const { journey, stay, around } = locate(frame, source);
+  const { relationship, source } = offer;
+  const { journey, stay } = locate(frame, source);
   const fresh = new Fresh(frame);
   const replace = (
     replaced: JourneyOccurrence,
@@ -350,12 +377,7 @@ export function enter(
     case "AdjacentTransition":
       return replace(journey, { ...journey, at: fresh.occupy(place) });
     case "CompositionTransition": {
-      const entered = journeyOfEntry(model, entryOf(relationship));
-      const sibling = around
-        .at(-1)
-        ?.stay.children.find((child) => child.journey === entered);
-      if (!sibling)
-        throw new Error(`${entered} is not co-present with ${journey.journey}`);
+      const sibling = siblingOf(model, frame, offer);
       const { at } = sibling;
       const isCurrent =
         "id" in at &&

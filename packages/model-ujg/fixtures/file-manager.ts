@@ -55,13 +55,7 @@ const inspectNeighbor: Script = async function* (now) {
 const rearrange: Script = async function* (now) {
   now = yield establish(now, "folder-contents", firstFile);
   const file = stayAt(now, "file");
-  now = yield take(now, "sort", {
-    value: "Z–A",
-    choice: {
-      collection: rows,
-      pick: (members) => members.find(({ isCurrent }) => isCurrent),
-    },
-  });
+  now = yield take(now, "sort", { value: "Z–A" });
   if (stayAt(now, "file") !== file)
     throw new Error("The same member became another occurrence");
   now = yield take(now, "filter", {

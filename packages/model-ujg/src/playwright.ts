@@ -105,10 +105,7 @@ function readSnapshot(snapshot: string): Description {
   const line = typeof item === "string" ? item : Object.keys(item ?? {})[0];
   const [, role, name] =
     /^(\S+)(?: ("(?:[^"\\]|\\.)*"))?/.exec(line ?? "") ?? [];
-  return {
-    ...(role !== undefined && { role }),
-    ...(name !== undefined && { name: JSON.parse(name) as string }),
-  };
+  return { role, name: name && (JSON.parse(name) as string) };
 }
 
 /** One look at `page`. What it finds is remembered only for this look. */
@@ -249,13 +246,6 @@ class Look implements View {
       { ref, name: attributeOf(feature) },
     );
   }
-
-  isPointedAt(ref: Ref): Promise<boolean> {
-    return this.page.evaluate(
-      (ref) => window.__ujg.elementOf(ref)?.matches(":hover") ?? false,
-      ref,
-    );
-  }
 }
 
 async function handleOf(page: Page, ref: Ref) {
@@ -268,12 +258,18 @@ async function handleOf(page: Page, ref: Ref) {
   return element;
 }
 
-const pointerOn = (page: Page, view: () => View, timeout: number): Hand => ({
+const isPointedAt = (page: Page, ref: Ref) =>
+  page.evaluate(
+    (ref) => window.__ujg.elementOf(ref)?.matches(":hover") ?? false,
+    ref,
+  );
+
+const pointerOn = (page: Page, timeout: number): Hand => ({
   async pointAt(ref) {
     await (await handleOf(page, ref)).hover({ timeout });
   },
   async activate(ref) {
-    if (ref !== undefined && !(await view().isPointedAt(ref)))
+    if (ref !== undefined && !(await isPointedAt(page, ref)))
       throw new Error("The pointer is not at the object to activate");
     await page.mouse.down();
     await page.mouse.up();
@@ -328,13 +324,12 @@ export const playwrightExecutor = (
       const page = await browser.newPage();
       await page.addInitScript(install);
       await page.goto(client.urlOf(entry));
-      const look = () => new Look(page, adapters);
       return await work({
         modalities: [pointer],
         timeoutMs,
         async read(read) {
           try {
-            return await readOnce(page, () => read(look()));
+            return await readOnce(page, () => read(new Look(page, adapters)));
           } catch (error) {
             if (isInterrupted(error)) return undefined;
             throw error;
@@ -343,7 +338,7 @@ export const playwrightExecutor = (
         hand(modality) {
           if (modality !== pointer)
             throw new Error(`Unsupported: the modality ${modality}`);
-          return pointerOn(page, look, timeoutMs);
+          return pointerOn(page, timeoutMs);
         },
       });
     } finally {

@@ -3,9 +3,9 @@ import { intentsFor, scripted } from "./script.ts";
 
 const { take, establish } = intentsFor("urn:ux-app-patterns:tiles:");
 
-/** `after` says what the page does to its tiles after a mark. */
-export const tilesClient = (after = ""): Client => ({
-  urlOf: () => new URL(`./tiles/page.html#${after}`, import.meta.url).href,
+/** `change` says what else the page does to its tiles. */
+export const tilesClient = (change = ""): Client => ({
+  urlOf: () => new URL(`./tiles/page.html#${change}`, import.meta.url).href,
 });
 
 export const tilesExtension = (): ModelExtension => ({

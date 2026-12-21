@@ -185,3 +185,39 @@ export function defaultEntryOf(model: Model, journey: Id): Id {
     throw new Error(`Unsupported: ${journey} leaves its entry open`);
   return defaultEntry;
 }
+
+/** The entry that is used into the child `journey` of a State that is entered through `toEntry`. */
+export const entryInto = (
+  model: Model,
+  journey: Id,
+  toEntry: Id | undefined,
+): Id =>
+  nodeOf(model, journey, "Journey").entries?.find((id) => id === toEntry) ??
+  defaultEntryOf(model, journey);
+
+/** Whether entering `vertex` can establish `target`, there or in a child Journey. */
+export function enters(
+  model: Model,
+  vertex: Id,
+  target: Id,
+  toEntry?: Id,
+): boolean {
+  if (vertex === target) return true;
+  const node = nodeOf(
+    model,
+    vertex,
+    "State",
+    "CompositeState",
+    "StateCollection",
+  );
+  if (isOf(node, "StateCollection"))
+    return node.memberState.includes(target) || node.emptyState === target;
+  return (
+    isOf(node, "CompositeState") &&
+    node.subjourneys.some((journey) => {
+      const entry = entryInto(model, journey, toEntry);
+      const { state } = nodeOf(model, entry, "JourneyEntry");
+      return enters(model, state, target, toEntry);
+    })
+  );
+}

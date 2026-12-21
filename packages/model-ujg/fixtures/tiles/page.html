@@ -23,21 +23,31 @@
   </style>
   <body></body>
   <script>
-    // Three tiles that nobody can tell apart. After a mark, the address says what else happens to them:
-    // "#reorder" moves them, "#replace" renders them anew, and "#broken" ignores the mark.
+    // Three tiles that nobody can tell apart. The address says what else happens to them. After a mark, "#reorder" moves
+    // them and "#replace" renders them anew. "#evade" moves the last two once the pointer comes, and "#same-key" gives
+    // all of them one key.
+    const change = location.hash.slice(1);
     const tile = (number) => {
       const element = document.createElement("div");
       element.dataset.tile = "";
-      element.setAttribute("aria-keyshortcuts", String(number));
+      element.setAttribute(
+        "aria-keyshortcuts",
+        change === "same-key" ? "1" : String(number),
+      );
       element.innerHTML = '<i data-mark="off"></i> <i data-open></i>';
       return element;
     };
     const tiles = [1, 2, 3].map(tile);
     const show = () => document.body.replaceChildren(...tiles);
     show();
+    const evade = () => {
+      tiles.push(...tiles.splice(1, 1));
+      show();
+    };
+    if (change === "evade")
+      addEventListener("mouseover", evade, { once: true });
     addEventListener("click", ({ target }) => {
-      const change = location.hash.slice(1);
-      if (target.matches("[data-mark]") && change !== "broken") {
+      if (target.matches("[data-mark]")) {
         target.dataset.mark = "on";
         if (change === "reorder") tiles.reverse();
         if (change === "replace")

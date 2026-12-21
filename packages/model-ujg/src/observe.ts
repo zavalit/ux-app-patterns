@@ -5,7 +5,6 @@ import {
   isSameMember,
   presentationOf,
   stayOf,
-  type Direction,
   type Frame,
   type Member,
   type OccurrenceId,
@@ -15,7 +14,8 @@ import {
   type Unresolved,
 } from "./frame.ts";
 import {
-  defaultEntryOf,
+  entryInto,
+  enters,
   isOf,
   nodeOf,
   nodesOf,
@@ -220,6 +220,9 @@ async function membersIn(
       });
     }
   }
+  const keys = [...members.values()].flatMap(({ key }) => key ?? []);
+  if (new Set(keys).size !== keys.length)
+    throw new NotRecognized(`Members of ${collection} have the same key`);
   const arranged = await reading.view.arrange([...members.keys()]);
   return arranged.map((ref) => members.get(ref)!);
 }
@@ -251,32 +254,36 @@ const enterMember = (
   members: [...members, member],
 });
 
-/** Finds the members that `stays` lie in again. Without the same member there is no scope, and never another one's. */
+/** Finds the members that `stays` lie in again; nothing when one is not shown. Another one never takes its place. */
 async function situate(
   reading: Reading,
   stays: readonly Stay[],
-): Promise<Situated> {
+): Promise<Situated | undefined> {
   let situated = alone;
-  for (const { id, member } of stays) {
+  for (const { member } of stays) {
     if (!member) continue;
     const shown = await membersIn(reading, member.collection, situated.scope);
-    const [same, ...more] = shown.filter((item) => isSameMember(item, member));
-    if (!same || more.length)
-      throw new NotRecognized(
-        `The member at ${id} cannot be resolved again, so its continuity is not known`,
-      );
+    const same = shown.find((item) => isSameMember(item, member));
+    if (!same) return undefined;
     situated = enterMember(reading.model, situated, same);
   }
   return situated;
 }
 
 /** The situation of the current stay `id`, or of what no stay presents. */
-export const situationOf = async (
+export async function situationOf(
   reading: Reading,
   frame: Frame,
   id: OccurrenceId | undefined,
-): Promise<Situated> =>
-  id === undefined ? alone : situate(reading, presentationOf(frame, id));
+): Promise<Situated> {
+  if (id === undefined) return alone;
+  const situated = await situate(reading, presentationOf(frame, id));
+  if (!situated)
+    throw new NotRecognized(
+      `The member at ${id} cannot be resolved again, so its continuity is not known`,
+    );
+  return situated;
+}
 
 /** What is recognized of the current stay `id`. */
 export async function recognizeStay(
@@ -287,6 +294,21 @@ export async function recognizeStay(
   const { scope } = await situationOf(reading, frame, id);
   const { vertex } = stayOf(frame, id);
   return recognizeAll(reading, bindingsOf(reading.model, vertex), scope);
+}
+
+/** Whether the interface shows the current stay `id`. */
+export async function isShown(
+  reading: Reading,
+  frame: Frame,
+  id: OccurrenceId,
+): Promise<boolean> {
+  const stays = presentationOf(frame, id);
+  const situated = await situate(reading, stays);
+  if (!situated) return false;
+  const { vertex, member } = stays.at(-1)!;
+  if (member) return true;
+  const bindings = bindingsOf(reading.model, vertex);
+  return (await recognizeAll(reading, bindings, situated.scope)).length > 0;
 }
 
 export type Outcome = "holds" | "fails" | "unknown";
@@ -344,16 +366,16 @@ async function observed(
 export type Choice = Readonly<{
   collection: Id;
   conditions?: readonly Id[];
-  /** The first in presentation order when it is absent. */
+  /** When it is absent, the member that is established already, or else the first in presentation order. */
   pick?: (members: readonly Observed[]) => Observed | undefined;
 }>;
 
 /** What a movement brings along to its destination. */
 export type Arrival = Readonly<{
-  toEntry?: Id;
+  toEntry?: Id | undefined;
   choice?: Choice | undefined;
-  /** The member that is established where the movement leads. */
-  current?: Member | undefined;
+  /** Where the Journey occurrence is established that the movement enters again. */
+  established?: Stay | undefined;
 }>;
 
 /** The members that `collection` shows within `situated`. */
@@ -369,156 +391,44 @@ export async function observeMembers(
   return members;
 }
 
-/** Recognizes what a movement establishes, and collects every object that it recognizes on the way. */
-class Recognition {
-  readonly seen = new Set<Ref>();
-  private readonly reading: Reading;
-  private readonly arrival: Arrival;
-
-  constructor(reading: Reading, arrival: Arrival) {
-    this.reading = reading;
-    this.arrival = arrival;
-  }
-
-  async entry(entry: Id, situated: Situated): Promise<Place | Unresolved> {
-    const { model } = this.reading;
-    const { state } = nodeOf(model, entry, "JourneyEntry");
-    const collection = model.nodes.get(state);
-    if (!isOf(collection, "StateCollection"))
-      return this.vertex(state, situated);
-    const members = await membersIn(this.reading, state, situated.scope);
-    for (const ref of members.flatMap(refsOf)) this.seen.add(ref);
-    if (!members.length) {
-      if (collection.emptyState === undefined)
-        throw new NotRecognized(`${state} shows no member`);
-      return this.vertex(collection.emptyState, situated);
-    }
-    if (this.arrival.choice?.collection === state)
-      return this.member(await this.chosen(members, situated), situated);
-    return members.length > 1
-      ? { entry, collection: state }
-      : this.member(members[0]!, situated);
-  }
-
-  async vertex(vertex: Id, situated: Situated): Promise<Place> {
-    const { model } = this.reading;
-    const bindings = bindingsOf(model, vertex);
-    if (!bindings.length)
-      throw new Error(`The model gives no way to recognize ${vertex}`);
-    const recognized = await recognizeAll(
-      this.reading,
-      bindings,
-      situated.scope,
-    );
-    if (!recognized.length)
-      throw new NotRecognized(`${vertex} is not recognized`);
-    for (const ref of recognized.flatMap(({ refs }) => refs))
-      this.seen.add(ref);
-    return this.contents(vertex, situated);
-  }
-
-  async member(member: Member, situated: Situated): Promise<Place> {
-    for (const ref of refsOf(member)) this.seen.add(ref);
-    const { model } = this.reading;
-    const inside = enterMember(model, situated, member);
-    return { ...(await this.contents(member.state, inside)), member };
-  }
-
-  /** The member that the choice selects among `members`. */
-  async chosen(
-    members: readonly Member[],
-    situated: Situated,
-  ): Promise<Member> {
-    const { current, choice } = this.arrival;
-    const qualifying: Observed[] = [];
-    for (const member of members) {
-      const inside = enterMember(this.reading.model, situated, member);
-      const outcomes: Outcome[] = [];
-      for (const condition of choice?.conditions ?? [])
-        outcomes.push(await evaluate(this.reading, condition, inside));
-      if (outcomes.every((outcome) => outcome === "holds"))
-        qualifying.push(await observed(this.reading, member, current));
-    }
-    const picked = choice?.pick ? choice.pick(qualifying) : qualifying[0];
-    if (!picked || !qualifying.includes(picked))
-      throw new NotRecognized("No member qualifies for the choice");
-    return picked.member;
-  }
-
-  private async contents(vertex: Id, situated: Situated): Promise<Place> {
-    const { model } = this.reading;
-    const node = nodeOf(model, vertex, "State", "CompositeState");
-    const children: { journey: Id; at: Place | Unresolved }[] = [];
-    for (const journey of isOf(node, "CompositeState") ? node.subjourneys : [])
-      children.push({
-        journey,
-        at: await this.entry(
-          entryInto(model, journey, this.arrival.toEntry),
-          situated,
-        ),
-      });
-    return { vertex, children };
-  }
-}
-
-const entryInto = (model: Model, journey: Id, toEntry: Id | undefined): Id =>
-  nodeOf(model, journey, "Journey").entries?.find((id) => id === toEntry) ??
-  defaultEntryOf(model, journey);
-
-/** Whether entering `vertex` enters `collection`, there or in a child Journey. */
-export function entersCollection(
-  model: Model,
-  vertex: Id,
+/** The member that a movement establishes among `members`; nothing when that is still open. */
+async function select(
+  reading: Reading,
+  { choice, established }: Arrival,
   collection: Id,
-): boolean {
-  if (vertex === collection) return true;
-  const node = model.nodes.get(vertex);
-  if (isOf(node, "StateCollection"))
-    return node.memberState.some((state) =>
-      entersCollection(model, state, collection),
+  members: readonly Member[],
+  situated: Situated,
+): Promise<Member | undefined> {
+  const current = established?.member;
+  if (choice?.collection !== collection)
+    return (
+      members.find((member) => isSameMember(member, current)) ??
+      (members.length === 1 ? members[0] : undefined)
     );
-  return (
-    isOf(node, "CompositeState") &&
-    node.subjourneys.some((journey) =>
-      nodeOf(model, journey, "Journey").entries?.some((entry) =>
-        entersCollection(
-          model,
-          nodeOf(model, entry, "JourneyEntry").state,
-          collection,
-        ),
-      ),
-    )
-  );
+  const { conditions = [], pick } = choice;
+  const qualifying: Observed[] = [];
+  for (const member of members) {
+    const inside = enterMember(reading.model, situated, member);
+    const outcomes: Outcome[] = [];
+    for (const condition of conditions)
+      outcomes.push(await evaluate(reading, condition, inside));
+    if (outcomes.every((outcome) => outcome === "holds"))
+      qualifying.push(await observed(reading, member, current));
+  }
+  const picked = pick
+    ? pick(qualifying)
+    : (qualifying.find(({ isCurrent }) => isCurrent) ?? qualifying[0]);
+  if (!picked || !qualifying.includes(picked))
+    throw new NotRecognized(`No member of ${collection} qualifies`);
+  return picked.member;
 }
 
-/** Where a movement leads. */
+/** Where a movement leads, as far as that is settled before it is made. */
 export type Destination =
   | Readonly<{ kind: "entry"; entry: Id }>
   | Readonly<{ kind: "vertex"; vertex: Id }>
-  /** The same member again. */
-  | Readonly<{ kind: "same"; member: Member }>
-  | Readonly<{ kind: "other"; member: Member }>
-  | Readonly<{ kind: "neighbor"; member: Member; direction: Direction }>;
-
-/** The member directly after or before `member`. */
-async function neighborOf(
-  reading: Reading,
-  member: Member,
-  direction: Direction,
-  scope: Scope,
-): Promise<Member | undefined> {
-  const members = await membersIn(reading, member.collection, scope);
-  const index = members.findIndex((item) => isSameMember(item, member));
-  if (index === -1)
-    throw new NotRecognized("The member to start from is not shown");
-  return members[index + (direction === "forward" ? 1 : -1)];
-}
-
-export type Arrived = Readonly<{
-  place: Place | Unresolved;
-  /** Every object that was recognized for it. */
-  seen: readonly Ref[];
-}>;
+  | Readonly<{ kind: "member"; member: Member }>
+  | Readonly<{ kind: "anotherMember"; than: Member }>;
 
 /** Recognizes `destination` where it is `situated`. */
 export async function recognizeDestination(
@@ -526,50 +436,93 @@ export async function recognizeDestination(
   situated: Situated,
   destination: Destination,
   arrival: Arrival,
-): Promise<Arrived> {
-  const recognition = new Recognition(reading, arrival);
-  const place = await placeOf(
-    reading,
-    recognition,
-    situated,
-    destination,
-    arrival,
-  );
-  return { place, seen: [...recognition.seen] };
+): Promise<Place | Unresolved> {
+  if (destination.kind === "entry")
+    return recognizeEntry(reading, situated, destination.entry, arrival);
+  if (destination.kind === "vertex")
+    return recognizeVertex(reading, situated, destination.vertex, arrival);
+  const isFixed = destination.kind === "member";
+  const known = isFixed ? destination.member : destination.than;
+  const { collection } = known;
+  const shown = await membersIn(reading, collection, situated.scope);
+  const members = shown.filter((item) => isSameMember(item, known) === isFixed);
+  const member = await select(reading, arrival, collection, members, situated);
+  if (!member)
+    throw new NotRecognized(
+      `${members.length} members of ${collection} could be the destination`,
+    );
+  return placeOf(reading, situated, member, arrival);
+}
+
+async function recognizeEntry(
+  reading: Reading,
+  situated: Situated,
+  entry: Id,
+  arrival: Arrival,
+): Promise<Place | Unresolved> {
+  const { model } = reading;
+  const { state } = nodeOf(model, entry, "JourneyEntry");
+  const collection = model.nodes.get(state);
+  if (!isOf(collection, "StateCollection"))
+    return recognizeVertex(reading, situated, state, arrival);
+  const members = await membersIn(reading, state, situated.scope);
+  const member = await select(reading, arrival, state, members, situated);
+  if (member) return placeOf(reading, situated, member, arrival);
+  if (!members.length) {
+    if (collection.emptyState === undefined)
+      throw new NotRecognized(`${state} shows no member`);
+    return recognizeVertex(reading, situated, collection.emptyState, arrival);
+  }
+  const { established } = arrival;
+  if (established && enters(model, state, established.vertex))
+    throw new NotRecognized(
+      `${state} shows several members, and nothing says which one is established`,
+    );
+  return { entry, collection: state };
+}
+
+async function recognizeVertex(
+  reading: Reading,
+  situated: Situated,
+  vertex: Id,
+  arrival: Arrival,
+): Promise<Place> {
+  const bindings = bindingsOf(reading.model, vertex);
+  if (!bindings.length)
+    throw new Error(`The model gives no way to recognize ${vertex}`);
+  if (!(await recognizeAll(reading, bindings, situated.scope)).length)
+    throw new NotRecognized(`${vertex} is not recognized`);
+  const children = await childrenOf(reading, situated, vertex, arrival);
+  return { vertex, children };
 }
 
 async function placeOf(
   reading: Reading,
-  recognition: Recognition,
   situated: Situated,
-  destination: Destination,
+  member: Member,
   arrival: Arrival,
-): Promise<Place | Unresolved> {
-  if (destination.kind === "entry")
-    return recognition.entry(destination.entry, situated);
-  if (destination.kind === "vertex")
-    return recognition.vertex(destination.vertex, situated);
-  const { member } = destination;
-  if (destination.kind === "neighbor") {
-    const { direction } = destination;
-    const found = await neighborOf(reading, member, direction, situated.scope);
-    if (!found) throw new NotRecognized("There is no member beside it");
-    return recognition.member(found, situated);
+): Promise<Place> {
+  const { state: vertex } = member;
+  const inside = enterMember(reading.model, situated, member);
+  const children = await childrenOf(reading, inside, vertex, arrival);
+  return { vertex, member, children };
+}
+
+async function childrenOf(
+  reading: Reading,
+  situated: Situated,
+  vertex: Id,
+  arrival: Arrival,
+): Promise<Place["children"]> {
+  const { model } = reading;
+  const node = nodeOf(model, vertex, "State", "CompositeState");
+  const children: Place["children"][number][] = [];
+  for (const journey of isOf(node, "CompositeState") ? node.subjourneys : []) {
+    const entry = entryInto(model, journey, arrival.toEntry);
+    const at = await recognizeEntry(reading, situated, entry, arrival);
+    children.push({ journey, at });
   }
-  const shown = await membersIn(reading, member.collection, situated.scope);
-  const isSame = destination.kind === "same";
-  const members = shown.filter((item) => isSameMember(item, member) === isSame);
-  if (!members.length)
-    throw new NotRecognized(
-      isSame ? "The member is not shown" : "No other member is shown",
-    );
-  const isChosen = arrival.choice?.collection === member.collection;
-  if (members.length > 1 && !isChosen)
-    throw new NotRecognized("Several members are shown and none was chosen");
-  return recognition.member(
-    isChosen ? await recognition.chosen(members, situated) : members[0]!,
-    situated,
-  );
+  return children;
 }
 
 /** Those of `refs` that belong to the current member. A CustomLocator names no context, so only lying inside it tells. */
@@ -600,16 +553,6 @@ export async function findFrom(
   return belonging(reading, situated, stayOf(frame, id), [locator], found);
 }
 
-/** What each of `refs` is called, for a record and to tell two looks apart. */
-export async function describeAll(
-  { view }: Reading,
-  refs: readonly Ref[],
-): Promise<ReadonlyMap<Ref, Description>> {
-  const described = new Map<Ref, Description>();
-  for (const ref of refs) described.set(ref, await view.describe(ref));
-  return described;
-}
-
 export type Affordance = Description & Readonly<{ binding: Id; ref: Ref }>;
 
 /** The State that owns a control: the nearest one whose representation the control is looked for in. */
@@ -637,7 +580,7 @@ export async function affordancesOf(
   if (!("command" in relationship) || relationship.command === undefined)
     return [];
   const stays = presentationOf(frame, source);
-  const situated = await situate(reading, stays);
+  const situated = await situationOf(reading, frame, source);
   const usable = bindingsOf(model, relationship.command)
     .map((binding) => ({ binding, owner: ownerOf(model, binding) }))
     .filter(
