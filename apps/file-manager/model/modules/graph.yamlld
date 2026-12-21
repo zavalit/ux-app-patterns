@@ -70,38 +70,6 @@ nodes:
                 id: urn:ux-app-patterns:file-manager:cmd-clear-search
                 type: Command
                 label: Clear search
-            - id: urn:ux-app-patterns:file-manager:invoke-create
-              type: InvokingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-create-folder
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-create-folder
-                type: Command
-                label: New folder
-            - id: urn:ux-app-patterns:file-manager:move-selected
-              type: InvokingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-move
-              condition: urn:ux-app-patterns:file-manager:selection-present
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-move-selected
-                type: Command
-                label: Move selected
-            - id: urn:ux-app-patterns:file-manager:delete-selected
-              type: InvokingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-delete
-              condition: urn:ux-app-patterns:file-manager:selection-present
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-delete-selected
-                type: Command
-                label: Delete selected
-            - id: urn:ux-app-patterns:file-manager:undo-delete
-              type: OutgoingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-browse
-              condition: urn:ux-app-patterns:file-manager:restore-available
-              effect: urn:ux-app-patterns:file-manager:restoration
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-undo-delete
-                type: Command
-                label: Undo delete
           transitions:
           - id: urn:ux-app-patterns:file-manager:clear-selection
             type: Transition
@@ -143,8 +111,9 @@ nodes:
               states:
               - id: urn:ux-app-patterns:file-manager:result-controls
                 type: State
-                label: Filter, order, page and select-all controls
+                label: Filter, order, page and select-all controls, with bulk, New folder and Undo commands
                 toEntryTransitions:
+                # A pending search has no result controls, so nothing can be invoked or undone until it completes.
                 # Entering the collection, not the composite that is already current, establishes its rows again.
                 - id: urn:ux-app-patterns:file-manager:filter
                   type: CompositionTransition
@@ -176,6 +145,38 @@ nodes:
                     id: urn:ux-app-patterns:file-manager:cmd-previous-page
                     type: Command
                     label: Previous page
+                - id: urn:ux-app-patterns:file-manager:invoke-create
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-create-folder
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-create-folder
+                    type: Command
+                    label: New folder
+                - id: urn:ux-app-patterns:file-manager:move-selected
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-move
+                  condition: urn:ux-app-patterns:file-manager:selection-present
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-move-selected
+                    type: Command
+                    label: Move selected
+                - id: urn:ux-app-patterns:file-manager:delete-selected
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-delete
+                  condition: urn:ux-app-patterns:file-manager:selection-present
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-delete-selected
+                    type: Command
+                    label: Delete selected
+                - id: urn:ux-app-patterns:file-manager:undo-delete
+                  type: OutgoingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-browse
+                  condition: urn:ux-app-patterns:file-manager:restore-available
+                  effect: urn:ux-app-patterns:file-manager:restoration
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-undo-delete
+                    type: Command
+                    label: Undo delete
               transitions:
               - id: urn:ux-app-patterns:file-manager:select-many
                 type: Transition

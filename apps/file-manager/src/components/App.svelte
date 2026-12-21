@@ -273,8 +273,6 @@
       submissionAttempted = true;
       return;
     }
-    // Confirming enters the folder afresh, so a search still pending is applied now.
-    if (loading) establish();
     const file = current;
     if (action === "Move" && targets.length && !moveConflict) {
       // Single and multi-selection share the same domain operation.
@@ -314,14 +312,12 @@
     query = value;
     loading = true;
     clearTimeout(timer);
-    timer = setTimeout(establish, 180);
-  }
-  // Apply the latest query. Its result starts at the first page.
-  function establish() {
-    clearTimeout(timer);
-    appliedQuery = query;
-    page = 0;
-    loading = false;
+    timer = setTimeout(() => {
+      // The latest query applies. Its result starts at the first page.
+      appliedQuery = query;
+      page = 0;
+      loading = false;
+    }, 180);
   }
 </script>
 
@@ -409,6 +405,7 @@
             </nav>
             <Button
               primary
+              disabled={loading}
               onclick={(e) => open("New folder", 0, e.currentTarget)}
             >
               New folder
@@ -491,7 +488,7 @@
                 </Button>
                 <Button
                   aria-label="Move selected"
-                  disabled={!selected.length}
+                  disabled={loading || !selected.length}
                   onclick={(e) => open("Move", 0, e.currentTarget)}
                 >
                   Move
@@ -499,7 +496,7 @@
                 </Button>
                 <Button
                   aria-label="Delete selected"
-                  disabled={!selected.length}
+                  disabled={loading || !selected.length}
                   onclick={(e) => open("Delete", 0, e.currentTarget)}
                 >
                   Delete
@@ -572,10 +569,9 @@
       </div>{/if}
     <p role="status" class={styles.feedback}>{message}</p>
     {#if undoFiles.length}<Button
-        disabled={undoConflict}
+        disabled={loading || undoConflict}
         onclick={() => {
           if (undoConflict) return;
-          if (loading) establish();
           files = [...files, ...undoFiles];
           undoFiles = [];
           message = "Files restored";
@@ -649,7 +645,7 @@
             </p>
             <ul class={styles.affectedFiles}>
               {#each targets as target (target.id)}<li>
-                  {target.name}{#if !loading && !visible.some((f) => f.id === target.id)}&nbsp;
+                  {target.name}{#if !visible.some((f) => f.id === target.id)}&nbsp;
                     <span class={styles.hint}>
                       (hidden by page or filter)
                     </span>{/if}
