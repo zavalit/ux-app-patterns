@@ -1,0 +1,33 @@
+kind: suite
+
+model:
+  use: model-ujg
+  extensions:
+    - id: tiles
+      use: tiles-extension
+
+tests:
+  custom-locators:
+    journeys:
+      - id: open
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:tiles:board
+        executor: web
+        resolver:
+          use: tiles/open-and-return
+    inputModes:
+      - id: pointer
+        journeys:
+          open: pointer
+
+executors:
+  web:
+    use: playwright
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: tiles-client
+
+modalitySelectors:
+  pointer:
+    use: pointer

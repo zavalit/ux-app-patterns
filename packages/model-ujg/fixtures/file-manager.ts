@@ -1,0 +1,123 @@
+// The file manager's own components: its address, and three experiences that express intent through the declared
+// relationships. Names of files and folders are read from the application.
+import {
+  staysOf,
+  type Client,
+  type ModelExtension,
+  type Observed,
+  type Situation,
+} from "../src/index.ts";
+import { intentsFor, scripted, type Script } from "./script.ts";
+
+const prefix = "urn:ux-app-patterns:file-manager:";
+const { take, establish } = intentsFor(prefix);
+const rows = `${prefix}folder-contents`;
+
+export const fileManagerClient = (
+  options: Readonly<Record<string, unknown>>,
+): Client => ({ urlOf: () => String(options.baseURL) });
+
+const isFile = ({ state }: Observed) => state === `${prefix}file`;
+const firstFile = (members: readonly Observed[]) => members.find(isFile);
+
+const namesOf = async (now: Situation) =>
+  (await now.members(rows)).map(({ name }) => name);
+
+function stayAt({ frame }: Situation, state: string) {
+  const found = staysOf(frame).find(({ vertex }) => vertex === prefix + state);
+  if (!found) throw new Error(`${state} is not current`);
+  return found.id;
+}
+
+/** What `binding` recognizes at the current `state` is called. */
+async function nameAt(now: Situation, state: string, binding: string) {
+  const objects = await now.describe(stayAt(now, state));
+  const name = objects.find((item) => item.binding === prefix + binding)?.name;
+  if (!name) throw new Error(`${binding} names nothing`);
+  return name;
+}
+
+/** From a folder row to the file beside it, into its details and back to the same occurrence. */
+const inspectNeighbor: Script = async function* (now) {
+  now = yield establish(now, "folder-contents", (members) =>
+    members.find((item, at) => !isFile(item) && isFile(members[at + 1]!)),
+  );
+  now = yield take(now, "folder-contents-adjacent", { direction: "forward" });
+  const file = stayAt(now, "file");
+  now = yield take(now, "invoke-details");
+  now = yield take(now, "close-details");
+  if (stayAt(now, "file") !== file)
+    throw new Error("Another occurrence was resumed");
+  return "Details closed at the occurrence that opened them";
+};
+
+/** Sorts while it stays at one file, then filters and goes on at another one. */
+const rearrange: Script = async function* (now) {
+  now = yield establish(now, "folder-contents", firstFile);
+  const file = stayAt(now, "file");
+  now = yield take(now, "sort", {
+    value: "Z–A",
+    choice: {
+      collection: rows,
+      pick: (members) => members.find(({ isCurrent }) => isCurrent),
+    },
+  });
+  if (stayAt(now, "file") !== file)
+    throw new Error("The same member became another occurrence");
+  now = yield take(now, "filter", {
+    value: "PDF",
+    choice: { collection: rows, pick: firstFile },
+  });
+  if (stayAt(now, "file") === file)
+    throw new Error("Another member kept the occurrence");
+  return "Sorting retained the occurrence, and filtering led to another one";
+};
+
+/** Finds a file by search, moves it, and looks at both folders afterwards. */
+const moveAndRevisit: Script = async function* (now) {
+  now = yield establish(now, "folder-contents", firstFile);
+  const name = await nameAt(now, "file", "binding-file");
+  const origin = await nameAt(now, "folder", "binding-current-folder");
+
+  now = yield take(now, "search", { value: name });
+  now = yield take(now, "search-completed", {
+    choice: { collection: rows, pick: firstFile },
+    assuming: [`${prefix}current-search-completed`],
+  });
+  now = yield take(now, "select-file");
+  now = yield take(now, "move-selected");
+  const target = await nameAt(now, "destination", "binding-chosen-destination");
+  now = yield take(now, "commit-move", {
+    assuming: [`${prefix}destination-available`],
+  });
+  if ((await namesOf(now)).includes(name))
+    throw new Error(`${origin} still shows ${name}`);
+
+  now = yield take(now, "invoke-folder-chooser", {
+    choice: {
+      collection: `${prefix}folder-options`,
+      pick: (options) => options.find((option) => option.name === target),
+    },
+  });
+  now = yield take(now, "choose-folder");
+  if (!(await namesOf(now)).includes(name))
+    throw new Error(`${target} does not show ${name}`);
+
+  now = yield take(now, "open-folder", {
+    through: (folders) =>
+      folders.find(
+        (folder) => folder.role === "treeitem" && folder.name === origin,
+      ),
+  });
+  if ((await namesOf(now)).includes(name))
+    throw new Error(`${origin} shows ${name} again`);
+  return `${target} shows a file called ${name}, and ${origin} no longer does`;
+};
+
+export const fileManagerExtension = (): ModelExtension => ({
+  resolvers: {
+    "inspect-neighbor": () => scripted(inspectNeighbor),
+    rearrange: () => scripted(rearrange),
+    "move-and-revisit": () => scripted(moveAndRevisit),
+  },
+});

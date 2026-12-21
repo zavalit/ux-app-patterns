@@ -1,0 +1,72 @@
+kind: suite
+
+model:
+  use: model-ujg
+  extensions:
+    - id: demo
+      use: file-manager-extension
+
+tests:
+  unselected-file:
+    journeys:
+      - id: browse
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: scenario
+          scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+    inputModes:
+      - id: pointer
+        journeys:
+          browse: pointer
+  neighboring-file:
+    journeys:
+      - id: inspect
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/inspect-neighbor
+    inputModes:
+      - id: pointer
+        journeys:
+          inspect: pointer
+  sorted-and-filtered:
+    journeys:
+      - id: rearrange
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/rearrange
+    inputModes:
+      - id: pointer
+        journeys:
+          rearrange: pointer
+  moved-file:
+    journeys:
+      - id: move
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/move-and-revisit
+    inputModes:
+      - id: pointer
+        journeys:
+          move: pointer
+
+executors:
+  web:
+    use: playwright
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}
+
+modalitySelectors:
+  pointer:
+    use: pointer

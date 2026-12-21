@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Tiles</title>
+  <style>
+    [data-tile] {
+      display: inline-block;
+      padding: 1rem;
+      margin: 1rem;
+      border: 1px solid;
+    }
+    [data-mark],
+    [data-open],
+    [data-return] {
+      display: inline-block;
+      width: 2rem;
+      height: 2rem;
+      background: teal;
+    }
+    [data-mark="on"] {
+      background: orange;
+    }
+  </style>
+  <body></body>
+  <script>
+    // Three tiles that nobody can tell apart. After a mark, the address says what else happens to them:
+    // "#reorder" moves them, "#replace" renders them anew, and "#broken" ignores the mark.
+    const tile = (number) => {
+      const element = document.createElement("div");
+      element.dataset.tile = "";
+      element.setAttribute("aria-keyshortcuts", String(number));
+      element.innerHTML = '<i data-mark="off"></i> <i data-open></i>';
+      return element;
+    };
+    const tiles = [1, 2, 3].map(tile);
+    const show = () => document.body.replaceChildren(...tiles);
+    show();
+    addEventListener("click", ({ target }) => {
+      const change = location.hash.slice(1);
+      if (target.matches("[data-mark]") && change !== "broken") {
+        target.dataset.mark = "on";
+        if (change === "reorder") tiles.reverse();
+        if (change === "replace")
+          tiles.forEach((old, at) => {
+            tiles[at] = old.cloneNode(true);
+          });
+        show();
+      }
+      if (target.matches("[data-open]"))
+        document.body.innerHTML = "<div data-opened><i data-return></i></div>";
+      if (target.matches("[data-return]")) show();
+    });
+  </script>
+</html>
