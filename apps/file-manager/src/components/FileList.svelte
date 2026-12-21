@@ -18,7 +18,6 @@
     onaction,
     activeDescendant = false,
     archiveNames = [],
-    busy = false,
   }: {
     entries: Entry[];
     selected: number[];
@@ -26,12 +25,10 @@
     onaction: (name: string, id: number) => void;
     activeDescendant?: boolean;
     archiveNames?: string[];
-    /** The rows of the previous result while a new search result is pending. */
-    busy?: boolean;
   } = $props();
 </script>
 
-<ul class={styles.list} aria-label="Contents" aria-busy={busy || undefined}>
+<ul class={styles.list} aria-label="Contents">
   {#each entries as entry (entry.kind === "folder" ? "folder:" + entry.path : entry.file.id)}{#if entry.kind === "folder"}<li
         aria-label={entry.name}
       >

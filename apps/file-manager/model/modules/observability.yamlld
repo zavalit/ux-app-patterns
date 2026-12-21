@@ -722,3 +722,29 @@ nodes:
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-delete-confirmation
   expectedMatchCount: 1
+# Every established result enables the result controls; a pending search disables them. This is the composite's
+# child State recognized, so it needs neither a result count nor a row.
+- id: urn:ux-app-patterns:file-manager:binding-established-contents
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-established-contents
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-result-controls
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-result-controls
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-result-controls
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-result-controls
+    type: AccessibleLocator
+    role: combobox
+    accessibleName: urn:ux-app-patterns:file-manager:text-19
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-result-controls-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
+  expectedMatchCount: 1

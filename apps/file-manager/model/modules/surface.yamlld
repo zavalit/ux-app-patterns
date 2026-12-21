@@ -16,10 +16,10 @@ nodes:
   graphNode: urn:ux-app-patterns:file-manager:overview
 - id: urn:ux-app-patterns:file-manager:surface-searching
   type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder-controls
+  graphNode: urn:ux-app-patterns:file-manager:pending-contents
 - id: urn:ux-app-patterns:file-manager:surface-results
   type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder-controls
+  graphNode: urn:ux-app-patterns:file-manager:established-contents
 - id: urn:ux-app-patterns:file-manager:surface-destination
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:destination
@@ -152,3 +152,9 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-delete
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-delete
+- id: urn:ux-app-patterns:file-manager:surface-established-contents
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:established-contents
+- id: urn:ux-app-patterns:file-manager:surface-result-controls
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:result-controls

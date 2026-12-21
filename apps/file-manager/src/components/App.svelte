@@ -71,7 +71,10 @@
           (ascending ? 1 : -1) * entryName(a).localeCompare(entryName(b), "en"),
       ),
   );
-  let visibleEntries = $derived(matches.slice(page * 4, page * 4 + 4)),
+  // A pending search has no established rows; the previous result is not shown for it.
+  let visibleEntries = $derived(
+      loading ? [] : matches.slice(page * 4, page * 4 + 4),
+    ),
     visible = $derived(
       visibleEntries.flatMap((entry) =>
         entry.kind === "file" ? [entry.file] : [],
@@ -171,7 +174,9 @@
   });
   // Selected files the current view does not show stay selected and are reported as hidden.
   let hiddenSelected = $derived(
-    selected.filter((id) => !visible.some((f) => f.id === id)).length,
+    loading
+      ? 0
+      : selected.filter((id) => !visible.some((f) => f.id === id)).length,
   );
   function select(id: number) {
     selected = selected.includes(id)
@@ -261,6 +266,8 @@
       ((action === "Move" || action === "Delete") && !targets.length)
     )
       return;
+    // Confirming enters the folder afresh, so a search still pending is applied now.
+    if (loading) establish();
     const file = current;
     if (action === "Move" && targets.length && !moveConflict) {
       // Single and multi-selection share the same domain operation.
@@ -298,15 +305,16 @@
   }
   function search(value: string) {
     query = value;
-    page = 0;
     loading = true;
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      // A new result starts at its first page, even if the previous result was paged while pending.
-      appliedQuery = value;
-      page = 0;
-      loading = false;
-    }, 180);
+    timer = setTimeout(establish, 180);
+  }
+  // Apply the latest query. Its result starts at the first page.
+  function establish() {
+    clearTimeout(timer);
+    appliedQuery = query;
+    page = 0;
+    loading = false;
   }
 </script>
 
@@ -418,7 +426,11 @@
             </div>
             <div class={styles.viewControls}>
               <label>
-                Type <select bind:value={filter} onchange={() => (page = 0)}>
+                Type <select
+                  bind:value={filter}
+                  disabled={loading}
+                  onchange={() => (page = 0)}
+                >
                   <option>All</option>
                   <option>PDF</option>
                   <option>Text</option>
@@ -427,6 +439,7 @@
               <label>
                 Sort by name <select
                   bind:value={ascending}
+                  disabled={loading}
                   onchange={() => (page = 0)}
                 >
                   <option value={true}>A–Z</option>
@@ -500,56 +513,55 @@
               aria-busy="true"
             >
               Searching…
-            </p>{:else if appliedQuery}<p
-              role="status"
-              aria-label="Search results"
-            >
-              {matches.length}
-              {matches.length === 1 ? "match" : "matches"} in {folder}
-            </p>{/if}{#if !loading && !contents.length}<p
-              role="note"
-              aria-label="Empty contents"
-            >
-              This folder is empty
-            </p>{:else if !loading && !matches.length}<p
-              role="note"
-              aria-label="Empty contents"
-            >
-              Nothing in this folder matches the {appliedQuery
-                ? "search"
-                : ""}{appliedQuery && filter !== "All"
-                ? " and "
-                : ""}{filter !== "All" ? "type filter" : ""}.
-            </p>{:else if visibleEntries.length}<FileList
-              entries={visibleEntries}
-              busy={loading}
-              {selected}
-              onselect={select}
-              onaction={open}
-              {activeDescendant}
-              archiveNames={[
-                ...files
-                  .filter((f) => f.folder === "Archive")
-                  .map((f) => f.name),
-                ...folders
-                  .filter(
-                    (f) => f.split("/").slice(0, -1).join("/") === "Archive",
-                  )
-                  .map((f) => f.split("/").at(-1)!),
-              ]}
-            />{/if}
-          {#if matches.length > 4}<div class={s.row}>
-              <Button disabled={page === 0} onclick={() => page--}>
-                Previous page
-              </Button>
-              <span>Page {page + 1}</span>
-              <Button
-                disabled={(page + 1) * 4 >= matches.length}
-                onclick={() => page++}
+            </p>{:else}{#if appliedQuery}<p
+                role="status"
+                aria-label="Search results"
               >
-                Next page
-              </Button>
-            </div>{/if}
+                {matches.length}
+                {matches.length === 1 ? "match" : "matches"} in {folder}
+              </p>{/if}{#if !contents.length}<p
+                role="note"
+                aria-label="Empty contents"
+              >
+                This folder is empty
+              </p>{:else if !matches.length}<p
+                role="note"
+                aria-label="Empty contents"
+              >
+                Nothing in this folder matches the {appliedQuery
+                  ? "search"
+                  : ""}{appliedQuery && filter !== "All"
+                  ? " and "
+                  : ""}{filter !== "All" ? "type filter" : ""}.
+              </p>{:else}<FileList
+                entries={visibleEntries}
+                {selected}
+                onselect={select}
+                onaction={open}
+                {activeDescendant}
+                archiveNames={[
+                  ...files
+                    .filter((f) => f.folder === "Archive")
+                    .map((f) => f.name),
+                  ...folders
+                    .filter(
+                      (f) => f.split("/").slice(0, -1).join("/") === "Archive",
+                    )
+                    .map((f) => f.split("/").at(-1)!),
+                ]}
+              />{/if}
+            {#if matches.length > 4}<div class={s.row}>
+                <Button disabled={page === 0} onclick={() => page--}>
+                  Previous page
+                </Button>
+                <span>Page {page + 1}</span>
+                <Button
+                  disabled={(page + 1) * 4 >= matches.length}
+                  onclick={() => page++}
+                >
+                  Next page
+                </Button>
+              </div>{/if}{/if}
         </section>
       </div>{/if}
     <p role="status" class={styles.feedback}>{message}</p>
@@ -557,6 +569,7 @@
         disabled={undoConflict}
         onclick={() => {
           if (undoConflict) return;
+          if (loading) establish();
           files = [...files, ...undoFiles];
           undoFiles = [];
           message = "Files restored";
@@ -629,7 +642,7 @@
             </p>
             <ul class={styles.affectedFiles}>
               {#each targets as target (target.id)}<li>
-                  {target.name}{#if !visible.some((f) => f.id === target.id)}&nbsp;
+                  {target.name}{#if !loading && !visible.some((f) => f.id === target.id)}&nbsp;
                     <span class={styles.hint}>
                       (hidden by page or filter)
                     </span>{/if}
