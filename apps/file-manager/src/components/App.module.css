@@ -12,6 +12,36 @@
 .app :global(dialog) {
   overflow-wrap: anywhere;
 }
+.modes {
+  display: flex;
+}
+.modes button {
+  position: relative;
+  color: inherit;
+  background: transparent;
+  border-color: currentColor;
+}
+.modes button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.modes button:last-child {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  margin-inline-start: calc(-1 * var(--border-width));
+}
+.modes button:hover {
+  text-decoration: underline;
+  background: transparent;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--text-main);
+  background: var(--surface-panel);
+  text-decoration: none;
+}
+.modes button:focus-visible {
+  z-index: 1;
+}
 .workspace {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
@@ -121,6 +151,7 @@
   font-size: var(--type-small);
 }
 .contents > p,
+.results > p,
 .contents > div:last-child:not(.folderHeader, .toolbar) {
   padding: 0.75rem 1rem;
 }

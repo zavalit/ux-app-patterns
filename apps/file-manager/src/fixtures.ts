@@ -18,23 +18,23 @@ export function freshFiles(): FileItem[] {
     { id: 2, name: "Notes.txt", folder: "Documents", kind: "Text", size: 2 },
     {
       id: 20,
-      name: "Report.pdf",
+      name: "Analysis.pdf",
       folder: "Documents/Research",
       kind: "PDF",
       size: 12,
     },
     {
       id: 21,
-      name: "Notes.txt",
+      name: "Interviews.txt",
       folder: "Documents/Research",
       kind: "Text",
       size: 3,
     },
     ...[
-      "Report.pdf",
+      "Storyboard.pdf",
       "Index.txt",
       "Summary.pdf",
-      "Notes.txt",
+      "Shot list.txt",
       "Transcript.txt",
       "Credits.txt",
     ].map((name, i) => ({

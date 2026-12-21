@@ -2,6 +2,7 @@
   export interface MenuAction {
     label: string;
     run?: () => void;
+    /** Navigates after `run`, when both are given. */
     href?: string;
     disabled?: boolean;
     description?: string;
@@ -144,8 +145,8 @@
       return;
     }
     close();
+    item.run?.();
     if (item.href) location.assign(item.href);
-    else item.run?.();
   }
   function key(e: KeyboardEvent, nested = false) {
     e.stopPropagation();
@@ -252,7 +253,10 @@
         role="menuitem"
         tabindex="-1"
         class:active={active === i}
-        onclick={() => close()}
+        onclick={() => {
+          close();
+          item.run?.();
+        }}
       >
         {item.label}
       </a>{:else}<button

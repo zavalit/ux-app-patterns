@@ -1,32 +1,57 @@
 # File Manager
 
-A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures.
+A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Each folder lists its own contents: immediate child folders, which open that folder, followed by the files directly in it. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures, in which every file has its own name.
 
 - `/`: computed tree properties and DOM-focus command menus; activation keeps focus in the tree.
 - `/declared-tree/`: explicit tree levels, positions and set sizes.
 - `/navigation-tree/`: link activation focuses the content heading; returning to the tree selects the current location.
 - `/active-descendant/`: command menus and their submenus retain focus on their menu containers.
 
-Every route uses the same domain operations. “Go to folder” is a navigation menu of real fragment links. Search applies to the current folder. Select All cycles through all, none and the last partial selection on the visible page. Undo restores the latest deleted batch after any conflicting file name is resolved. Duplicate names within a destination are rejected.
+Every route uses the same domain operations. The header switches between two view modes, Drive overview and Browse files. Activating the mode already shown changes nothing, and Browse files returns to the last browsed folder, Documents at first. “Go to folder” is available in both modes and during a pending search; choosing a folder enters it afresh, even when it is the current one, and abandons the pending search. Folder rows, the tree, the breadcrumb and “Go to folder” are real fragment links to the same folder experience. Search matches folder and file names in the current folder; a type filter keeps matching files only; folders precede files in either name order; pagination counts both. A pending search replaces the previous rows, count and empty message with a progress status, and disables every command that depends on a result until that result is applied: filter, order, select all, Move selected, Delete selected, New folder and Undo delete; an empty folder and an empty result are stated differently. Only files are selectable. Selected files that the current page, search or filter hides stay selected, and the selection status reports them as hidden; bulk operations and their dialogs include them. Select All cycles through all, none and the last partial selection on the visible page. Undo restores the latest deleted batch after any conflicting file name is resolved. Duplicate names within a destination are rejected.
 
 From the repository root:
 
 ```sh
 pnpm --filter @ux-app-patterns/file-manager build
 pnpm --filter @ux-app-patterns/file-manager check
-pnpm --filter @ux-app-patterns/file-manager test:e2e
 .venv/bin/python - <<'PY'
 from scripts.validate_models import ROOT, validate_app
 validate_app(ROOT / "apps/file-manager")
 PY
 ```
 
-The app-local Playwright configuration serves only this built application. Chromium covers domain flows, keyboard paths, axe scans, initial screenshot baselines and intermediate renders at 1366, 800 and 375 pixels. Firefox and WebKit cover native modal focus/containment, deletion, undo and storage changes. Intermediate images are written to `test-results/`; the initial images and narrow submenu have committed regression baselines. No screen-reader/AT session has been run.
+The app has no browser tests at the moment.
 
-The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the existing [pinned ED revision](../../vendor/ujg-ed/README.md). Each folder member contains co-present `contents` and `file-members` Journeys: the persistent `listing` context offers search, filtering, pagination, selection clearing and operations, while `folder-files` describes the repeated rows. Search progress and results are observable surfaces of that same contents context, not alternative vertices. Selecting a file changes its observable checkbox state without leaving the sibling contents context. `selected-file` and `unselected-file` are member predicates; `selection-present` instead recognizes the current folder's enabled Clear selection control, including when every selected row is hidden. It is not an existential interpretation of the per-file predicate.
+The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the [pinned ED revision](../../vendor/ujg-ed/README.md).
 
-Contextual and bulk dialogs invoke their existing operation Journeys from `listing`; both cancellation and completion resume that stable source directly. Moving or deleting a row therefore does not require returning to a removed row or reconstructing a search-results state. Row/menu locators and their controls relation identify the concrete contextual affordance. Opening a menu, addressing its file and moving keyboard focus add no Graph progression or checkbox command. `clear-selection` acts within the contents context and does not clear the query, filter or page. The correspondence tests in `tests/model.spec.ts` exercise these available actions, actual confirmation subjects, mutations and retained UI context; `tests/refinements.spec.ts` retains the direct unchecked-file move check.
+- **Folder:** each folder is a composite of two co-present Journeys. `controls` holds Search, Clear search and Clear selection, and stays current throughout. `contents` is either `pending-contents` or `established-contents`, never both.
+- **Pending and established** are told apart by the busy state of the Contents region. The “Searching…” status sits outside that region, so it can be announced while the region is busy.
+- **Established contents** are a composite of `view-controls`, which holds filter, order, paging, select all, bulk operations, New folder and Undo delete, and `content-rows`. A dialog can therefore only be invoked from established contents, and no search can complete behind it.
+- **Rows:** `folder-contents` is one StateCollection with folder rows, file rows and an empty State. Entering it establishes a concrete row or, only when the established contents have no rows, `empty-contents`.
+- **Commands** belong to the State where the user acts. Folder rows open; file rows select, inspect, move, rename, delete and archive; the controls search, filter, sort, page and select.
+- **Search and Clear search** are CompositionTransitions with a Command: the controls stay current and the contents become pending. `search-completed` is an ApplicationTransition to the established contents: the application owns the search and takes it when the latest one completes. A consumer has nothing to invoke; it recognizes the established contents.
+- **Filter, sort and paging** are CompositionTransitions to the entry of the row collection. Targeting `established-contents`, which is already current, would retain it and establish nothing.
+- **View modes** are the two existing Transitions between `browser` and `overview`. Only the unpressed button offers one, so there is no self-transition for the mode already shown.
+- **Go to folder** is an invoked Journey over the StateCollection `folder-options`. `overview` and `folder-controls` share one InvokingTransition. Dismissing the menu reaches the exit and resumes the source; choosing an option enters `entry-browse-from-folder-chooser`. The menu is not modal, so a search can complete while it is open.
+- **Opening a folder row** enters `entry-child-folder`, the folder the row represents. Confirming a dialog enters `entry-browse`, the current folder.
+- **Selection:** selecting is a self-transition of one file row, guarded by the `selected-file` and `unselected-file` ObservableConditions. A selected file that the view hides is not a row of the collection. The visible “N selected · M hidden” status is observable as `surface-selection-status`.
+- **Name validation** is interaction behaviour, not topology. Create and Rename stay enabled. An unacceptable name leaves the dialog State and the data unchanged and shows an error, which clears as soon as the name is corrected. `folder-name-available` and `name-available` are prerequisites of the successful commit. They are separate from the observable `invalid` property, which an untouched empty input does not expose.
+- **Dialogs** are invoked Journeys. Cancel or Close reaches their only exit and resumes the source. Confirm is an OutgoingTransition that enters the affected experience afresh, even though the page, query and filter stay as they are. Creating a folder has one Journey per source, because the results differ: the folder contents or the drive overview.
 
-Ordinary folder member transitions retain the browsing Journey. Drive overview leaves the browser composite; Browse files re-enters it and initializes a fresh browsing child. `tests/revisit.spec.ts` verifies retained/replaced UI contexts and persistent data, not a future resolver's internal occurrence IDs. No Runtime/Mapping trace, resolver or application-state execution model is implemented.
+The application alone decides which files a command affects, which folder a re-entry shows, and what the query, filter and page are. Plain Conditions name such rules without defining them. Effects describe outcomes that recognizing a State does not prove. Opening a file menu and moving focus stay below Graph.
 
-The pin's [Graph semantics](https://github.com/openuji/spec-ujg/blob/f5753905b1670fea667caded85dd304668841b4c/specs/ed/graph/index.md) provide command identity and invocation retention, but no command arguments or binding from an operation to a concrete collection member or selected set. Its [ObservableCondition semantics](https://github.com/openuji/spec-ujg/blob/f5753905b1670fea667caded85dd304668841b4c/specs/ed/modules/observability/index.md) test one identified member; they neither choose a member nor aggregate all checked members. Effects describe consumed/produced resources without binding them to those subjects. For example, with Notes.txt selected and hidden by a PDF filter plus a Report search, contextual Move on unchecked Report.pdf must move only Report.pdf and leave Notes.txt selected; Move selected in that same view must target hidden Notes.txt instead. The model expresses availability, invocation/return and membership effects, and the browser tests verify both target sets. It cannot derive these target bindings, selected-set cleanup, or concrete retained query/filter/page values from the pinned vocabulary alone. No invented parameter, quantifier, synchronization edge or automatic addressing transition is used to claim otherwise.
+### Recognition limits
+
+Locators use only semantics the application exposes to assistive technology. Dialogs, row menus and the folder region have names that contain a file or folder name, so they are recognized by a distinctive object they own, such as the Destination field. Commands are scoped to the dialog, row, menu or control group they belong to.
+
+Specification gaps at the pinned revision:
+
+- **Names with a variable part.** Localization can declare `argumentNames`, but no module defines how a computed name such as “Move Report.pdf” matches a message with arguments. Locators therefore recognize the Move dialog but not which file it concerns.
+- **Identity of a repeated row.** `SurfaceInstanceResolver` needs an AccessibleFeature with one fixed value, and an accessible name is not a feature. Rows are recognized by kind; the file or folder a row represents cannot be derived.
+- **Exclusion.** A locator cannot say “not this name”. Breadcrumb links to parent folders cannot be told apart from “My drive” without naming the folders, so they have no binding. The tree, the folder menu, folder rows and the overview links still identify Open folder.
+- **Presence and absence together.** One binding cannot require both an established Contents region and no rows in it. `binding-empty-contents` states only the absence, which also holds during a search. Recognize `established-contents` first, then its empty child State.
+- **Meaning of `owns`.** Observability suggests the relation name without defining it. The model uses the WAI-ARIA sense, in which an element owns its descendants.
+
+One ambiguity belongs to the application: New folder opens the same dialog from a folder and from the drive overview, and the modal dialog hides the page behind it. `folder-name` and `top-folder-name`, with their Create and Cancel commands, have the same evidence. Only the InvokingTransition that was taken tells them apart.
+
+On narrow screens the folder tree and the storage meter are not exposed until Folders is opened, so their bindings do not match before that.

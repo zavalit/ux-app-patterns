@@ -14,6 +14,9 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:entry-drive
     type: JourneyEntry
     state: urn:ux-app-patterns:file-manager:browser
+  - id: urn:ux-app-patterns:file-manager:entry-overview
+    type: JourneyEntry
+    state: urn:ux-app-patterns:file-manager:overview
   states:
   - id: urn:ux-app-patterns:file-manager:browser
     type: CompositeState
@@ -26,196 +29,268 @@ nodes:
       entries:
       - id: urn:ux-app-patterns:file-manager:entry-browse
         type: JourneyEntry
-        state: urn:ux-app-patterns:file-manager:folder
+        label: The current or last browsed folder, a member of the folder collection; Documents at first
+        state: urn:ux-app-patterns:file-manager:folders
+      - id: urn:ux-app-patterns:file-manager:entry-child-folder
+        type: JourneyEntry
+        label: Browse the folder represented by the originating folder row
+        state: urn:ux-app-patterns:file-manager:folders
+      - id: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
+        type: JourneyEntry
+        label: Browse the folder represented by the originating folder option in the Go to folder chooser
+        state: urn:ux-app-patterns:file-manager:folders
       states:
       - id: urn:ux-app-patterns:file-manager:folder
         type: CompositeState
         label: Current folder
         subjourneys:
-        - id: urn:ux-app-patterns:file-manager:contents
+        - id: urn:ux-app-patterns:file-manager:controls
           type: Journey
-          label: Files in a folder
-          defaultEntry: urn:ux-app-patterns:file-manager:entry-contents
+          label: Folder controls
+          defaultEntry: urn:ux-app-patterns:file-manager:entry-controls
           entries:
-          - id: urn:ux-app-patterns:file-manager:entry-contents
+          - id: urn:ux-app-patterns:file-manager:entry-controls
             type: JourneyEntry
-            state: urn:ux-app-patterns:file-manager:listing
+            state: urn:ux-app-patterns:file-manager:folder-controls
           states:
-          - id: urn:ux-app-patterns:file-manager:listing
+          - id: urn:ux-app-patterns:file-manager:folder-controls
             type: State
-            label: Current folder contents and controls, with query, filter, page and selection context
+            label: Folder controls, with query and selection status
             toEntryTransitions:
-            - id: urn:ux-app-patterns:file-manager:invoke-create
-              type: InvokingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-create-folder
+            # The controls stay current while the sibling contents Journey becomes pending. A search taken while
+            # one is pending keeps the same pending occurrence.
+            - id: urn:ux-app-patterns:file-manager:search
+              type: CompositionTransition
+              toEntry: urn:ux-app-patterns:file-manager:entry-pending-contents
               command:
-                id: urn:ux-app-patterns:file-manager:cmd-create-folder
+                id: urn:ux-app-patterns:file-manager:cmd-search
                 type: Command
-                label: New folder
-            - id: urn:ux-app-patterns:file-manager:invoke-details
-              type: InvokingTransition
-              toEntry: urn:ux-app-patterns:file-manager:entry-details
+                label: Search this folder
+            - id: urn:ux-app-patterns:file-manager:clear-search
+              type: CompositionTransition
+              toEntry: urn:ux-app-patterns:file-manager:entry-pending-contents
+              condition: urn:ux-app-patterns:file-manager:query-present
               command:
-                id: urn:ux-app-patterns:file-manager:cmd-details
+                id: urn:ux-app-patterns:file-manager:cmd-clear-search
                 type: Command
-                label: Details
-            - id: urn:ux-app-patterns:file-manager:offer-move
+                label: Clear search
+            # Not modal, so it stays available while a search is pending, and the search can complete behind it.
+            - id: urn:ux-app-patterns:file-manager:invoke-folder-chooser
               type: InvokingTransition
+              toEntry: urn:ux-app-patterns:file-manager:entry-go-to-folder
               command:
-                id: urn:ux-app-patterns:file-manager:cmd-offer-move
+                id: urn:ux-app-patterns:file-manager:cmd-go-to-folder
                 type: Command
-                label: Choose destination…
-              toEntry: urn:ux-app-patterns:file-manager:entry-move
-            - id: urn:ux-app-patterns:file-manager:move-selected
-              type: InvokingTransition
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-move-selected
-                type: Command
-                label: Move selected
-              toEntry: urn:ux-app-patterns:file-manager:entry-move
-              condition: urn:ux-app-patterns:file-manager:selection-present
-            - id: urn:ux-app-patterns:file-manager:offer-rename
-              type: InvokingTransition
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-offer-rename
-                type: Command
-                label: Rename
-              toEntry: urn:ux-app-patterns:file-manager:entry-rename
-            - id: urn:ux-app-patterns:file-manager:offer-delete
-              type: InvokingTransition
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-offer-delete
-                type: Command
-                label: Delete
-              toEntry: urn:ux-app-patterns:file-manager:entry-delete
-            - id: urn:ux-app-patterns:file-manager:delete-selected
-              type: InvokingTransition
-              command:
-                id: urn:ux-app-patterns:file-manager:cmd-delete-selected
-                type: Command
-                label: Delete selected
-              toEntry: urn:ux-app-patterns:file-manager:entry-delete
-              condition: urn:ux-app-patterns:file-manager:selection-present
+                label: Go to folder
           transitions:
-          - id: urn:ux-app-patterns:file-manager:select-many
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-select-many
-              type: Command
-              label: Select all on this page
-          - id: urn:ux-app-patterns:file-manager:search
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-search
-              type: Command
-              label: Search files
-          - id: urn:ux-app-patterns:file-manager:clear-search
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-clear-search
-              type: Command
-              label: Clear search
-          - id: urn:ux-app-patterns:file-manager:filter
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-filter
-              type: Command
-              label: Type
-          - id: urn:ux-app-patterns:file-manager:sort
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-sort
-              type: Command
-              label: Change file order
-          - id: urn:ux-app-patterns:file-manager:next-page
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-next-page
-              type: Command
-              label: Next page
-          - id: urn:ux-app-patterns:file-manager:previous-page
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-previous-page
-              type: Command
-              label: Previous page
-          - id: urn:ux-app-patterns:file-manager:quick-archive
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            effect: urn:ux-app-patterns:file-manager:membership-change
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-quick-archive
-              type: Command
-              label: Move to Archive
-            condition: urn:ux-app-patterns:file-manager:archive-available
-          - id: urn:ux-app-patterns:file-manager:undo-delete
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
-            effect: urn:ux-app-patterns:file-manager:restoration
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-undo-delete
-              type: Command
-              label: Undo delete
-            condition: urn:ux-app-patterns:file-manager:restore-available
           - id: urn:ux-app-patterns:file-manager:clear-selection
             type: Transition
-            effect: urn:ux-app-patterns:file-manager:selection-clear
-            from: urn:ux-app-patterns:file-manager:listing
-            to: urn:ux-app-patterns:file-manager:listing
+            from: urn:ux-app-patterns:file-manager:folder-controls
+            to: urn:ux-app-patterns:file-manager:folder-controls
             condition: urn:ux-app-patterns:file-manager:selection-present
+            effect: urn:ux-app-patterns:file-manager:selection-clear
             command:
               id: urn:ux-app-patterns:file-manager:cmd-clear-selection
               type: Command
               label: Clear selection
-        - id: urn:ux-app-patterns:file-manager:file-members
+        - id: urn:ux-app-patterns:file-manager:contents
           type: Journey
-          label: Files alongside the current folder controls
-          defaultEntry: urn:ux-app-patterns:file-manager:entry-file-members
+          label: Contents of the folder, pending or established
+          defaultEntry: urn:ux-app-patterns:file-manager:entry-established-contents
           entries:
-          - id: urn:ux-app-patterns:file-manager:entry-file-members
+          - id: urn:ux-app-patterns:file-manager:entry-established-contents
             type: JourneyEntry
-            state: urn:ux-app-patterns:file-manager:file
+            state: urn:ux-app-patterns:file-manager:established-contents
+          - id: urn:ux-app-patterns:file-manager:entry-pending-contents
+            type: JourneyEntry
+            state: urn:ux-app-patterns:file-manager:pending-contents
           states:
-          - id: urn:ux-app-patterns:file-manager:file
+          - id: urn:ux-app-patterns:file-manager:pending-contents
             type: State
-            label: File member, independently addressed and selected
+            label: Search in progress, with no rows, count or empty message
+          - id: urn:ux-app-patterns:file-manager:established-contents
+            type: CompositeState
+            label: Contents of the applied query, filter, order and page
+            subjourneys:
+            - id: urn:ux-app-patterns:file-manager:view-controls
+              type: Journey
+              label: Controls that depend on an established result
+              defaultEntry: urn:ux-app-patterns:file-manager:entry-view-controls
+              entries:
+              - id: urn:ux-app-patterns:file-manager:entry-view-controls
+                type: JourneyEntry
+                state: urn:ux-app-patterns:file-manager:result-controls
+              states:
+              - id: urn:ux-app-patterns:file-manager:result-controls
+                type: State
+                label: Filter, order, page and select-all controls, with bulk, New folder and Undo commands
+                toEntryTransitions:
+                # A pending search has no result controls, so nothing can be invoked or undone until it completes.
+                # Entering the collection, not the composite that is already current, establishes its rows again.
+                - id: urn:ux-app-patterns:file-manager:filter
+                  type: CompositionTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-filter
+                    type: Command
+                    label: Type
+                - id: urn:ux-app-patterns:file-manager:sort
+                  type: CompositionTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-sort
+                    type: Command
+                    label: Sort by name
+                - id: urn:ux-app-patterns:file-manager:next-page
+                  type: CompositionTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  condition: urn:ux-app-patterns:file-manager:next-page-available
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-next-page
+                    type: Command
+                    label: Next page
+                - id: urn:ux-app-patterns:file-manager:previous-page
+                  type: CompositionTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  condition: urn:ux-app-patterns:file-manager:previous-page-available
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-previous-page
+                    type: Command
+                    label: Previous page
+                - id: urn:ux-app-patterns:file-manager:invoke-create
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-create-folder
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-create-folder
+                    type: Command
+                    label: New folder
+                - id: urn:ux-app-patterns:file-manager:move-selected
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-move
+                  condition: urn:ux-app-patterns:file-manager:selection-present
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-move-selected
+                    type: Command
+                    label: Move selected
+                - id: urn:ux-app-patterns:file-manager:delete-selected
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-delete
+                  condition: urn:ux-app-patterns:file-manager:selection-present
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-delete-selected
+                    type: Command
+                    label: Delete selected
+                - id: urn:ux-app-patterns:file-manager:undo-delete
+                  type: OutgoingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-browse
+                  condition: urn:ux-app-patterns:file-manager:restore-available
+                  effect: urn:ux-app-patterns:file-manager:restoration
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-undo-delete
+                    type: Command
+                    label: Undo delete
+              transitions:
+              - id: urn:ux-app-patterns:file-manager:select-many
+                type: Transition
+                from: urn:ux-app-patterns:file-manager:result-controls
+                to: urn:ux-app-patterns:file-manager:result-controls
+                condition: urn:ux-app-patterns:file-manager:files-visible
+                effect: urn:ux-app-patterns:file-manager:selection-page
+                command:
+                  id: urn:ux-app-patterns:file-manager:cmd-select-many
+                  type: Command
+                  label: Select all files on this page
+            - id: urn:ux-app-patterns:file-manager:content-rows
+              type: Journey
+              label: Rows of the established view
+              defaultEntry: urn:ux-app-patterns:file-manager:entry-contents
+              entries:
+              - id: urn:ux-app-patterns:file-manager:entry-contents
+                type: JourneyEntry
+                label: A folder or file row of the current view, or the empty State when it has none
+                state: urn:ux-app-patterns:file-manager:folder-contents
+              states:
+              - id: urn:ux-app-patterns:file-manager:folder-row
+                type: State
+                label: Child folder row
+                toEntryTransitions:
+                - id: urn:ux-app-patterns:file-manager:open-child-folder
+                  type: OutgoingTransition
+                  label: Open the child folder
+                  toEntry: urn:ux-app-patterns:file-manager:entry-child-folder
+                  command: urn:ux-app-patterns:file-manager:cmd-open-folder
+              - id: urn:ux-app-patterns:file-manager:file
+                type: State
+                label: File row
+                toEntryTransitions:
+                - id: urn:ux-app-patterns:file-manager:invoke-details
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-details
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-details
+                    type: Command
+                    label: Details
+                - id: urn:ux-app-patterns:file-manager:offer-move
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-move
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-offer-move
+                    type: Command
+                    label: Choose destination…
+                - id: urn:ux-app-patterns:file-manager:offer-rename
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-rename
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-offer-rename
+                    type: Command
+                    label: Rename
+                - id: urn:ux-app-patterns:file-manager:offer-delete
+                  type: InvokingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-delete
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-offer-delete
+                    type: Command
+                    label: Delete
+                - id: urn:ux-app-patterns:file-manager:quick-archive
+                  type: OutgoingTransition
+                  toEntry: urn:ux-app-patterns:file-manager:entry-browse
+                  condition: urn:ux-app-patterns:file-manager:archive-available
+                  effect: urn:ux-app-patterns:file-manager:membership-change
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-quick-archive
+                    type: Command
+                    label: Move to Archive
+              - id: urn:ux-app-patterns:file-manager:empty-contents
+                type: State
+                label: No rows in the current view, an empty folder or an empty search or filter result
+              transitions:
+              - id: urn:ux-app-patterns:file-manager:select-file
+                type: Transition
+                from: urn:ux-app-patterns:file-manager:file
+                to: urn:ux-app-patterns:file-manager:file
+                condition: urn:ux-app-patterns:file-manager:unselected-file
+                effect: urn:ux-app-patterns:file-manager:selection-addition
+                command:
+                  id: urn:ux-app-patterns:file-manager:cmd-select-file
+                  type: Command
+                  label: Select file for bulk operations
+              - id: urn:ux-app-patterns:file-manager:deselect-file
+                type: Transition
+                from: urn:ux-app-patterns:file-manager:file
+                to: urn:ux-app-patterns:file-manager:file
+                condition: urn:ux-app-patterns:file-manager:selected-file
+                effect: urn:ux-app-patterns:file-manager:selection-removal
+                command:
+                  id: urn:ux-app-patterns:file-manager:cmd-deselect-file
+                  type: Command
+                  label: Deselect file
           transitions:
-          - id: urn:ux-app-patterns:file-manager:select-file
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:file
-            to: urn:ux-app-patterns:file-manager:file
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-select-file
-              type: Command
-              label: Select file for bulk operations
-            condition: urn:ux-app-patterns:file-manager:unselected-file
-            effect: urn:ux-app-patterns:file-manager:selection-addition
-          - id: urn:ux-app-patterns:file-manager:deselect-file
-            type: Transition
-            from: urn:ux-app-patterns:file-manager:file
-            to: urn:ux-app-patterns:file-manager:file
-            condition: urn:ux-app-patterns:file-manager:selected-file
-            effect: urn:ux-app-patterns:file-manager:selection-removal
-            command:
-              id: urn:ux-app-patterns:file-manager:cmd-deselect-file
-              type: Command
-              label: Deselect file
+          # The application takes this when the search finishes. A consumer only recognizes the destination.
+          - id: urn:ux-app-patterns:file-manager:search-completed
+            type: ApplicationTransition
+            from: urn:ux-app-patterns:file-manager:pending-contents
+            to: urn:ux-app-patterns:file-manager:established-contents
+            condition: urn:ux-app-patterns:file-manager:current-search-completed
     - id: urn:ux-app-patterns:file-manager:usage
       type: Journey
       label: Storage
@@ -232,7 +307,12 @@ nodes:
     type: State
     label: Drive overview
     toEntryTransitions:
-    - urn:ux-app-patterns:file-manager:invoke-create
+    - id: urn:ux-app-patterns:file-manager:invoke-create-top
+      type: InvokingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-create-top-folder
+      command: urn:ux-app-patterns:file-manager:cmd-create-folder
+    - urn:ux-app-patterns:file-manager:invoke-folder-chooser
+  # The view modes. Only the mode that is not shown has a Transition; activating the shown one does nothing.
   transitions:
   - id: urn:ux-app-patterns:file-manager:leave-browser
     type: Transition
@@ -257,8 +337,16 @@ nodes:
     to: urn:ux-app-patterns:file-manager:browser
     toEntry: urn:ux-app-patterns:file-manager:entry-browse
     command: urn:ux-app-patterns:file-manager:cmd-open-folder
+  - id: urn:ux-app-patterns:file-manager:undo-delete-overview
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:overview
+    to: urn:ux-app-patterns:file-manager:overview
+    condition: urn:ux-app-patterns:file-manager:restore-available
+    effect: urn:ux-app-patterns:file-manager:restoration
+    command: urn:ux-app-patterns:file-manager:cmd-undo-delete
 - id: urn:ux-app-patterns:file-manager:folders
   type: StateCollection
+  label: Folders of the drive
   memberState: urn:ux-app-patterns:file-manager:folder
   memberTransitions:
   - id: urn:ux-app-patterns:file-manager:open-folder
@@ -269,17 +357,62 @@ nodes:
       id: urn:ux-app-patterns:file-manager:cmd-open-folder
       type: Command
       label: Open folder
-- id: urn:ux-app-patterns:file-manager:folder-files
+- id: urn:ux-app-patterns:file-manager:folder-contents
   type: StateCollection
-  memberState: urn:ux-app-patterns:file-manager:file
+  label: Rows of the current view
+  memberState:
+  - urn:ux-app-patterns:file-manager:folder-row
+  - urn:ux-app-patterns:file-manager:file
+  emptyState: urn:ux-app-patterns:file-manager:empty-contents
   memberTransitions:
-  - id: urn:ux-app-patterns:file-manager:folder-files-adjacent
+  - id: urn:ux-app-patterns:file-manager:folder-contents-adjacent
     type: AdjacentTransition
-    from: urn:ux-app-patterns:file-manager:file
-    to: urn:ux-app-patterns:file-manager:file
+    from: urn:ux-app-patterns:file-manager:folder-contents
+    to: urn:ux-app-patterns:file-manager:folder-contents
+- id: urn:ux-app-patterns:file-manager:folder-options
+  type: StateCollection
+  label: Available destination folders
+  memberState: urn:ux-app-patterns:file-manager:folder-option
+  memberTransitions:
+  - id: urn:ux-app-patterns:file-manager:folder-options-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:file-manager:folder-options
+    to: urn:ux-app-patterns:file-manager:folder-options
+- id: urn:ux-app-patterns:file-manager:go-to-folder
+  type: Journey
+  label: Go to folder
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-go-to-folder
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-go-to-folder
+    type: JourneyEntry
+    label: One of the available destination folders
+    state: urn:ux-app-patterns:file-manager:folder-options
+  states:
+  - id: urn:ux-app-patterns:file-manager:folder-option
+    type: State
+    label: A selectable destination folder
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:choose-folder
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
+      command: urn:ux-app-patterns:file-manager:cmd-open-folder
+  transitions:
+  - id: urn:ux-app-patterns:file-manager:cancel-folder-chooser
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:folder-option
+    to: urn:ux-app-patterns:file-manager:folder-chooser-cancelled
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-cancel-folder-chooser
+      type: Command
+      label: Close the folder chooser
+  exits:
+  - id: urn:ux-app-patterns:file-manager:folder-chooser-cancelled
+    type: JourneyExit
+    label: Folder chooser dismissed without a choice
+# Confirming leaves the invoked Journey and enters the affected experience afresh. Cancelling resumes the source.
 - id: urn:ux-app-patterns:file-manager:create-folder
   type: Journey
-  label: Create a nested folder
+  label: Create a folder in the current folder
   defaultEntry: urn:ux-app-patterns:file-manager:entry-create-folder
   entries:
   - id: urn:ux-app-patterns:file-manager:entry-create-folder
@@ -289,17 +422,17 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:folder-name
     type: State
     label: Choose a folder name
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:commit-create
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse
+      condition: urn:ux-app-patterns:file-manager:folder-name-available
+      effect: urn:ux-app-patterns:file-manager:folder-creation
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-commit-create
+        type: Command
+        label: Create
   transitions:
-  - id: urn:ux-app-patterns:file-manager:commit-create
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:folder-name
-    to: urn:ux-app-patterns:file-manager:folder-created
-    effect: urn:ux-app-patterns:file-manager:folder-creation
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-commit-create
-      type: Command
-      label: Create
-    condition: urn:ux-app-patterns:file-manager:folder-name-available
   - id: urn:ux-app-patterns:file-manager:cancel-create
     type: Transition
     from: urn:ux-app-patterns:file-manager:folder-name
@@ -309,10 +442,36 @@ nodes:
       type: Command
       label: Cancel
   exits:
-  - id: urn:ux-app-patterns:file-manager:folder-created
-    type: JourneyExit
-    label: Folder created
   - id: urn:ux-app-patterns:file-manager:create-cancelled
+    type: JourneyExit
+    label: Create cancelled
+- id: urn:ux-app-patterns:file-manager:create-top-folder
+  type: Journey
+  label: Create a top-level folder
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-create-top-folder
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-create-top-folder
+    type: JourneyEntry
+    state: urn:ux-app-patterns:file-manager:top-folder-name
+  states:
+  - id: urn:ux-app-patterns:file-manager:top-folder-name
+    type: State
+    label: Choose a top-level folder name
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:commit-create-top
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-overview
+      condition: urn:ux-app-patterns:file-manager:folder-name-available
+      effect: urn:ux-app-patterns:file-manager:folder-creation
+      command: urn:ux-app-patterns:file-manager:cmd-commit-create
+  transitions:
+  - id: urn:ux-app-patterns:file-manager:cancel-create-top
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:top-folder-name
+    to: urn:ux-app-patterns:file-manager:create-top-cancelled
+    command: urn:ux-app-patterns:file-manager:cmd-cancel-create
+  exits:
+  - id: urn:ux-app-patterns:file-manager:create-top-cancelled
     type: JourneyExit
     label: Create cancelled
 - id: urn:ux-app-patterns:file-manager:details
@@ -340,21 +499,6 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:details-closed
     type: JourneyExit
     label: Details closed
-- id: urn:ux-app-patterns:file-manager:restore-available
-  type: Condition
-  label: A latest deleted batch exists and no destination file name conflicts
-- id: urn:ux-app-patterns:file-manager:destination-available
-  type: Condition
-  label: A different destination folder has no conflicting file names
-- id: urn:ux-app-patterns:file-manager:archive-available
-  type: Condition
-  label: Archive is a different folder and has no conflicting file name
-- id: urn:ux-app-patterns:file-manager:name-available
-  type: Condition
-  label: The proposed file name is valid and unique within this folder
-- id: urn:ux-app-patterns:file-manager:folder-name-available
-  type: Condition
-  label: The proposed child folder name is valid and unique within its parent
 - id: urn:ux-app-patterns:file-manager:move
   type: Journey
   label: Move addressed or selected files
@@ -367,17 +511,17 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:destination
     type: State
     label: Choose a destination
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:commit-move
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse
+      condition: urn:ux-app-patterns:file-manager:destination-available
+      effect: urn:ux-app-patterns:file-manager:membership-change
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-commit-move
+        type: Command
+        label: Move
   transitions:
-  - id: urn:ux-app-patterns:file-manager:commit-move
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:destination
-    to: urn:ux-app-patterns:file-manager:move-committed
-    effect: urn:ux-app-patterns:file-manager:membership-change
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-commit-move
-      type: Command
-      label: Move
-    condition: urn:ux-app-patterns:file-manager:destination-available
   - id: urn:ux-app-patterns:file-manager:cancel-move
     type: Transition
     from: urn:ux-app-patterns:file-manager:destination
@@ -387,9 +531,6 @@ nodes:
       type: Command
       label: Cancel
   exits:
-  - id: urn:ux-app-patterns:file-manager:move-committed
-    type: JourneyExit
-    label: Move committed
   - id: urn:ux-app-patterns:file-manager:move-cancelled
     type: JourneyExit
     label: Move cancelled
@@ -405,17 +546,17 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:rename-form
     type: State
     label: Choose a new file name
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:commit-rename
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse
+      condition: urn:ux-app-patterns:file-manager:name-available
+      effect: urn:ux-app-patterns:file-manager:name-change
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-commit-rename
+        type: Command
+        label: Rename
   transitions:
-  - id: urn:ux-app-patterns:file-manager:commit-rename
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:rename-form
-    to: urn:ux-app-patterns:file-manager:rename-committed
-    effect: urn:ux-app-patterns:file-manager:name-change
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-commit-rename
-      type: Command
-      label: Rename
-    condition: urn:ux-app-patterns:file-manager:name-available
   - id: urn:ux-app-patterns:file-manager:cancel-rename
     type: Transition
     from: urn:ux-app-patterns:file-manager:rename-form
@@ -425,9 +566,6 @@ nodes:
       type: Command
       label: Cancel
   exits:
-  - id: urn:ux-app-patterns:file-manager:rename-committed
-    type: JourneyExit
-    label: Rename committed
   - id: urn:ux-app-patterns:file-manager:rename-cancelled
     type: JourneyExit
     label: Rename cancelled
@@ -443,16 +581,16 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:delete-confirmation
     type: State
     label: Confirm addressed or selected file deletion
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:commit-delete
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse
+      effect: urn:ux-app-patterns:file-manager:deletion
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-commit-delete
+        type: Command
+        label: Delete
   transitions:
-  - id: urn:ux-app-patterns:file-manager:commit-delete
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:delete-confirmation
-    to: urn:ux-app-patterns:file-manager:delete-committed
-    effect: urn:ux-app-patterns:file-manager:deletion
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-commit-delete
-      type: Command
-      label: Delete
   - id: urn:ux-app-patterns:file-manager:cancel-delete
     type: Transition
     from: urn:ux-app-patterns:file-manager:delete-confirmation
@@ -462,9 +600,38 @@ nodes:
       type: Command
       label: Cancel
   exits:
-  - id: urn:ux-app-patterns:file-manager:delete-committed
-    type: JourneyExit
-    label: Delete committed
   - id: urn:ux-app-patterns:file-manager:delete-cancelled
     type: JourneyExit
     label: Delete cancelled
+# The application evaluates these; no locator establishes them. The two name Conditions are prerequisites of the
+# successful commit and its Effect, not of an enabled button. Submitting an unacceptable name takes no Transition.
+- id: urn:ux-app-patterns:file-manager:restore-available
+  type: Condition
+  label: A latest deleted batch exists and no destination file name conflicts
+- id: urn:ux-app-patterns:file-manager:destination-available
+  type: Condition
+  label: A different destination folder has no conflicting file names
+- id: urn:ux-app-patterns:file-manager:archive-available
+  type: Condition
+  label: Archive is a different folder and has no conflicting file name
+- id: urn:ux-app-patterns:file-manager:name-available
+  type: Condition
+  label: The proposed file name is valid and unique within this folder
+- id: urn:ux-app-patterns:file-manager:folder-name-available
+  type: Condition
+  label: The proposed folder name is valid and unique within its parent
+- id: urn:ux-app-patterns:file-manager:current-search-completed
+  type: Condition
+  label: The latest search has completed; a superseded or abandoned search never satisfies this
+- id: urn:ux-app-patterns:file-manager:query-present
+  type: Condition
+  label: A search query is entered
+- id: urn:ux-app-patterns:file-manager:files-visible
+  type: Condition
+  label: The current page shows at least one file
+- id: urn:ux-app-patterns:file-manager:next-page-available
+  type: Condition
+  label: A following page exists
+- id: urn:ux-app-patterns:file-manager:previous-page-available
+  type: Condition
+  label: A preceding page exists

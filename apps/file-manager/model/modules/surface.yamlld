@@ -5,21 +5,6 @@
 id: urn:ux-app-patterns:file-manager:document-surface
 type: UJGDocument
 nodes:
-- id: urn:ux-app-patterns:file-manager:surface-documents
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder
-- id: urn:ux-app-patterns:file-manager:surface-archive
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder
-- id: urn:ux-app-patterns:file-manager:surface-research
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder
-- id: urn:ux-app-patterns:file-manager:surface-media
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder
-- id: urn:ux-app-patterns:file-manager:surface-listing
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:listing
 - id: urn:ux-app-patterns:file-manager:surface-file
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:file
@@ -31,10 +16,10 @@ nodes:
   graphNode: urn:ux-app-patterns:file-manager:overview
 - id: urn:ux-app-patterns:file-manager:surface-searching
   type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:listing
+  graphNode: urn:ux-app-patterns:file-manager:pending-contents
 - id: urn:ux-app-patterns:file-manager:surface-results
   type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:listing
+  graphNode: urn:ux-app-patterns:file-manager:established-contents
 - id: urn:ux-app-patterns:file-manager:surface-destination
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:destination
@@ -143,3 +128,45 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-clear-selection
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-clear-selection
+- id: urn:ux-app-patterns:file-manager:surface-folder-controls
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-controls
+- id: urn:ux-app-patterns:file-manager:surface-selection-status
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-controls
+- id: urn:ux-app-patterns:file-manager:surface-folder-row
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-row
+- id: urn:ux-app-patterns:file-manager:surface-empty-contents
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:empty-contents
+- id: urn:ux-app-patterns:file-manager:surface-top-folder-name
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:top-folder-name
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-create
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-create
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-rename
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-rename
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-delete
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-delete
+- id: urn:ux-app-patterns:file-manager:surface-established-contents
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:established-contents
+- id: urn:ux-app-patterns:file-manager:surface-result-controls
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:result-controls
+- id: urn:ux-app-patterns:file-manager:surface-cmd-go-to-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-go-to-folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-folder-chooser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-folder-chooser
+- id: urn:ux-app-patterns:file-manager:surface-folder-option
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-option
+- id: urn:ux-app-patterns:file-manager:surface-browser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:browser

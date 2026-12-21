@@ -1,0 +1,255 @@
+@prefix ujg: <https://ujg.specs.openuji.org/ed/ns/core#> .
+@prefix ujggraph: <https://ujg.specs.openuji.org/ed/ns/graph#> .
+@prefix ujgobservability: <https://ujg.specs.openuji.org/ed/ns/observability#> .
+@prefix ujgoperability: <https://ujg.specs.openuji.org/ed/ns/operability#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+<https://ujg.specs.openuji.org/ed/ns/operability#> a owl:Ontology ;
+  rdfs:label "UJG Operability Editor's Draft Vocabulary"@en ;
+  dct:description "UJG Operability ontology declaration" .
+
+### Classes
+
+ujgoperability:TransitionMaterialization a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:FallbackTransitionMaterialization ;
+  rdfs:label "Transition Materialization" ;
+  rdfs:comment "The canonical materialization: the intended interaction for taking one Graph transition through one input modality, independently of whether that behavior works in the actual environment. A movement context is identified by materializationTransition, materializationDirection where applicable, materializationSourceState, materializationSourceLocator, and materializationDestinationLocator. Within each materialized context, there is exactly one canonical per represented combination of materializationModality and materializationStartLocator. Uniqueness compares property references, with an omitted reference equal only to another omitted reference, without changing applicability. It does not change the transition." .
+
+ujgoperability:FallbackTransitionMaterialization a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:TransitionMaterialization ;
+  rdfs:label "Fallback Transition Materialization" ;
+  rdfs:comment "An alternative interaction for taking a Graph transition. It corresponds to a canonical TransitionMaterialization with the same materializationTransition, materializationDirection where applicable, materializationSourceState, materializationSourceLocator, and materializationDestinationLocator references. An omitted reference compares equal only to another omitted reference, without changing applicability. Its materializationModality and materializationStartLocator may differ without requiring a separate canonical with those references. It is evaluated independently of the canonical." .
+
+ujgoperability:MoveStep a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:ActivationStep, ujgoperability:ShortcutStep, ujgoperability:MutationStep ;
+  rdfs:label "Move Step" ;
+  rdfs:comment "A materialization step in which the user moves to another object, such as the next button. Only the last step of a materialization takes the materialized transition." .
+
+ujgoperability:ActivationStep a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:MoveStep, ujgoperability:ShortcutStep, ujgoperability:MutationStep ;
+  rdfs:label "Activation Step" ;
+  rdfs:comment "A materialization step in which the user performs the default action of the object they are at: the focused object, or the object pointed at. Any of the platform's activation gestures performs it." .
+
+ujgoperability:ShortcutStep a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:MoveStep, ujgoperability:ActivationStep, ujgoperability:MutationStep ;
+  rdfs:label "Shortcut Step" ;
+  rdfs:comment "A materialization step in which the user performs the shortcut that an object exposes. It acts on that object without the user reaching it first." .
+
+ujgoperability:MutationStep a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:MoveStep, ujgoperability:ActivationStep, ujgoperability:ShortcutStep ;
+  rdfs:label "Mutation Step" ;
+  rdfs:comment "A user interaction intended to directly modify the editable contents, value, or editing state of an addressed object through the materialization's declared input modality. Concrete mutation semantics come from a recognized Core extension or explicit consumer configuration; configuration may complete unspecified semantics but must not silently override declared semantics. A target description authorizes no implicit focus placement, navigation, or skipped steps. The step follows ordinary materialization ordering and may take a self-transition or another Graph transition when last; it does not change Graph topology or lifecycle semantics." .
+
+ujgoperability:FocusMoveKind a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:MoveKind ;
+  rdfs:label "Focus Move Kind" ;
+  rdfs:comment "A platform-neutral kind of focus move, used through input modalities that move focus, such as a keyboard. A platform adapter performs it with the gestures of its platform and input modality." .
+
+ujgoperability:MoveKind a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:disjointWith ujgoperability:FocusMoveKind ;
+  rdfs:label "Move Kind" ;
+  rdfs:comment "A platform-neutral kind of move that does not move focus, such as moving the pointer onto an object or moving the view by a page. A platform adapter performs it with the gestures of its platform and input modality." .
+
+ujgoperability:MaterializationDirection a owl:Class ;
+  rdfs:subClassOf ujg:Node ;
+  owl:equivalentClass [
+    a owl:Class ;
+    owl:oneOf ( ujgoperability:forward ujgoperability:backward )
+  ] ;
+  rdfs:label "Materialization Direction" ;
+  rdfs:comment "Which of the two movements of an AdjacentTransition a canonical or fallback materialization performs. An AdjacentTransition has exactly two movements, so forward and backward are the only directions." .
+
+### Standard individuals
+
+ujgoperability:nextStop a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "Next stop"@en ;
+  rdfs:comment "Moves focus to the next stop of sequential focus navigation."@en .
+
+ujgoperability:previousStop a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "Previous stop"@en ;
+  rdfs:comment "Moves focus to the previous stop of sequential focus navigation."@en .
+
+ujgoperability:nextItem a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "Next item"@en ;
+  rdfs:comment "Moves focus to the next item inside a composite widget, such as the next tab of a tab list."@en .
+
+ujgoperability:previousItem a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "Previous item"@en ;
+  rdfs:comment "Moves focus to the previous item inside a composite widget."@en .
+
+ujgoperability:firstItem a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "First item"@en ;
+  rdfs:comment "Moves focus to the first item inside a composite widget."@en .
+
+ujgoperability:lastItem a owl:NamedIndividual, ujgoperability:FocusMoveKind ;
+  rdfs:label "Last item"@en ;
+  rdfs:comment "Moves focus to the last item inside a composite widget."@en .
+
+ujgoperability:pointAt a owl:NamedIndividual, ujgoperability:MoveKind ;
+  rdfs:label "Point at"@en ;
+  rdfs:comment "Moves the pointer onto the object that the step's locator names, such as hovering over a menu item to open its submenu."@en .
+
+ujgoperability:nextPage a owl:NamedIndividual, ujgoperability:MoveKind ;
+  rdfs:label "Next page"@en ;
+  rdfs:comment "Moves the view forward by one page, such as PageDown, a mouse wheel, or a swipe in a carousel."@en .
+
+ujgoperability:previousPage a owl:NamedIndividual, ujgoperability:MoveKind ;
+  rdfs:label "Previous page"@en ;
+  rdfs:comment "Moves the view back by one page."@en .
+
+ujgoperability:forward a owl:NamedIndividual, ujgoperability:MaterializationDirection ;
+  rdfs:label "Forward"@en ;
+  rdfs:comment "Moves from the AdjacentTransition's from vertex to its to vertex. For a member AdjacentTransition, moves to the neighboring member after the border."@en .
+
+ujgoperability:backward a owl:NamedIndividual, ujgoperability:MaterializationDirection ;
+  rdfs:label "Backward"@en ;
+  rdfs:comment "Moves from the AdjacentTransition's to vertex to its from vertex. For a member AdjacentTransition, moves to the neighboring member before the border."@en .
+
+### Properties
+
+ujgoperability:materializationTransition a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujggraph:Transition
+      ujggraph:AdjacentTransition
+      ujggraph:OutgoingTransition
+      ujggraph:InvokingTransition
+      ujggraph:CompositionTransition
+    )
+  ] ;
+  rdfs:label "materializationTransition" ;
+  rdfs:comment "References the Graph transition that a canonical or fallback materialization performs. A Transition with fromExit is taken when the child exit is reached, not by a user action, so it is never materialized. An ApplicationTransition is taken by the application, so no materialization can reference it; it can still lie on the path that materialized interactions follow." .
+
+ujgoperability:materializationModality a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range ujgobservability:InputModality ;
+  rdfs:label "materializationModality" ;
+  rdfs:comment "References the input modality through which a canonical or fallback materialization performs its transition. Together with materializationStartLocator, it distinguishes canonical materializations within the same movement context; fallback correspondence does not compare it." .
+
+ujgoperability:materializationSteps a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgoperability:MoveStep
+      ujgoperability:ActivationStep
+      ujgoperability:ShortcutStep
+      ujgoperability:MutationStep
+    )
+  ] ;
+  rdfs:label "materializationSteps" ;
+  rdfs:comment "References the steps of a canonical or fallback materialization. The values form a set; step order comes from previousStep." .
+
+ujgoperability:materializationStartLocator a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgobservability:AccessibleLocator
+      ujgobservability:CustomLocator
+    )
+  ] ;
+  rdfs:label "materializationStartLocator" ;
+  rdfs:comment "References a locator for the object the user is at before the first step. Together with materializationModality, it distinguishes canonical materializations within the same movement context; fallback correspondence does not compare it. For uniqueness, an omitted reference equals only another omitted reference." .
+
+ujgoperability:materializationSourceLocator a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgobservability:AccessibleLocator
+      ujgobservability:CustomLocator
+    )
+  ] ;
+  rdfs:label "materializationSourceLocator" ;
+  rdfs:comment "References a locator for the concrete representation of the Graph endpoint that the movement of a canonical or fallback materialization starts from, including its enclosing collection member context where applicable. It is required when that endpoint is a collection member or lies inside one. It does not define Graph relationships or select Graph destinations." .
+
+ujgoperability:materializationDestinationLocator a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgobservability:AccessibleLocator
+      ujgobservability:CustomLocator
+    )
+  ] ;
+  rdfs:label "materializationDestinationLocator" ;
+  rdfs:comment "References a locator for the concrete representation of the Graph endpoint that the movement of a canonical or fallback materialization reaches, including its enclosing collection member context where applicable. It is required when that endpoint is a collection member or lies inside one. It does not define Graph relationships or select Graph destinations." .
+
+ujgoperability:materializationSourceState a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range ujggraph:State ;
+  rdfs:label "materializationSourceState" ;
+  rdfs:comment "References the State in which the steps are performed when the transition does not determine it: a State that lists the materialized entry transition, or a State nested in the CompositeState that the materialized transition leaves. It is part of the movement context for canonical uniqueness and fallback correspondence; an omitted reference equals only another omitted reference in those comparisons." .
+
+ujgoperability:materializationDirection a owl:ObjectProperty ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( ujgoperability:TransitionMaterialization ujgoperability:FallbackTransitionMaterialization ) ] ;
+  rdfs:range ujgoperability:MaterializationDirection ;
+  rdfs:label "materializationDirection" ;
+  rdfs:comment "References which of the two movements of the materialized AdjacentTransition a canonical or fallback materialization performs." .
+
+ujgoperability:previousStep a owl:ObjectProperty ;
+  rdfs:domain [
+    a owl:Class ;
+    owl:unionOf (
+      ujgoperability:MoveStep
+      ujgoperability:ActivationStep
+      ujgoperability:ShortcutStep
+      ujgoperability:MutationStep
+    )
+  ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgoperability:MoveStep
+      ujgoperability:ActivationStep
+      ujgoperability:ShortcutStep
+      ujgoperability:MutationStep
+    )
+  ] ;
+  rdfs:label "previousStep" ;
+  rdfs:comment "References the materialization step that a step follows. The first step of a materialization follows no step." .
+
+ujgoperability:stepLocator a owl:ObjectProperty ;
+  rdfs:domain [
+    a owl:Class ;
+    owl:unionOf (
+      ujgoperability:MoveStep
+      ujgoperability:ActivationStep
+      ujgoperability:ShortcutStep
+      ujgoperability:MutationStep
+    )
+  ] ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgobservability:AccessibleLocator
+      ujgobservability:CustomLocator
+    )
+  ] ;
+  rdfs:label "stepLocator" ;
+  rdfs:comment "References a locator for the object that a materialization step reaches or acts on." .
+
+ujgoperability:stepMoveKind a owl:ObjectProperty ;
+  rdfs:domain ujgoperability:MoveStep ;
+  rdfs:range [
+    a owl:Class ;
+    owl:unionOf (
+      ujgoperability:FocusMoveKind
+      ujgoperability:MoveKind
+    )
+  ] ;
+  rdfs:label "stepMoveKind" ;
+  rdfs:comment "References the kind of move that a MoveStep performs: a FocusMoveKind, or a MoveKind for a move that does not move focus." .

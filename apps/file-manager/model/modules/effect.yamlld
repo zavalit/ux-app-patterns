@@ -23,6 +23,10 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:name-change-resource
     type: EffectResource
     label: File with new name
+  consumedResources:
+  - id: urn:ux-app-patterns:file-manager:name-change-consumed
+    type: EffectResource
+    label: File with previous name
 - id: urn:ux-app-patterns:file-manager:deletion
   type: Effect
   label: Addressed or selected files deleted; deleted files leave bulk selection and unrelated selections remain
@@ -39,11 +43,11 @@ nodes:
     label: Restored file membership
 - id: urn:ux-app-patterns:file-manager:folder-creation
   type: Effect
-  label: Nested folder created
+  label: Folder created in the current folder or at the top level
   producedResources:
   - id: urn:ux-app-patterns:file-manager:folder-creation-resource
     type: EffectResource
-    label: New child folder
+    label: New folder
 - id: urn:ux-app-patterns:file-manager:selection-addition
   type: Effect
   label: Addressed file added to the current folder's bulk selection; contents context retained
@@ -53,3 +57,6 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:selection-clear
   type: Effect
   label: Entire current-folder selection cleared, including hidden files; folder, query, filter and page retained
+- id: urn:ux-app-patterns:file-manager:selection-page
+  type: Effect
+  label: Files on this page all selected, all deselected or restored to the last partial selection; folder rows and hidden files unaffected
