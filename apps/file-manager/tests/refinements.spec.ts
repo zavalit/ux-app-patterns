@@ -158,6 +158,24 @@ test("bulk destination conflicts are atomic and disappear when corrected", async
   page,
 }) => {
   await page.goto("/");
+  // Give Research a file named Report.pdf through the application, so moving there conflicts.
+  await page
+    .getByRole("region", { name: "Documents contents" })
+    .getByRole("link", { name: "Research", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Actions for Analysis.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Report.pdf");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Rename", exact: true })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Documents" })
+    .click();
   await page.getByRole("button", { name: "Actions for Notes.txt" }).click();
   await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   await page
@@ -296,6 +314,7 @@ test("creation reveals a collapsed parent without leaving it", async ({
   }
 });
 
+// Checkpoint 1 boundary: asserts the previous model (see the note in model.spec.ts).
 test("UJG addressing and contextual move never require checkbox selection", async ({
   page,
 }) => {

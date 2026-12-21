@@ -1,6 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { node, messageFor, modelNodes } from "../../../tests/model";
 
+// Checkpoint 1 boundary. The application now lists mixed folder and file rows; the UJG model is
+// unchanged until checkpoint 2. The model assertions below describe the previous model and do not
+// establish that it corresponds to the application:
+// - `folder-files` has the single member State `file`: no folder rows and no empty State.
+// - Contextual commands (`offer-move`, …) are entry transitions of `listing`, not of the file row.
+// - `commit-move` reaches the invocation exit `move-committed`, not an outgoing re-entry.
+// - Search, clear search, filter and pagination are self-transitions of `listing`.
+// - Localized names ("Documents files", "Files", "Search files", "Select all on this page") differ
+//   from the rendered names, which the browser steps here use directly.
 test("nested UJG collections, invocation and accessible relations correspond to actual controls", async ({
   page,
 }) => {
@@ -340,7 +349,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
     const region = page.getByRole("region", { name: "Media contents" });
     const original = await region.elementHandle();
     await region
-      .getByRole("checkbox", { name: "Notes.txt", exact: true })
+      .getByRole("checkbox", { name: "Shot list.txt", exact: true })
       .check();
     await region.getByRole("button", { name: "Next page" }).click();
     await region
@@ -387,9 +396,7 @@ for (const view of ["listing", "filtered", "search"] as const) {
       true,
     );
     if (view === "listing")
-      await expect(
-        region.getByText("Page 2 of 2", { exact: true }),
-      ).toBeVisible();
+      await expect(region.getByText("Page 2", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Media");
   });
 }

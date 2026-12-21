@@ -57,7 +57,7 @@ for (const url of [
       ).toHaveAttribute("aria-current", "page");
       await expect
         .poll(names(page, "Documents/Research"))
-        .toEqual(["Drafts", "Notes.txt", "Report.pdf"]);
+        .toEqual(["Drafts", "Analysis.pdf", "Interviews.txt"]);
     },
   );
 
@@ -124,7 +124,7 @@ test("pagination counts folder and file rows together", async ({ page }) => {
   await expect
     .poll(names(page, "Documents"))
     .toEqual(["Alpha", "Beta", "Research", "Notes.txt"]);
-  await expect(region.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await expect(region.getByText("Page 1", { exact: true })).toBeVisible();
   await region.getByRole("button", { name: "Next page" }).click();
   await expect.poll(names(page, "Documents")).toEqual(["Report.pdf"]);
 });
@@ -182,4 +182,29 @@ test("file row metadata reads as separate words", async ({ page }) => {
       - text: Report.pdf PDF 24 KB
       - button "Actions for Report.pdf"
   `);
+});
+
+test("paging while a search is pending still shows the new result from its first page", async ({
+  page,
+}) => {
+  // Paused time keeps the search pending until the test advances it.
+  await page.clock.install({ time: new Date("2026-01-01T09:00:00") });
+  await page.goto("/#Media");
+  await page.clock.pauseAt(new Date("2026-01-01T09:00:10"));
+  const region = contents(page, "Media");
+  await expect(region.getByText("Page 1", { exact: true })).toBeVisible();
+  await region
+    .getByRole("searchbox", { name: "Search this folder" })
+    .fill("Summary");
+  // The previous result is still shown and can be paged before the search completes.
+  await region.getByRole("button", { name: "Next page" }).click();
+  await expect(region.getByText("Page 2", { exact: true })).toBeVisible();
+  await page.clock.runFor(250);
+  await expect(
+    region.getByRole("status", { name: "Search results" }),
+  ).toHaveText("1 match in Media");
+  await expect.poll(names(page, "Media")).toEqual(["Summary.pdf"]);
+  await expect(region.getByRole("button", { name: "Next page" })).toHaveCount(
+    0,
+  );
 });

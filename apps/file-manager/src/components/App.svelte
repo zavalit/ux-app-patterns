@@ -302,7 +302,9 @@
     loading = true;
     clearTimeout(timer);
     timer = setTimeout(() => {
+      // A new result starts at its first page, even if the previous result was paged while pending.
       appliedQuery = value;
+      page = 0;
       loading = false;
     }, 180);
   }
@@ -534,7 +536,7 @@
               <Button disabled={page === 0} onclick={() => page--}>
                 Previous page
               </Button>
-              <span>Page {page + 1} of {Math.ceil(matches.length / 4)}</span>
+              <span>Page {page + 1}</span>
               <Button
                 disabled={(page + 1) * 4 >= matches.length}
                 onclick={() => page++}

@@ -1,6 +1,6 @@
 # File Manager
 
-A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Each folder lists its own contents: immediate child folders, which open that folder, followed by the files directly in it. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures.
+A client-memory drive with nested folders, contextual file actions, scoped search, filters, ordering, pagination, mixed selection and bulk move/delete. Each folder lists its own contents: immediate child folders, which open that folder, followed by the files directly in it. Cancel preserves membership; delete offers one-level undo. Reload starts fresh fixtures, in which every file has its own name; tests that need a name conflict create it through the application.
 
 - `/`: computed tree properties and DOM-focus command menus; activation keeps focus in the tree.
 - `/declared-tree/`: explicit tree levels, positions and set sizes.

@@ -13,27 +13,29 @@ test("nested context, search loading/results/clear, filter and sort", async ({
     tree.getByRole("treeitem", { name: "Research", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const search = page.getByRole("searchbox", { name: "Search this folder" });
-  await search.fill("Report");
+  await search.fill("Analysis");
   await expect(
     page.getByRole("status").filter({ hasText: "Searching…" }),
   ).toBeVisible();
   await page.clock.runFor(200);
   await expect(region.getByRole("listitem")).toHaveCount(1);
-  await region.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await region
+    .getByRole("button", { name: "Actions for Analysis.pdf" })
+    .click();
   await page.getByRole("menuitem", { name: "Details", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText(
     "12 KB · Documents/Research",
   );
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(
-    region.getByRole("button", { name: "Actions for Report.pdf" }),
+    region.getByRole("button", { name: "Actions for Analysis.pdf" }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Clear search" }).click();
   await page.clock.runFor(200);
   await page
     .getByRole("combobox", { name: "Type", exact: true })
     .selectOption("Text");
-  await expect(region.getByRole("listitem")).toHaveText(/Notes.txt/);
+  await expect(region.getByRole("listitem")).toHaveText(/Interviews.txt/);
   await page
     .getByRole("combobox", { name: "Type", exact: true })
     .selectOption("All");
@@ -45,7 +47,7 @@ test("nested context, search loading/results/clear, filter and sort", async ({
     "Drafts",
   );
   await expect(region.getByRole("listitem").nth(1)).toHaveAccessibleName(
-    "Report.pdf",
+    "Interviews.txt",
   );
   await search.fill("nothing");
   await page.clock.runFor(200);
@@ -123,6 +125,24 @@ test("invalid names and move conflicts preserve collection identity", async ({
   page,
 }) => {
   await page.goto("/");
+  // Give Research a file named Report.pdf through the application, so moving there conflicts.
+  await page
+    .getByRole("region", { name: "Documents contents" })
+    .getByRole("link", { name: "Research", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Actions for Analysis.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Report.pdf");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Rename", exact: true })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Documents" })
+    .click();
   await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
   await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
   const name = page.getByRole("textbox", { name: "Name", exact: true });
@@ -168,13 +188,27 @@ test("quick moves clamp the final page and prevent duplicate names in Archive", 
   }
   await expect(page.getByRole("listitem")).toHaveCount(4);
   await expect(page.getByText("This folder is empty")).toHaveCount(0);
-  await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page
+    .getByRole("button", { name: "Actions for Storyboard.pdf" })
+    .click();
   await page.getByRole("menuitem", { name: "Move", exact: true }).click();
   await page
     .getByRole("menuitem", { name: "Move to Archive", exact: true })
     .click();
   await page.getByRole("treeitem", { name: "Documents", exact: true }).click();
+  // A Documents file renamed to an Archive name cannot be quick-moved there.
   await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Storyboard.pdf");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Rename", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Actions for Storyboard.pdf" })
+    .click();
   await page.getByRole("menuitem", { name: "Move", exact: true }).click();
   await expect(
     page.getByRole("menuitem", { name: "Move to Archive", exact: true }),

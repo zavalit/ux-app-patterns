@@ -29,7 +29,7 @@ for (const width of [1366, 800, 375]) {
     }
     await page
       .getByRole("searchbox", { name: "Search this folder" })
-      .fill("Report");
+      .fill("Analysis");
     await expect(
       page.getByRole("status", { name: "Search progress" }),
     ).toHaveAttribute("aria-busy", "true");
@@ -39,7 +39,9 @@ for (const width of [1366, 800, 375]) {
       page.getByRole("status", { name: "Search results" }),
     ).toHaveText("1 match in Documents/Research");
     await inspect("search-results");
-    await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+    await page
+      .getByRole("button", { name: "Actions for Analysis.pdf" })
+      .click();
     await page.getByRole("menuitem", { name: "Move", exact: true }).click();
     await inspect("nested-menu");
     await page.getByRole("menuitem", { name: "Choose destination…" }).click();
@@ -47,17 +49,31 @@ for (const width of [1366, 800, 375]) {
     await expect(modal).toBeInViewport({ ratio: 1 });
     await inspect("move-dialog");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Actions for Report.pdf" }).click();
+    await page
+      .getByRole("button", { name: "Actions for Analysis.pdf" })
+      .click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toBeInViewport({ ratio: 1 });
     await inspect("delete-dialog");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Clear search" }).click();
     await page.clock.runFor(200);
+    // Name a Research file like one in Documents, so the bulk move below shows a destination conflict.
+    await page
+      .getByRole("button", { name: "Actions for Interviews.txt" })
+      .click();
+    await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+    await page
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill("Notes.txt");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Rename", exact: true })
+      .click();
     await page
       .getByRole("checkbox", { name: "Notes.txt", exact: true })
       .check();
-    await page.getByRole("searchbox").fill("Report");
+    await page.getByRole("searchbox").fill("Analysis");
     await page.clock.runFor(200);
     await inspect("filtered-selection");
     await page.getByRole("button", { name: "Move selected" }).click();
