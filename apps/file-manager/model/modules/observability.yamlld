@@ -329,6 +329,7 @@ nodes:
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-selection-actions
   expectedMatchCount: 1
+# The view modes are toggle buttons. Only the one that is not pressed offers its Transition.
 - id: urn:ux-app-patterns:file-manager:binding-cmd-leave-browser
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-leave-browser
@@ -336,10 +337,15 @@ nodes:
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-cmd-leave-browser
     type: AccessibleLocator
-    role: link
+    role: button
     accessibleName: urn:ux-app-patterns:file-manager:name-4
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-leave-browser-pressed
+      type: AccessibleFeature
+      accessibleFeatureName: pressed
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-reenter-browser
   type: ObservationBinding
@@ -348,10 +354,15 @@ nodes:
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-cmd-reenter-browser
     type: AccessibleLocator
-    role: link
+    role: button
     accessibleName: urn:ux-app-patterns:file-manager:text-28
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-reenter-browser-pressed
+      type: AccessibleFeature
+      accessibleFeatureName: pressed
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-open-folder
   type: ObservationBinding
@@ -462,6 +473,7 @@ nodes:
   accessibleName: urn:ux-app-patterns:file-manager:text-go-folder
 - id: urn:ux-app-patterns:file-manager:binding-open-folder-menu
   type: ObservationBinding
+  label: Folder options of the open chooser
   observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
@@ -885,3 +897,92 @@ nodes:
   accessibleName: urn:ux-app-patterns:file-manager:text-name-field
   contextLocators:
   - urn:ux-app-patterns:file-manager:locator-rename-form
+# The pressed view mode identifies the State it shows.
+- id: urn:ux-app-patterns:file-manager:binding-overview-mode
+  type: ObservationBinding
+  label: Drive overview is the selected view mode
+  observeSurface: urn:ux-app-patterns:file-manager:surface-overview
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-overview-mode
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:name-4
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-overview-mode-pressed
+      type: AccessibleFeature
+      accessibleFeatureName: pressed
+      accessibleFeatureValue: 'true'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-browser-mode
+  type: ObservationBinding
+  label: Browse files is the selected view mode
+  observeSurface: urn:ux-app-patterns:file-manager:surface-browser
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-browser-mode
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-28
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-browser-mode-pressed
+      type: AccessibleFeature
+      accessibleFeatureName: pressed
+      accessibleFeatureValue: 'true'
+  expectedMatchCount: 1
+# One menu button opens the chooser while collapsed and closes it while expanded. Escape and any other way to dismiss
+# the menu take the same cancellation Transition.
+- id: urn:ux-app-patterns:file-manager:binding-cmd-go-to-folder
+  type: ObservationBinding
+  label: Go to folder menu button while the chooser is closed
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-go-to-folder
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-go-to-folder
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-go-folder
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-go-to-folder-has-popup
+      type: AccessibleFeature
+      accessibleFeatureName: has-popup
+      accessibleFeatureValue: 'menu'
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-go-to-folder-expanded
+      type: AccessibleFeature
+      accessibleFeatureName: expanded
+      accessibleFeatureValue: 'false'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-cancel-folder-chooser
+  type: ObservationBinding
+  label: Go to folder menu button while the chooser is open
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-cancel-folder-chooser
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-cancel-folder-chooser
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:file-manager:text-go-folder
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-main-navigation
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-cancel-folder-chooser-has-popup
+      type: AccessibleFeature
+      accessibleFeatureName: has-popup
+      accessibleFeatureValue: 'menu'
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-cancel-folder-chooser-expanded
+      type: AccessibleFeature
+      accessibleFeatureName: expanded
+      accessibleFeatureValue: 'true'
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-folder-option
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-folder-option
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-folder-menu-item

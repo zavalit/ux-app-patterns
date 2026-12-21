@@ -158,3 +158,15 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-result-controls
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:result-controls
+- id: urn:ux-app-patterns:file-manager:surface-cmd-go-to-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-go-to-folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-cancel-folder-chooser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-cancel-folder-chooser
+- id: urn:ux-app-patterns:file-manager:surface-folder-option
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-option
+- id: urn:ux-app-patterns:file-manager:surface-browser
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:browser

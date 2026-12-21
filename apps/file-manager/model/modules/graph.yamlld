@@ -29,11 +29,15 @@ nodes:
       entries:
       - id: urn:ux-app-patterns:file-manager:entry-browse
         type: JourneyEntry
-        label: The current folder, a member of the folder collection
+        label: The current or last browsed folder, a member of the folder collection; Documents at first
         state: urn:ux-app-patterns:file-manager:folders
       - id: urn:ux-app-patterns:file-manager:entry-child-folder
         type: JourneyEntry
         label: Browse the folder represented by the originating folder row
+        state: urn:ux-app-patterns:file-manager:folders
+      - id: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
+        type: JourneyEntry
+        label: Browse the folder represented by the originating folder option in the Go to folder chooser
         state: urn:ux-app-patterns:file-manager:folders
       states:
       - id: urn:ux-app-patterns:file-manager:folder
@@ -70,6 +74,14 @@ nodes:
                 id: urn:ux-app-patterns:file-manager:cmd-clear-search
                 type: Command
                 label: Clear search
+            # Not modal, so it stays available while a search is pending, and the search can complete behind it.
+            - id: urn:ux-app-patterns:file-manager:invoke-folder-chooser
+              type: InvokingTransition
+              toEntry: urn:ux-app-patterns:file-manager:entry-go-to-folder
+              command:
+                id: urn:ux-app-patterns:file-manager:cmd-go-to-folder
+                type: Command
+                label: Go to folder
           transitions:
           - id: urn:ux-app-patterns:file-manager:clear-selection
             type: Transition
@@ -299,6 +311,8 @@ nodes:
       type: InvokingTransition
       toEntry: urn:ux-app-patterns:file-manager:entry-create-top-folder
       command: urn:ux-app-patterns:file-manager:cmd-create-folder
+    - urn:ux-app-patterns:file-manager:invoke-folder-chooser
+  # The view modes. Only the mode that is not shown has a Transition; activating the shown one does nothing.
   transitions:
   - id: urn:ux-app-patterns:file-manager:leave-browser
     type: Transition
@@ -355,6 +369,46 @@ nodes:
     type: AdjacentTransition
     from: urn:ux-app-patterns:file-manager:folder-contents
     to: urn:ux-app-patterns:file-manager:folder-contents
+- id: urn:ux-app-patterns:file-manager:folder-options
+  type: StateCollection
+  label: Available destination folders
+  memberState: urn:ux-app-patterns:file-manager:folder-option
+  memberTransitions:
+  - id: urn:ux-app-patterns:file-manager:folder-options-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:file-manager:folder-options
+    to: urn:ux-app-patterns:file-manager:folder-options
+- id: urn:ux-app-patterns:file-manager:go-to-folder
+  type: Journey
+  label: Go to folder
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-go-to-folder
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-go-to-folder
+    type: JourneyEntry
+    label: One of the available destination folders
+    state: urn:ux-app-patterns:file-manager:folder-options
+  states:
+  - id: urn:ux-app-patterns:file-manager:folder-option
+    type: State
+    label: A selectable destination folder
+    toEntryTransitions:
+    - id: urn:ux-app-patterns:file-manager:choose-folder
+      type: OutgoingTransition
+      toEntry: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
+      command: urn:ux-app-patterns:file-manager:cmd-open-folder
+  transitions:
+  - id: urn:ux-app-patterns:file-manager:cancel-folder-chooser
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:folder-option
+    to: urn:ux-app-patterns:file-manager:folder-chooser-cancelled
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-cancel-folder-chooser
+      type: Command
+      label: Close the folder chooser
+  exits:
+  - id: urn:ux-app-patterns:file-manager:folder-chooser-cancelled
+    type: JourneyExit
+    label: Folder chooser dismissed without a choice
 # Confirming leaves the invoked Journey and enters the affected experience afresh. Cancelling resumes the source.
 - id: urn:ux-app-patterns:file-manager:create-folder
   type: Journey

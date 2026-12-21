@@ -147,7 +147,8 @@
     if (decoded === "content") return;
     dialog?.close();
     overview = decoded === "overview";
-    folder = folders.includes(decoded) ? decoded : "Documents";
+    // The overview keeps the last browsed folder, so that Browse files returns to it.
+    if (!overview) folder = folders.includes(decoded) ? decoded : "Documents";
     selected = [];
     lastPartial = [];
     page = 0;
@@ -157,6 +158,15 @@
     message = "";
     loading = false;
     clearTimeout(timer);
+  }
+  // The mode that is already shown stays exactly as it is.
+  function show(drive: boolean) {
+    if (drive !== overview)
+      location.hash = drive ? "overview" : encodeURIComponent(folder);
+  }
+  // Choosing the folder already in the address changes no fragment, so it is entered afresh here.
+  function enterCurrent(path: string) {
+    if (location.hash === "#" + encodeURIComponent(path)) navigate();
   }
   onMount(() => {
     heading = document.querySelector("main h1") as HTMLHeadingElement;
@@ -326,13 +336,24 @@
     name="File Manager"
     title={overview ? "Drive overview" : folder.split("/").at(-1)!}
   >
-    {#snippet nav()}<a href="#overview">Drive overview</a>
-      <a href="#Documents">Browse files</a>
+    {#snippet nav()}<div
+        class={styles.modes}
+        role="group"
+        aria-label="View mode"
+      >
+        <button aria-pressed={overview} onclick={() => show(true)}>
+          Drive overview
+        </button>
+        <button aria-pressed={!overview} onclick={() => show(false)}>
+          Browse files
+        </button>
+      </div>
       <MenuButton
         label="Go to folder"
         items={folders.map((f) => ({
           label: f,
           href: "#" + encodeURIComponent(f),
+          run: () => enterCurrent(f),
         }))}
       />{/snippet}
     {#if overview}<section class={s.panel}>
