@@ -22,8 +22,9 @@ const expected: Record<string, readonly string[]> = {
   "neighboring-file": [
     "entry-contents entered folder-row",
     "folder-contents-adjacent entered file",
-    "invoke-details entered file-details",
-    "close-details resumed file",
+    "select-file entered file",
+    "move-selected entered destination",
+    "cancel-move resumed result-controls",
   ],
   "sorted-and-filtered": [
     "entry-contents entered file",

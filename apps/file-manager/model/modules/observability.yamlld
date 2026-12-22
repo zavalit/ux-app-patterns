@@ -491,7 +491,7 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:binding-open-folder-menu
   type: ObservationBinding
   label: Folder options of the open chooser
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-choose-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-folder-menu-item
@@ -674,7 +674,7 @@ nodes:
       targetLocator: urn:ux-app-patterns:file-manager:locator-row-link
 - id: urn:ux-app-patterns:file-manager:binding-open-folder-row
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-child-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-open-folder-row

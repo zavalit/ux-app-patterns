@@ -24,12 +24,7 @@ import {
   type OccurrenceId,
   type Offer,
 } from "./frame.ts";
-import {
-  authoredFor,
-  derivedFor,
-  type Action,
-  type Selected,
-} from "./interact.ts";
+import { derivedFor, type Action, type Selected } from "./interact.ts";
 import {
   collectionOf,
   enters,
@@ -46,8 +41,6 @@ import {
   choose,
   evaluate,
   extend,
-  find,
-  findFrom,
   isShown,
   matches,
   NotRecognized,
@@ -83,7 +76,6 @@ export type Step = Readonly<{
   conditions: readonly Condition[];
   interaction?: Readonly<{
     modality: Id;
-    materialization?: Id;
     performed: readonly Performed[];
   }>;
   outcome: "entered" | "retained" | "resumed";
@@ -143,7 +135,6 @@ type Constraint = Readonly<{ member: Member; same: boolean }>;
 type Options = Readonly<{
   choice?: Choice | undefined;
   constraint?: Constraint | undefined;
-  destination?: Id | undefined;
 }>;
 type Reached = Readonly<{
   successor: Frame;
@@ -187,18 +178,6 @@ async function establish(
           ({ member }) =>
             sameMember(member, constraint.member) === constraint.same,
         );
-      if (root && options.destination) {
-        const refs = await find(reading, options.destination, context.scope);
-        if (refs?.length !== 1)
-          throw new NotRecognized(
-            "The authored destination locator must identify exactly one object",
-          );
-        found = found.filter(({ member }) => member.ref === refs[0]);
-        if (found.length !== 1)
-          throw new NotRecognized(
-            "The authored destination does not identify a permitted member",
-          );
-      }
       const choice =
         options.choice?.collection === collection ? options.choice : undefined;
       if (choice) choiceUsed = true;
@@ -339,38 +318,14 @@ async function resultOf(reading: Reading, before: Frame, reached: Reached) {
   };
 }
 
-async function onlyObject(
-  reading: Reading,
-  frame: Frame,
-  source: Id,
-  locator: Id,
-  context?: Context,
-): Promise<Selected> {
-  const refs = await findFrom(reading, frame, source, locator, context);
-  if (refs.length !== 1)
-    throw new NotRecognized(`${locator} finds ${refs.length} objects, not one`);
-  return { ref: refs[0]!, ...(await reading.view.describe(refs[0]!)) };
-}
-
 async function perform(
   experience: Experience,
-  frame: Frame,
-  source: Id,
   modality: Id,
   action: Action,
 ): Promise<Performed> {
   const hand = experience.session.hand(modality);
   const { kind, aim } = action;
-  if (!aim) {
-    await hand.activate();
-    return { kind };
-  }
-  const { ref, role, name } =
-    "ref" in aim
-      ? aim
-      : await recognized(experience, aim.locator, (reading) =>
-          onlyObject(reading, frame, source, aim.locator),
-        );
+  const { ref, role, name } = aim;
   if (kind === "enter") {
     await hand.enter(ref, action.value);
     return { kind, role, name, value: action.value };
@@ -544,36 +499,10 @@ export async function realize(
         actions: [] as readonly Action[],
       };
     const modality = experience.modality.select(session.modalities);
-    const authored = authoredFor(model, frame, offer, modality, intent.value);
-    if (authored) {
-      if (intent.through)
-        throw new Refused(
-          "Authored materialization leaves no object to select",
-        );
-      if (authored.source)
-        await onlyObject(reading, frame, source, authored.source, context);
-      if (
-        authored.destination &&
-        (!("into" in edit) ||
-          model.nodes.get(edit.into.target)?.type !== "StateCollection")
-      )
-        throw new Refused(
-          "Unsupported: authored destination outside a direct collection entry",
-        );
-      return {
-        conditions,
-        namedSource,
-        constraint,
-        modality,
-        materialization: authored.id,
-        destination: authored.destination,
-        actions: authored.actions,
-      };
-    }
     let object = neighbor;
     if (!object) {
       const command = "command" in edge ? edge.command : undefined;
-      if (!command) throw new Refused("No Command or authored materialization");
+      if (!command) throw new Refused("No Command for the relationship");
       const choices = await affordancesOf(
         reading,
         frame,
@@ -581,7 +510,10 @@ export async function realize(
         command,
         context,
       );
-      if (!choices.length) throw new NotRecognized("No affordance");
+      if (!choices.length)
+        throw new NotRecognized(
+          "No available Command affordance; revealing commands is not supported",
+        );
       const picked = intent.through
         ? intent.through(choices)
         : choices.length === 1
@@ -598,16 +530,14 @@ export async function realize(
       namedSource,
       constraint,
       modality,
-      actions: derivedFor(object, edge, intent.value),
+      actions: derivedFor(modality, object, edge, intent.value),
     };
   });
 
   const performed: Performed[] = [];
   const act = async () => {
     for (const action of prepared.actions)
-      performed.push(
-        await perform(experience, frame, source, prepared.modality!, action),
-      );
+      performed.push(await perform(experience, prepared.modality!, action));
   };
   const see = async (reading: Reading) => {
     let reached: Reached;
@@ -620,7 +550,6 @@ export async function realize(
       reached = await establish(reading, frame, edit, {
         constraint: prepared.constraint,
         choice: intent.choice,
-        destination: prepared.destination,
       });
     }
     // A closed invocation must disappear. Ordinary co-present source States need not.
@@ -665,9 +594,6 @@ export async function realize(
           ? {
               interaction: {
                 modality: prepared.modality,
-                ...(prepared.materialization
-                  ? { materialization: prepared.materialization }
-                  : {}),
                 performed,
               },
             }

@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { registry } from "../fixtures/registry.ts";
-import type { Node } from "../src/model.ts";
+import { pointer, type Ref } from "../src/executor.ts";
+import { derivedFor } from "../src/interact.ts";
+import { loadModel, type Node } from "../src/model.ts";
 import { scenarioResolver } from "../src/scenario.ts";
 import { loadSuite } from "../src/suite.ts";
 import { fileManager, files, pathOf } from "./support.ts";
@@ -53,4 +55,42 @@ test("a Scenario that cannot be resolved is unsupported, never approximated", ()
       () => scenarioResolver(withStep(change), scenario),
       /Unsupported/,
     );
+});
+
+test("authored canonical and fallback materialisations are explicitly deferred", () => {
+  const directory = mkdtempSync(join(tmpdir(), "model-ujg-"));
+  try {
+    const file = join(directory, "model.yamlld");
+    for (const type of [
+      "TransitionMaterialization",
+      "FallbackTransitionMaterialization",
+    ]) {
+      writeFileSync(
+        file,
+        JSON.stringify({
+          "@context": [
+            "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld",
+            "https://ujg.specs.openuji.org/ed/ns/operability.context.jsonld",
+          ],
+          nodes: [{ id: "urn:materialisation", type }],
+        }),
+      );
+      assert.throws(() => loadModel(file), /authored Operability is deferred/);
+    }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("pointer generation is not substituted for an unsupported modality", () => {
+  const aim = { ref: "one" as Ref };
+  const relationship = { type: "Transition" } as const;
+  assert.deepEqual(derivedFor(pointer, aim, relationship, undefined), [
+    { kind: "pointAt", aim },
+    { kind: "activate", aim },
+  ]);
+  assert.throws(
+    () => derivedFor("urn:other-modality", aim, relationship, undefined),
+    /no generated materialisation/,
+  );
 });

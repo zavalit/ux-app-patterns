@@ -9,7 +9,6 @@ export type Id = string;
 
 type Guarded = { condition?: Id; command?: Id };
 type Directed = Guarded & { from: Id; to: Id; toEntry?: Id; fromExit?: Id };
-type Performed = { stepLocator?: Id; previousStep?: Id };
 
 /** The properties this package reads of each type. */
 type Properties = {
@@ -66,20 +65,6 @@ type Properties = {
     previous?: Id;
     conditions?: readonly Id[];
   };
-  TransitionMaterialization: {
-    materializationTransition: Id;
-    materializationModality: Id;
-    materializationSteps: readonly Id[];
-    materializationStartLocator?: Id;
-    materializationSourceState?: Id;
-    materializationSourceLocator?: Id;
-    materializationDestinationLocator?: Id;
-    materializationDirection?: Id;
-  };
-  MoveStep: Performed & { stepMoveKind?: Id };
-  ActivationStep: Performed;
-  ShortcutStep: Performed;
-  MutationStep: Performed;
 };
 export type NodeType = keyof Properties;
 export type Node<T extends NodeType = NodeType> = {
@@ -108,6 +93,11 @@ function define(
   terms: ReadonlyMap<string, Term>,
   value: Readonly<Record<string, unknown>>,
 ): Id {
+  if (
+    value.type === "TransitionMaterialization" ||
+    value.type === "FallbackTransitionMaterialization"
+  )
+    throw new Error("Unsupported: authored Operability is deferred");
   const id = value.id as Id;
   if (nodes.has(id)) throw new Error(`${id} is defined twice`);
   const properties = Object.entries(value).map(([name, given]) => {

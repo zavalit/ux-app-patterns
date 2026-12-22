@@ -238,7 +238,10 @@ nodes:
                   type: OutgoingTransition
                   label: Open the child folder
                   toEntry: urn:ux-app-patterns:file-manager:entry-child-folder
-                  command: urn:ux-app-patterns:file-manager:cmd-open-folder
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-open-child-folder
+                    type: Command
+                    label: Open child folder
               - id: urn:ux-app-patterns:file-manager:file
                 type: State
                 label: File row
@@ -418,7 +421,10 @@ nodes:
     - id: urn:ux-app-patterns:file-manager:choose-folder
       type: OutgoingTransition
       toEntry: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
-      command: urn:ux-app-patterns:file-manager:cmd-open-folder
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-choose-folder
+        type: Command
+        label: Choose folder from menu
   transitions:
   - id: urn:ux-app-patterns:file-manager:cancel-folder-chooser
     type: Transition

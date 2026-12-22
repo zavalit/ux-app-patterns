@@ -8,5 +8,4 @@ imports:
   - "./modules/localization.yamlld"
   - "./modules/observability.yamlld"
   - "./modules/effect.yamlld"
-  - "./modules/operability.yamlld"
   - "./modules/scenario.yamlld"

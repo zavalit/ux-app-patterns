@@ -37,18 +37,23 @@ async function nameAt(now: Situation, state: string, binding: string) {
   return name;
 }
 
-/** From a folder row to the file beside it, into its details and back to the same occurrence. */
-const inspectNeighbor: Script = async function* (now) {
+/** From a folder row to the file beside it, select it, then cancel its Move dialog. */
+const cancelNeighborMove: Script = async function* (now) {
   now = yield establish(now, "folder-contents", (members) =>
     members.find((item, at) => !isFile(item) && isFile(members[at + 1]!)),
   );
   now = yield take(now, "folder-contents-adjacent", { direction: "forward" });
+  now = yield take(now, "select-file");
   const file = stayAt(now, "file");
-  now = yield take(now, "invoke-details");
-  now = yield take(now, "close-details");
-  if (stayAt(now, "file") !== file)
+  const controls = stayAt(now, "result-controls");
+  now = yield take(now, "move-selected");
+  now = yield take(now, "cancel-move");
+  if (
+    stayAt(now, "file") !== file ||
+    stayAt(now, "result-controls") !== controls
+  )
     throw new Error("Another occurrence was resumed");
-  return "Details closed at the occurrence that opened them";
+  return "The selected file and result controls survived cancellation";
 };
 
 /** Sorts while it stays at one file, then filters and goes on at another one. */
@@ -118,7 +123,7 @@ const moveAndRevisit: Script = async function* (now) {
 
 export const fileManagerExtension = (): ModelExtension => ({
   resolvers: {
-    "inspect-neighbor": () => scripted(inspectNeighbor),
+    "cancel-neighbor-move": () => scripted(cancelNeighborMove),
     rearrange: () => scripted(rearrange),
     "move-and-revisit": () => scripted(moveAndRevisit),
   },

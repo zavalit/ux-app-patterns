@@ -56,3 +56,9 @@ Specification gaps at the pinned revision:
 One ambiguity belongs to the application: New folder opens the same dialog from a folder and from the drive overview, and the modal dialog hides the page behind it. `folder-name` and `top-folder-name`, with their Create and Cancel commands, have the same evidence. Only the InvokingTransition that was taken tells them apart.
 
 On narrow screens the folder tree and the storage meter are not exposed until Folders is opened, so their bindings do not match before that.
+
+### Generated materialisation
+
+The pointer demo uses the resolver's semantic intent, the Graph Command and its ObservationBindings to derive gestures. No authored Operability sequence is required for a visible command or adjacency. Folder row, tree, overview and chooser commands expose their own affordances. The selected folder is recognized through its existing locator after the action.
+
+The Graph still describes Details and the other row-menu commands. Revealing a closed menu to reach one of these commands, authored canonical materialisations, keyboard generation and fallback are deferred. A command that is not available is refused without interaction, not approximated by a fixture script. The neighboring-file demonstration now selects the neighboring file and cancels its directly available Move dialog, preserving the invocation-return check.

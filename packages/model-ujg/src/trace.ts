@@ -13,7 +13,6 @@ export function traceOf(step: Step): string {
     ({ kind, role, name, value }) =>
       `${kind}${role ? ` ${role}` : ""}${quoted(name)}${value === undefined ? "" : ` with "${value}"`}`,
   );
-  const how = interaction?.materialization ? "authored" : "derived";
   const reached =
     "unresolved" in destination
       ? `${local(destination.unresolved)}, no member selected yet`
@@ -28,7 +27,7 @@ export function traceOf(step: Step): string {
     source ? named(source) : "unresolved entry",
     `  → ${local(took)}${direction ? ` ${direction}` : ""}`,
     ...conditions.map(({ id, standing }) => `      ${standing}: ${local(id)}`),
-    `  → ${performed ? `${performed.join(", ")} (${how})` : "no interaction"}`,
+    `  → ${performed ? `${performed.join(", ")} (derived)` : "no interaction"}`,
     `  → recognized: ${reached}`,
     `  → ${outcome}: ${occurrences.map(named).join(", ") || "an unresolved entry"}`,
   ].join("\n");

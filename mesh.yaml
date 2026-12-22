@@ -22,16 +22,16 @@ tests:
           browse: pointer
   neighboring-file:
     journeys:
-      - id: inspect
+      - id: neighbor
         source: ./apps/file-manager/model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web
         resolver:
-          use: demo/inspect-neighbor
+          use: demo/cancel-neighbor-move
     inputModes:
       - id: pointer
         journeys:
-          inspect: pointer
+          neighbor: pointer
   sorted-and-filtered:
     journeys:
       - id: rearrange

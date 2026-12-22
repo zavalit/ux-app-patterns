@@ -13,8 +13,8 @@ import type {
   View,
 } from "./executor.ts";
 
-export const pointer =
-  "https://ujg.specs.openuji.org/ed/ns/observability#pointer";
+import { pointer } from "./executor.ts";
+export { pointer } from "./executor.ts";
 
 /** Interprets what a CustomLocator states under one extension key. */
 export type LocatorAdapter = (page: Page, payload: unknown) => Locator;

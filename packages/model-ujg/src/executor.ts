@@ -2,6 +2,9 @@
 // the objects they find and acts on them. It is told nothing about States, relationships or an application.
 import type { Id } from "./model.ts";
 
+export const pointer =
+  "https://ujg.specs.openuji.org/ed/ns/observability#pointer";
+
 /** Refers to one rendered object. Only the executor that issued it can say what it stands for, and whether it still does. */
 export type Ref = string & { readonly __ref: unique symbol };
 

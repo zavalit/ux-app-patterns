@@ -279,39 +279,105 @@ test("a destination that was shown before the interaction is not reached by it",
   }
 });
 
-// The endpoint must be the reached member, not merely an object elsewhere on the page.
-test("an authored collection destination has to identify the reached member", async () => {
-  for (const [locator, message] of [
-    ["locator-folder-menu-item", "must identify exactly one object"],
-    ["locator-cmd-open-folder", "must identify exactly one object"],
-    ["locator-tree", "does not identify a permitted member"],
-  ]) {
-    const id = files + "choose-folder-by-pointer";
-    const original = fileManager.nodes.get(id)!;
-    const model: Model = {
-      nodes: new Map(fileManager.nodes).set(id, {
-        ...original,
-        materializationDestinationLocator: files + locator,
-      } as Node),
-    };
-    const failure = await failureOf(
-      lead(
-        model,
-        files + "drive",
-        { urlOf: () => "http://localhost:4520/" },
-        async function* (now) {
-          now = yield inFiles.take(now, "invoke-folder-chooser", {
-            choice: { collection: files + "folder-options", pick: first },
-          });
-          yield inFiles.take(now, "choose-folder");
-          return "";
+// A generated action is only taken when the command object is actually available and unambiguous.
+test("a hidden Details command is refused without a gesture", async () => {
+  let gestures = 0;
+  const failure = await failureOf(
+    leadFiles(
+      async function* (now) {
+        now = yield inFiles.establish(now, "folder-contents", (members) =>
+          members.find(({ state }) => state === files + "file"),
+        );
+        yield inFiles.take(now, "invoke-details");
+        return "";
+      },
+      (session) => ({
+        ...session,
+        hand: (modality) => ({
+          ...session.hand(modality),
+          pointAt: async () => {
+            gestures++;
+          },
+          activate: async () => {
+            gestures++;
+          },
+        }),
+      }),
+    ),
+  );
+  expect(failure).toBeInstanceOf(Refused);
+  expect(String(failure)).toContain("No available Command affordance");
+  expect(gestures).toBe(0);
+});
+
+test("an ambiguous generated command is refused before interaction", async () => {
+  const id = files + "binding-open-folder-row";
+  const model: Model = {
+    nodes: new Map(fileManager.nodes).set(id, {
+      ...fileManager.nodes.get(id),
+      locators: [files + "locator-row-link"],
+    } as Node),
+  };
+  let gestures = 0;
+  const failure = await failureOf(
+    lead(
+      model,
+      files + "drive",
+      { urlOf: () => "http://localhost:4520/" },
+      async function* (now) {
+        now = yield inFiles.establish(now, "folder-contents", (members) =>
+          members.find(({ state }) => state === files + "folder-row"),
+        );
+        yield inFiles.take(now, "open-child-folder");
+        return "";
+      },
+      (session) => ({
+        ...session,
+        hand: (modality) => ({
+          ...session.hand(modality),
+          pointAt: async () => {
+            gestures++;
+          },
+          activate: async () => {
+            gestures++;
+          },
+        }),
+      }),
+    ),
+  );
+  expect(failure).toBeInstanceOf(Refused);
+  expect(String(failure)).toContain("and not one was selected");
+  expect(gestures).toBe(0);
+});
+
+test("a generated folder choice fails if its invocation remains open", async () => {
+  let activations = 0;
+  const failure = await failureOf(
+    leadFiles(
+      async function* (now) {
+        now = yield inFiles.take(now, "invoke-folder-chooser", {
+          choice: { collection: files + "folder-options", pick: first },
+        });
+        yield inFiles.take(now, "choose-folder");
+        return "";
+      },
+      (session) => ({
+        ...session,
+        hand: (modality) => {
+          const hand = session.hand(modality);
+          return {
+            ...hand,
+            activate: async (ref) => {
+              if (++activations === 1) await hand.activate(ref);
+            },
+          };
         },
-      ),
-    );
-    expect(failure).toBeInstanceOf(Unrealized);
-    expect((failure as Unrealized).performed).toHaveLength(2);
-    expect(String(failure)).toContain(message);
-  }
+      }),
+    ),
+  );
+  expect(failure).toBeInstanceOf(Unrealized);
+  expect((failure as Unrealized).performed).toHaveLength(2);
+  expect(String(failure)).toContain("is still shown");
 });
 
 test("a child folder row reaches the collection member recognized by the destination locator", async () => {
@@ -332,7 +398,12 @@ test("a child folder row reaches the collection member recognized by the destina
   expect(selected).toBeTruthy();
   expect(steps.at(-2)).toMatchObject({
     destination: { vertex: files + "folder", name: selected },
-    interaction: { materialization: files + "open-child-folder-by-pointer" },
+    interaction: {
+      performed: [
+        { kind: "pointAt", role: "link", name: selected },
+        { kind: "activate", role: "link", name: selected },
+      ],
+    },
   });
 });
 

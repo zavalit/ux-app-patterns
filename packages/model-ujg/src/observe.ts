@@ -393,19 +393,6 @@ async function scopedRefs(
     : refs;
 }
 
-export async function findFrom(
-  reading: Reading,
-  frame: Frame,
-  source: Id,
-  locator: Id,
-  context?: Context,
-) {
-  context ??= await situationOf(reading, frame, source);
-  const refs = await find(reading, locator, context.scope);
-  if (!refs) throw new Error(`Unsupported locator ${locator}`);
-  return scopedRefs(reading, frame, source, context, [locator], refs);
-}
-
 export async function affordancesOf(
   reading: Reading,
   frame: Frame,

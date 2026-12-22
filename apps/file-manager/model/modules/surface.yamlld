@@ -179,3 +179,9 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-navigation
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:folder-navigation
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-child-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-child-folder
+- id: urn:ux-app-patterns:file-manager:surface-cmd-choose-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-choose-folder
