@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { adapters } from "../fixtures/registry.ts";
 import { intentsFor, scripted, type Script } from "../fixtures/script.ts";
-import type { Client, Session } from "../src/executor.ts";
+import { tap, type Client, type Session } from "../src/executor.ts";
 import { staysOf } from "../src/frame.ts";
 import { loadModel, type Id, type Model } from "../src/model.ts";
 import { playwrightExecutor, pointer } from "../src/playwright.ts";
@@ -31,19 +31,21 @@ export async function lead(
   client: Client,
   script: Script,
   change: (session: Session) => Session = (session) => session,
+  inputMode: Id = pointer,
 ): Promise<readonly Step[]> {
   const steps: Step[] = [];
-  const modality = { select: () => pointer };
-  await playwrightExecutor({ timeoutMs: 1500 }, client, adapters).withSession(
-    journey,
-    async (session) => {
-      const experience = { model, session: change(session), modality };
-      const frame = await open(experience, journey);
-      await resolve(experience, scripted(script), frame, (step) => {
-        steps.push(step);
-      });
-    },
-  );
+  const modality = { select: () => inputMode };
+  await playwrightExecutor(
+    { timeoutMs: 1500, ...(inputMode === tap ? { phone: "portrait" } : {}) },
+    client,
+    adapters,
+  ).withSession(journey, async (session) => {
+    const experience = { model, session: change(session), modality };
+    const frame = await open(experience, journey);
+    await resolve(experience, scripted(script), frame, (step) => {
+      steps.push(step);
+    });
+  });
   return steps;
 }
 

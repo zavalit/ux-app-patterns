@@ -1,4 +1,4 @@
-// The file manager's own components: its address, and three experiences that express intent through the declared
+// The file manager's own components: its address, and its experiences that express intent through the declared
 // relationships. Names of files and folders are read from the application.
 import {
   staysOf,
@@ -72,6 +72,29 @@ const rearrange: Script = async function* (now) {
   return "Sorting retained the occurrence, and filtering led to another one";
 };
 
+/** Search for a recognized member and select that same result. */
+const searchAndSelect: Script = async function* (now) {
+  now = yield establish(now, "folder-contents", firstFile);
+  const name = await nameAt(now, "file", "binding-file");
+  now = yield take(now, "search", { value: name });
+  now = yield take(now, "search-completed", {
+    choice: {
+      collection: rows,
+      pick: (members) =>
+        members.find((item) => isFile(item) && item.name === name),
+    },
+    assuming: [`${prefix}current-search-completed`],
+  });
+  now = yield take(now, "select-file");
+  if (
+    (await nameAt(now, "file", "binding-file")) !== name ||
+    (await now.evaluate(`${prefix}selected-file`, stayAt(now, "file"))) !==
+      "holds"
+  )
+    throw new Error("The searched file was not selected");
+  return `Selected the search result ${name}`;
+};
+
 /** Finds a file by search, moves it, and looks at both folders afterwards. */
 const moveAndRevisit: Script = async function* (now) {
   now = yield establish(now, "folder-contents", firstFile);
@@ -83,7 +106,11 @@ const moveAndRevisit: Script = async function* (now) {
 
   now = yield take(now, "search", { value: name });
   now = yield take(now, "search-completed", {
-    choice: { collection: rows, pick: firstFile },
+    choice: {
+      collection: rows,
+      pick: (members) =>
+        members.find((item) => isFile(item) && item.name === name),
+    },
     assuming: [`${prefix}current-search-completed`],
   });
   now = yield take(now, "select-file");
@@ -126,5 +153,6 @@ export const fileManagerExtension = (): ModelExtension => ({
     "cancel-neighbor-move": () => scripted(cancelNeighborMove),
     rearrange: () => scripted(rearrange),
     "move-and-revisit": () => scripted(moveAndRevisit),
+    "search-and-select": () => scripted(searchAndSelect),
   },
 });

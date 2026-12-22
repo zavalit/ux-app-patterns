@@ -2,6 +2,12 @@
 // the objects they find and acts on them. It is told nothing about States, relationships or an application.
 import type { Id } from "./model.ts";
 
+export const keyboard =
+  "https://ujg.specs.openuji.org/ed/ns/observability#keyboard";
+
+/** Concrete touch profile of the standard UJG pointer modality, not a UJG vocabulary term. */
+export const tap = "urn:ux-app-patterns:input-mode:tap";
+
 export const pointer =
   "https://ujg.specs.openuji.org/ed/ns/observability#pointer";
 
@@ -45,10 +51,16 @@ export interface View {
   featureOf(ref: Ref, feature: string): Promise<string | undefined>;
 }
 
-/** Performs one gesture. It rejects when the gesture could not be completed. */
+export type FocusMovement = Description & Readonly<{ key: string }>;
+
+/** Performs gestures through one modality. It rejects when they could not be completed. */
 export interface Hand {
   pointAt(ref: Ref): Promise<void>;
-  /** Acts on `ref`, which has to be pointed at, or on whatever is. */
+  /** Touch activation at the selected object, without hovering or mouse input. */
+  tap?(ref: Ref): Promise<void>;
+  /** Sends focus-moving keys, reporting each actual move. Never sets focus directly. */
+  moveFocus?(ref: Ref, record: (move: FocusMovement) => void): Promise<void>;
+  /** Acts on `ref`, which has to be reached through this modality, or on whatever is. */
   activate(ref?: Ref): Promise<void>;
   enter(ref: Ref, value: string): Promise<void>;
 }

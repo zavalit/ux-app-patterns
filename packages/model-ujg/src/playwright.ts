@@ -8,12 +8,13 @@ import type {
   Description,
   Executor,
   Hand,
+  FocusMovement,
   Query,
   Ref,
   View,
 } from "./executor.ts";
 
-import { pointer } from "./executor.ts";
+import { keyboard, pointer, tap } from "./executor.ts";
 export { pointer } from "./executor.ts";
 
 /** Interprets what a CustomLocator states under one extension key. */
@@ -280,8 +281,133 @@ const pointerOn = (page: Page, timeout: number): Hand => ({
       (node) => node instanceof HTMLSelectElement,
     );
     if (isSelect) await element.selectOption({ label: value }, { timeout });
-    else await element.fill(value, { timeout });
+    else await editText(page, ref, value);
   },
+});
+
+const touchOn = (page: Page, timeout: number): Hand => ({
+  async pointAt() {
+    throw new Error("Touch does not hover");
+  },
+  async activate() {
+    throw new Error("Touch activation requires a tap");
+  },
+  async tap(ref) {
+    await (await handleOf(page, ref)).tap({ timeout });
+  },
+  enter: (ref, value) => editText(page, ref, value),
+});
+
+/** Read focus, never assign it. The exact target is the already selected rendered object. */
+const focused = (page: Page) =>
+  page.evaluate(() =>
+    window.__ujg.refOf(document.activeElement ?? document.body),
+  );
+
+async function requireFocus(page: Page, ref: Ref) {
+  if ((await focused(page)) !== ref)
+    throw new Error("The object does not have keyboard focus");
+}
+
+/** A text mutation is actual input, not assignment to a DOM property. */
+async function editText(page: Page, ref: Ref, value: string) {
+  await requireFocus(page, ref);
+  const element = await handleOf(page, ref);
+  if (
+    !(await element.evaluate(
+      (node) =>
+        node instanceof HTMLTextAreaElement ||
+        (node instanceof HTMLInputElement &&
+          ["text", "search", "email", "url", "tel", "password"].includes(
+            node.type,
+          )),
+    ))
+  )
+    throw new Error("Unsupported: text mutation requires a text control");
+  await page.keyboard.press("ControlOrMeta+A");
+  if (value) await page.keyboard.type(value);
+  else await page.keyboard.press("Backspace");
+  await requireFocus(page, ref);
+  if (
+    (await element.evaluate(
+      (node) => (node as HTMLInputElement | HTMLTextAreaElement).value,
+    )) !== value
+  )
+    throw new Error("The text mutation did not establish the requested value");
+}
+
+/** Tab between controls; use the vertical composite pattern when both objects are in the same tree or menu. */
+async function focusKey(page: Page, target: Ref): Promise<string> {
+  return page.evaluate((ref) => {
+    const aim = window.__ujg.elementOf(ref);
+    if (!aim) throw new Error("The focus target is no longer present");
+    const at = document.activeElement;
+    const owner = aim.closest('[role="tree"], [role="menu"]');
+    if (
+      at &&
+      owner &&
+      at.closest('[role="tree"], [role="menu"]') === owner &&
+      at.matches(
+        '[role="treeitem"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]',
+      ) &&
+      aim.matches(
+        '[role="treeitem"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]',
+      )
+    )
+      return at.compareDocumentPosition(aim) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? "ArrowDown"
+        : "ArrowUp";
+    return "Tab";
+  }, target);
+}
+
+async function moveFocus(
+  page: Page,
+  target: Ref,
+  timeout: number,
+  record: (move: FocusMovement) => void,
+) {
+  const visited = new Set<string>();
+  const deadline = Date.now() + timeout;
+  let at = await focused(page);
+  while (at !== target) {
+    if (visited.has(at) || visited.size >= 80 || Date.now() >= deadline)
+      throw new Error(
+        "The target is not reachable by the generated keyboard route",
+      );
+    visited.add(at);
+    const key = await focusKey(page, target);
+    await page.keyboard.press(key);
+    at = await focused(page);
+    const description = readSnapshot(
+      await page
+        .locator(":focus")
+        .ariaSnapshot({ timeout: 500 })
+        .catch(() => ""),
+    );
+    record({ key, ...description });
+  }
+}
+
+const keyboardOn = (page: Page, timeout: number): Hand => ({
+  async pointAt() {
+    throw new Error("A keyboard cannot point at an object");
+  },
+  moveFocus: (ref, record) => moveFocus(page, ref, timeout, record),
+  async activate(ref) {
+    if (ref === undefined)
+      throw new Error("Keyboard activation requires a target");
+    await requireFocus(page, ref);
+    const space = await (
+      await handleOf(page, ref)
+    ).evaluate((node) =>
+      node.matches(
+        'input[type="checkbox"], input[type="radio"], [role="checkbox"], [role="radio"]',
+      ),
+    );
+    await page.keyboard.press(space ? "Space" : "Enter");
+  },
+  enter: (ref, value) => editText(page, ref, value),
 });
 
 const stateOf = (page: Page) =>
@@ -290,7 +416,9 @@ const stateOf = (page: Page) =>
 /** Whether `error` says that the page changed, not that something was asked wrongly. */
 const isInterrupted = (error: unknown): boolean =>
   error instanceof Error &&
-  /context was destroyed|navigat|Timeout .* exceeded/i.test(error.message);
+  /context was destroyed|Cannot find context with specified id|Timeout .* exceeded/i.test(
+    error.message,
+  );
 
 async function readOnce<T>(
   page: Page,
@@ -311,21 +439,35 @@ async function readOnce<T>(
 export type PlaywrightOptions = Readonly<{
   headless?: boolean;
   timeoutMs?: number;
+  phone?: "portrait" | "landscape";
 }>;
 
 export const playwrightExecutor = (
-  { headless = true, timeoutMs = 5000 }: PlaywrightOptions,
+  { headless = true, timeoutMs = 5000, phone }: PlaywrightOptions,
   client: Client,
   adapters: LocatorAdapters = {},
 ): Executor => ({
   async withSession(entry, work) {
     const browser = await chromium.launch({ headless });
     try {
-      const page = await browser.newPage();
+      const page = await browser.newPage(
+        phone
+          ? {
+              hasTouch: true,
+              isMobile: true,
+              viewport:
+                phone === "portrait"
+                  ? { width: 390, height: 844 }
+                  : { width: 844, height: 390 },
+              deviceScaleFactor: 2,
+            }
+          : {},
+      );
+
       await page.addInitScript(install);
       await page.goto(client.urlOf(entry));
       return await work({
-        modalities: [pointer],
+        modalities: phone ? [tap] : [pointer, keyboard],
         timeoutMs,
         async read(read) {
           try {
@@ -336,9 +478,11 @@ export const playwrightExecutor = (
           }
         },
         hand(modality) {
-          if (modality !== pointer)
-            throw new Error(`Unsupported: the modality ${modality}`);
-          return pointerOn(page, timeoutMs);
+          if (phone && modality === tap) return touchOn(page, timeoutMs);
+          if (!phone && modality === pointer) return pointerOn(page, timeoutMs);
+          if (!phone && modality === keyboard)
+            return keyboardOn(page, timeoutMs);
+          throw new Error(`Unsupported: the modality ${modality}`);
         },
       });
     } finally {

@@ -1,6 +1,8 @@
 import {
   playwrightExecutor,
   pointer,
+  keyboard,
+  tap,
   type Client,
   type LocatorAdapters,
   type Registry,
@@ -14,26 +16,37 @@ export const adapters: LocatorAdapters = {
 };
 
 /** The components that a configuration in this repository can name. */
+const requireModality = (modality: string) => () => ({
+  select(available: readonly string[]) {
+    if (!available.includes(modality))
+      throw new Error(`The executor offers no ${modality}`);
+    return modality;
+  },
+});
+
 export const registry: Registry = {
   extensions: {
     "file-manager-extension": fileManagerExtension,
     "tiles-extension": tilesExtension,
   },
   executors: {
-    playwright: ({ headless }, client: Client) =>
-      playwrightExecutor({ headless: headless !== false }, client, adapters),
+    playwright: ({ headless, phone }, client: Client) => {
+      if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
+        throw new Error("phone must be portrait or landscape");
+      return playwrightExecutor(
+        { headless: headless !== false, ...(phone ? { phone } : {}) },
+        client,
+        adapters,
+      );
+    },
   },
   clients: {
     "file-manager-client": fileManagerClient,
     "tiles-client": () => tilesClient(),
   },
   modalitySelectors: {
-    pointer: () => ({
-      select(available) {
-        if (!available.includes(pointer))
-          throw new Error("The executor offers no pointer");
-        return pointer;
-      },
-    }),
+    pointer: requireModality(pointer),
+    keyboard: requireModality(keyboard),
+    tap: requireModality(tap),
   },
 };

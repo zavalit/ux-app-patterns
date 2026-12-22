@@ -44,6 +44,21 @@ tests:
       - id: pointer
         journeys:
           rearrange: pointer
+  searched-file:
+    journeys:
+      - id: search
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web
+        resolver:
+          use: demo/search-and-select
+    inputModes:
+      - id: pointer
+        journeys:
+          search: pointer
+      - id: keyboard
+        journeys:
+          search: keyboard
   moved-file:
     journeys:
       - id: move
@@ -56,6 +71,33 @@ tests:
       - id: pointer
         journeys:
           move: pointer
+      - id: keyboard
+        journeys:
+          move: keyboard
+  searched-file-tap:
+    journeys:
+      - id: search
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone
+        resolver:
+          use: demo/search-and-select
+    inputModes:
+      - id: tap
+        journeys:
+          search: tap
+  moved-file-tap:
+    journeys:
+      - id: move
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone
+        resolver:
+          use: demo/move-and-revisit
+    inputModes:
+      - id: tap
+        journeys:
+          move: tap
 
 executors:
   web:
@@ -67,6 +109,20 @@ executors:
       options:
         baseURL: ${BASE_URL:-http://localhost:4520/}
 
+  phone:
+    use: playwright
+    options:
+      headless: ${HEADLESS:-true}
+      phone: landscape
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}
+
 modalitySelectors:
   pointer:
     use: pointer
+  keyboard:
+    use: keyboard
+  tap:
+    use: tap

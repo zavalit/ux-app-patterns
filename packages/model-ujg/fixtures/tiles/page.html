@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Tiles</title>
   <style>
     [data-tile] {
@@ -36,6 +37,14 @@
         change === "same-key" ? "1" : String(number),
       );
       element.innerHTML = '<i data-mark="off"></i> <i data-open></i>';
+      if (change.startsWith("keyboard")) {
+        // The same CustomLocator target, usable normally or deliberately removed from the tab order.
+        const button = document.createElement("button");
+        button.dataset.open = "";
+        button.textContent = "Open";
+        if (change === "keyboard-defect") button.tabIndex = -1;
+        element.querySelector("[data-open]").replaceWith(button);
+      }
       return element;
     };
     const tiles = [1, 2, 3].map(tile);
@@ -52,6 +61,17 @@
     // Reorder only when the intended neighbor is pointed at, not on page-load mouseover.
     if (change === "evade")
       tiles[1].addEventListener("pointermove", evade, { once: true });
+    // A test-only control that accepts genuine touch input in a narrow mobile viewport.
+    // A mouse click (or a script dispatching a click) must not open it.
+    let touched;
+    addEventListener("pointerdown", (event) => {
+      touched =
+        event.isTrusted &&
+        event.pointerType === "touch" &&
+        matchMedia("(pointer: coarse) and (max-width: 600px)").matches
+          ? event.target
+          : undefined;
+    });
     addEventListener("click", ({ target }) => {
       if (target.matches("[data-mark]")) {
         target.dataset.mark = "on";
@@ -63,6 +83,8 @@
         show();
       }
       if (target.matches("[data-open]")) {
+        if (change === "touch-only" && target !== touched) return;
+        if (change === "mouse-only" && target === touched) return;
         if (change === "closing") opened.remove();
         else if (change === "beside") document.body.append(opened);
         else document.body.replaceChildren(opened);

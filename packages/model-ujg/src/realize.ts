@@ -66,7 +66,7 @@ export type Take = Offer &
   }>;
 export type Resolve = Readonly<{ entry: OccurrenceId; choice: Choice }>;
 export type Performed = Description &
-  Readonly<{ kind: Action["kind"]; value?: string }>;
+  Readonly<{ kind: Action["kind"]; value?: string; key?: string }>;
 export type Named = Readonly<{ id: OccurrenceId; vertex: Id; name?: string }>;
 type Condition = Readonly<{ id: Id; standing: "observed" | "assumed" }>;
 export type Step = Readonly<{
@@ -322,16 +322,25 @@ async function perform(
   experience: Experience,
   modality: Id,
   action: Action,
-): Promise<Performed> {
+  record: (performed: Performed) => void,
+): Promise<void> {
   const hand = experience.session.hand(modality);
   const { kind, aim } = action;
   const { ref, role, name } = aim;
-  if (kind === "enter") {
+  if (kind === "focusMove") {
+    if (!hand.moveFocus) throw new Error("The modality cannot move focus");
+    await hand.moveFocus(ref, (movement) => record({ kind, ...movement }));
+  } else if (kind === "mutate") {
     await hand.enter(ref, action.value);
-    return { kind, role, name, value: action.value };
+    record({ kind, role, name, value: action.value });
+  } else if (kind === "tap") {
+    if (!hand.tap) throw new Error("The modality cannot tap");
+    await hand.tap(ref);
+    record({ kind, role, name });
+  } else {
+    await hand[kind](ref);
+    record({ kind, role, name });
   }
-  await hand[kind](ref);
-  return { kind, role, name };
 }
 
 async function during<T>(
@@ -537,7 +546,9 @@ export async function realize(
   const performed: Performed[] = [];
   const act = async () => {
     for (const action of prepared.actions)
-      performed.push(await perform(experience, prepared.modality!, action));
+      await perform(experience, prepared.modality!, action, (item) =>
+        performed.push(item),
+      );
   };
   const see = async (reading: Reading) => {
     let reached: Reached;

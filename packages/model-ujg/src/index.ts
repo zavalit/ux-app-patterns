@@ -7,6 +7,7 @@ export type {
   Session,
   View,
 } from "./executor.ts";
+export { keyboard, tap } from "./executor.ts";
 export { stayOf, staysOf, type Offer, type Stay } from "./frame.ts";
 export type { Id, Model } from "./model.ts";
 export type { Choice, Observed } from "./observe.ts";

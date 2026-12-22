@@ -3,7 +3,13 @@ import { expect, test } from "@playwright/test";
 import { setTimeout as wait } from "node:timers/promises";
 import { tilesClient } from "../fixtures/tiles.ts";
 import type { Script } from "../fixtures/script.ts";
-import type { Ref, Session } from "../src/executor.ts";
+import {
+  keyboard,
+  pointer,
+  tap,
+  type Ref,
+  type Session,
+} from "../src/executor.ts";
 import type { Offer } from "../src/frame.ts";
 import type { Model, Node } from "../src/model.ts";
 import { find, type Choice, type Observed } from "../src/observe.ts";
@@ -507,4 +513,73 @@ test("a resolver checking the requested concrete folder rejects a no-op navigati
     ),
   );
   expect(String(failure)).toContain("Requested folder was not opened");
+});
+
+test("the same CustomLocator target can be activated by either modality, but a missing tab stop is refused", async () => {
+  const script: Script = async function* (now) {
+    now = yield inTiles.establish(now, "tiles", first);
+    yield inTiles.take(now, "open");
+    return "opened";
+  };
+  const run = (change: string, mode: string) =>
+    lead(board, `${tiles}board`, tilesClient(change), script, undefined, mode);
+  for (const [change, mode] of [
+    ["keyboard", keyboard],
+    ["keyboard-defect", pointer],
+  ] as const) {
+    const steps = await run(change, mode);
+    expect(steps.at(-1)?.destination).toMatchObject({
+      vertex: `${tiles}opened`,
+    });
+  }
+  const failure = await failureOf(run("keyboard-defect", keyboard));
+  expect(failure).toBeInstanceOf(Unrealized);
+  expect(String(failure)).toContain(
+    "not reachable by the generated keyboard route",
+  );
+  const performed = (failure as Unrealized).performed;
+  expect(performed.length).toBeGreaterThan(0);
+  expect(performed.every(({ kind }) => kind === "focusMove")).toBe(true);
+});
+
+test("tap reaches a touch-only CustomLocator target in a portrait phone; mouse is not a substitute", async () => {
+  const script: Script = async function* (now) {
+    now = yield inTiles.establish(now, "tiles", first);
+    yield inTiles.take(now, "open");
+    return "opened";
+  };
+  const run = (change: string, mode: string) =>
+    lead(board, `${tiles}board`, tilesClient(change), script, undefined, mode);
+  const steps = await run("touch-only", tap);
+  expect(steps.at(-1)?.destination).toMatchObject({ vertex: `${tiles}opened` });
+  expect(steps.at(-1)?.interaction?.performed.map(({ kind }) => kind)).toEqual([
+    "tap",
+  ]);
+  expect(await failureOf(run("touch-only", pointer))).toBeInstanceOf(
+    Unrealized,
+  );
+  const failure = await failureOf(run("mouse-only", tap));
+  expect(failure).toBeInstanceOf(Unrealized);
+  expect((failure as Unrealized).performed.map(({ kind }) => kind)).toEqual([
+    "tap",
+  ]);
+});
+
+test("portrait file-manager refuses the desktop-only entry, rather than inventing the hidden navigation State", async () => {
+  const failure = await failureOf(
+    lead(
+      fileManager,
+      `${files}drive`,
+      {
+        urlOf: () => "http://localhost:4520/",
+      },
+      async function* () {
+        throw new Error("The unrecognized entry must not reach the resolver");
+      },
+      undefined,
+      tap,
+    ),
+  );
+  expect(failure).toBeInstanceOf(Refused);
+  expect(String(failure)).toContain("folder-navigation is not recognized");
 });

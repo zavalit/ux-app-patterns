@@ -25,8 +25,11 @@ try {
     break;
   }
   for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
-    for (const { test, execute } of loadSuite(pathOf(file), registry)) {
-      console.log(`\n── ${test}`);
+    for (const { test, inputMode, execute } of loadSuite(
+      pathOf(file),
+      registry,
+    )) {
+      console.log(`\n── ${test} (${inputMode})`);
       const reason = await execute(async (step) => {
         console.log(traceOf(step));
         // For the person who watches. Realization has finished by now and depends on no delay.

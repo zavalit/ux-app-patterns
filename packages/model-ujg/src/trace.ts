@@ -10,8 +10,8 @@ export function traceOf(step: Step): string {
   const { source, took, direction, conditions, interaction } = step;
   const { destination, outcome, entered } = step;
   const performed = interaction?.performed.map(
-    ({ kind, role, name, value }) =>
-      `${kind}${role ? ` ${role}` : ""}${quoted(name)}${value === undefined ? "" : ` with "${value}"`}`,
+    ({ kind, role, name, value, key }) =>
+      `${kind}${key ? ` (${key})` : ""}${role ? ` ${role}` : ""}${quoted(name)}${value === undefined ? "" : ` with "${value}"`}`,
   );
   const reached =
     "unresolved" in destination

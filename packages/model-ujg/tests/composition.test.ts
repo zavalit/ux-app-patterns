@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { registry } from "../fixtures/registry.ts";
-import { pointer, type Ref } from "../src/executor.ts";
+import { keyboard, pointer, tap, type Ref } from "../src/executor.ts";
 import { derivedFor } from "../src/interact.ts";
 import { loadModel, type Node } from "../src/model.ts";
 import { scenarioResolver } from "../src/scenario.ts";
@@ -29,7 +29,7 @@ function load(text: string) {
 }
 
 test("a suite names its components, and a wrong name or setting is an error", () => {
-  assert.equal(load(suite).length, 4);
+  assert.equal(load(suite).length, 9);
   const wrong = (from: string, to: string) => () =>
     load(suite.replace(from, to));
   assert.throws(wrong("demo/rearrange", "demo/none"), /no resolver none/);
@@ -89,6 +89,21 @@ test("pointer generation is not substituted for an unsupported modality", () => 
     { kind: "pointAt", aim },
     { kind: "activate", aim },
   ]);
+  assert.deepEqual(derivedFor(keyboard, aim, relationship, "query"), [
+    { kind: "focusMove", aim },
+    { kind: "mutate", aim, value: "query" },
+  ]);
+  assert.deepEqual(derivedFor(tap, aim, relationship, "query"), [
+    { kind: "tap", aim },
+    { kind: "mutate", aim, value: "query" },
+  ]);
+  assert.deepEqual(derivedFor(tap, aim, relationship, undefined), [
+    { kind: "tap", aim },
+  ]);
+  assert.throws(
+    () => derivedFor(tap, aim, { type: "AdjacentTransition" }, undefined),
+    /touch adjacency/,
+  );
   assert.throws(
     () => derivedFor("urn:other-modality", aim, relationship, undefined),
     /no generated materialisation/,

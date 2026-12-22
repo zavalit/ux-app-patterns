@@ -1,5 +1,6 @@
 // The demonstrations, run as they are configured.
 import { expect, test } from "@playwright/test";
+import { keyboard, pointer, tap } from "../src/executor.ts";
 import { registry } from "../fixtures/registry.ts";
 import { loadSuite, traceOf, type Step } from "../src/index.ts";
 import { pathOf } from "./support.ts";
@@ -31,6 +32,12 @@ const expected: Record<string, readonly string[]> = {
     "sort retained file",
     "filter entered file",
   ],
+  "searched-file": [
+    "entry-contents entered file",
+    "search entered pending-contents",
+    "search-completed entered established-contents",
+    "select-file entered file",
+  ],
   "moved-file": [
     "entry-contents entered file",
     "search entered pending-contents",
@@ -53,12 +60,67 @@ const expected: Record<string, readonly string[]> = {
 
 for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
   for (const run of loadSuite(pathOf(file), registry))
-    test(run.test, async () => {
+    test(`${run.test} (${run.inputMode})`, async () => {
       const steps: Step[] = [];
       await run.execute((step) => {
         steps.push(step);
       });
       expect(summary(steps), steps.map(traceOf).join("\n")).toEqual(
-        expected[run.test],
+        expected[run.test.replace(/-tap$/, "")],
       );
+      const acts = steps.flatMap((step) => step.interaction?.performed ?? []);
+      if (run.inputMode === "keyboard") {
+        expect(
+          steps
+            .filter((step) => step.interaction)
+            .every((step) => step.interaction!.modality === keyboard),
+        ).toBe(true);
+        expect(
+          acts.some(({ kind, key }) => kind === "focusMove" && key === "Tab"),
+        ).toBe(true);
+        expect(acts.some(({ kind }) => kind === "pointAt")).toBe(false);
+        if (run.test === "moved-file") {
+          for (const [relationship, key, role] of [
+            ["choose-folder", "ArrowDown", "menuitem"],
+            ["open-folder", "ArrowUp", "treeitem"],
+          ] as const) {
+            const step = steps.find(
+              ({ took }) => local(took) === relationship,
+            )!;
+            expect(step.interaction?.performed).toContainEqual(
+              expect.objectContaining({ kind: "focusMove", key, role }),
+            );
+          }
+        }
+      } else if (run.inputMode === "tap") {
+        expect(
+          steps
+            .filter((step) => step.interaction)
+            .every((step) => step.interaction!.modality === tap),
+        ).toBe(true);
+        expect(acts.some(({ kind }) => kind === "tap")).toBe(true);
+        expect(
+          acts.every(({ kind }) => kind === "tap" || kind === "mutate"),
+        ).toBe(true);
+      } else {
+        expect(
+          steps
+            .filter((step) => step.interaction)
+            .every((step) => step.interaction!.modality === pointer),
+        ).toBe(true);
+      }
+      if (
+        ["searched-file", "moved-file"].includes(run.test.replace(/-tap$/, ""))
+      ) {
+        const search = steps.find(({ took }) => local(took) === "search")!;
+        expect(search.interaction?.performed.at(-1)).toMatchObject({
+          kind: "mutate",
+          role: "searchbox",
+        });
+        expect(search.interaction?.performed.at(-1)?.value).toBeTruthy();
+        expect(
+          steps.find(({ took }) => local(took) === "search-completed")!
+            .interaction,
+        ).toBeUndefined();
+      }
     });
