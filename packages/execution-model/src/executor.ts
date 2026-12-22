@@ -1,6 +1,6 @@
 // The contract between the semantic layer and what operates a rendered interface. An executor interprets locators, owns
 // the objects they find and acts on them. It is told nothing about States, relationships or an application.
-import type { Id } from "./model.ts";
+import type { Id } from "./core.ts";
 
 export const keyboard =
   "https://ujg.specs.openuji.org/ed/ns/observability#keyboard";

@@ -1,12 +1,14 @@
 import {
-  playwrightExecutor,
-  pointer,
   keyboard,
+  pointer,
   tap,
   type Client,
+} from "@ux-app-patterns/execution-model";
+import {
+  playwrightExecutor,
   type LocatorAdapters,
-  type Registry,
-} from "../src/index.ts";
+} from "@ux-app-patterns/executor-playwright";
+import type { Registry } from "../src/index.ts";
 import { fileManagerClient, fileManagerExtension } from "./file-manager.ts";
 import { tilesClient, tilesExtension } from "./tiles.ts";
 

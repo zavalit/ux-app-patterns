@@ -1,4 +1,4 @@
-import type { Description } from "./executor.ts";
+import type { Description } from "@ux-app-patterns/execution-model";
 import {
   hasInvocation,
   isStay,

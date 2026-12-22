@@ -1,14 +1,25 @@
 // Leads one experience directly, so that a test can change the page, the resolver or the executor on its own.
 import { fileURLToPath } from "node:url";
+import {
+  pointer,
+  tap,
+  type Client,
+  type Id,
+  type Session,
+} from "@ux-app-patterns/execution-model";
+import { playwrightExecutor } from "@ux-app-patterns/executor-playwright";
+import {
+  loadModel,
+  open,
+  resolve,
+  staysOf,
+  type Model,
+  type Situation,
+  type Step,
+} from "@ux-app-patterns/model-ujg";
 import { fileEffects } from "../fixtures/file-manager.ts";
 import { adapters } from "../fixtures/registry.ts";
 import { intentsFor, scripted, type Script } from "../fixtures/script.ts";
-import { tap, type Client, type Session } from "../src/executor.ts";
-import { staysOf } from "../src/frame.ts";
-import { loadModel, type Id, type Model } from "../src/model.ts";
-import { playwrightExecutor, pointer } from "../src/playwright.ts";
-import type { Step } from "../src/realize.ts";
-import { open, resolve, type Situation } from "../src/resolve.ts";
 
 export const pathOf = (path: string) =>
   fileURLToPath(new URL(path, import.meta.url));

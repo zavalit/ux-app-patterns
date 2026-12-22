@@ -1,14 +1,15 @@
 // The file manager's own components: its address, and its experiences that express intent through the declared
 // relationships. Names of files and folders are read from the application.
+import type { Client } from "@ux-app-patterns/execution-model";
 import {
+  evaluate,
+  situationOf,
   staysOf,
-  type Client,
-  type ModelExtension,
+  type EffectVerifier,
   type Observed,
   type Situation,
-} from "../src/index.ts";
-import { evaluate, situationOf } from "../src/observe.ts";
-import type { EffectVerifier } from "../src/realize.ts";
+} from "@ux-app-patterns/model-ujg";
+import type { ModelExtension } from "../src/index.ts";
 import { intentsFor, scripted, type Script } from "./script.ts";
 
 const prefix = "urn:ux-app-patterns:file-manager:";

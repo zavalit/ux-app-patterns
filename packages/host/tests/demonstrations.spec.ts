@@ -1,8 +1,9 @@
 // The demonstrations, run as they are configured.
 import { expect, test } from "@playwright/test";
-import { keyboard, pointer, tap } from "../src/executor.ts";
+import { keyboard, pointer, tap } from "@ux-app-patterns/execution-model";
+import { traceOf, type Step } from "@ux-app-patterns/model-ujg";
+import { loadSuite } from "../src/index.ts";
 import { registry } from "../fixtures/registry.ts";
-import { loadSuite, traceOf, type Step } from "../src/index.ts";
 import { pathOf } from "./support.ts";
 
 const local = (id: string) => id.slice(id.lastIndexOf(":") + 1);

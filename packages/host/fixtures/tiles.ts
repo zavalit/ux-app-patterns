@@ -1,4 +1,5 @@
-import type { Client, ModelExtension } from "../src/index.ts";
+import type { Client } from "@ux-app-patterns/execution-model";
+import type { ModelExtension } from "../src/index.ts";
 import { intentsFor, scripted } from "./script.ts";
 
 const { take, establish } = intentsFor("urn:ux-app-patterns:tiles:");

@@ -1,11 +1,15 @@
 // Recognition constructs the affected occurrence subtree directly. It never produces a second semantic tree.
-import type { ModalitySelector, Session, View } from "./executor.ts";
-import type { Check } from "./observation.ts";
-import type {
-  PhysicalStep,
-  RelationshipMaterialisation,
-} from "./materialisation.ts";
-import { awaitRead, during, Missing } from "./reading.ts";
+import {
+  awaitRead,
+  during,
+  Missing,
+  type Check,
+  type ModalitySelector,
+  type PhysicalStep,
+  type RelationshipMaterialisation,
+  type Session,
+  type View,
+} from "@ux-app-patterns/execution-model";
 import {
   empty,
   entryFor,

@@ -1,5 +1,5 @@
 // One occurrence table. A parent is a current State occurrence, not a model node.
-import type { Ref } from "./executor.ts";
+import type { Ref } from "@ux-app-patterns/execution-model";
 import {
   assertNever,
   collectionOf,

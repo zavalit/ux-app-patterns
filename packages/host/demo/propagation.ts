@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { loadSuite, traceOf, type Materialisation } from "../src/index.ts";
+import type { Materialisation } from "@ux-app-patterns/execution-model";
+import { traceOf } from "@ux-app-patterns/model-ujg";
+import { loadSuite } from "../src/index.ts";
 import { registry } from "../fixtures/registry.ts";
 
 process.env.HEADLESS ??= "false";

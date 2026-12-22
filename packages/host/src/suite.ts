@@ -2,18 +2,28 @@
 // transitions, members or Conditions.
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
-import { parse } from "yaml";
-import type { Client, Executor, ModalitySelector } from "./executor.ts";
-import { loadModel, defaultEntryOf, type Id, type Model } from "./model.ts";
 import {
   executeMaterialisation,
+  type Check,
+  type Client,
+  type Executor,
+  type Id,
   type Materialisation,
+  type ModalitySelector,
   type RelationshipMaterialisation,
-} from "./materialisation.ts";
-import type { Check } from "./observation.ts";
-import type { EffectVerifier, Step } from "./realize.ts";
-import { open, resolve, type Resolver } from "./resolve.ts";
-import { scenarioResolver } from "./scenario.ts";
+} from "@ux-app-patterns/execution-model";
+import {
+  defaultEntryOf,
+  loadModel,
+  open,
+  resolve,
+  scenarioResolver,
+  type EffectVerifier,
+  type Model,
+  type Resolver,
+  type Step,
+} from "@ux-app-patterns/model-ujg";
+import { parse } from "yaml";
 
 type Settings = Readonly<Record<string, unknown>>;
 type Component = Readonly<{ use: string; options: Settings }>;

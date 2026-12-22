@@ -1,5 +1,5 @@
 // A generated execution artifact. Not an authored Operability declaration or a semantic continuation.
-import type { Id } from "./model.ts";
+import type { Id } from "./core.ts";
 import {
   gesture,
   type Gesture,

@@ -3,11 +3,22 @@ import { expect, test } from "@playwright/test";
 import { setTimeout as wait } from "node:timers/promises";
 import { tilesClient } from "../fixtures/tiles.ts";
 import type { Script } from "../fixtures/script.ts";
-import { keyboard, pointer, tap, type Session } from "../src/executor.ts";
-import type { Offer } from "../src/frame.ts";
-import type { Model, Node } from "../src/model.ts";
-import { find, type Choice, type Observed } from "../src/observe.ts";
-import { Refused, Unrealized } from "../src/realize.ts";
+import {
+  keyboard,
+  pointer,
+  tap,
+  type Session,
+} from "@ux-app-patterns/execution-model";
+import {
+  find,
+  Refused,
+  Unrealized,
+  type Choice,
+  type Model,
+  type Node,
+  type Observed,
+  type Offer,
+} from "@ux-app-patterns/model-ujg";
 import {
   board,
   files,

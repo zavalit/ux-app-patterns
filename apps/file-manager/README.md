@@ -20,7 +20,7 @@ validate_app(ROOT / "apps/file-manager")
 PY
 ```
 
-Browser materialisation tests live in `packages/model-ujg/tests`.
+Browser materialisation tests live in `packages/host/tests`.
 
 The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the [pinned ED revision](../../vendor/ujg-ed/README.md).
 
@@ -75,7 +75,7 @@ The Graph still describes Details and the other row-menu commands. Revealing a c
 
 ### Portable execution (Checkpoint 2)
 
-`pnpm demo:materialisation` generates one JSON artifact per configured file-manager run in `.materialisations/`, closes its discovery session and executes the saved file in a fresh session. `HEADLESS=true pnpm demo:materialisation` runs without a visible browser. To execute the existing files without discovering another route, use `pnpm --filter @ux-app-patterns/model-ujg demo --verify` (the file-manager must have been built). The execution API itself needs only an executor and the artifact.
+`pnpm demo:materialisation` generates one JSON artifact per configured file-manager run in `.materialisations/`, closes its discovery session and executes the saved file in a fresh session. `HEADLESS=true pnpm demo:materialisation` runs without a visible browser. To execute the existing files without discovering another route, use `pnpm --filter @ux-app-patterns/host demo --verify` (the file-manager must have been built). The execution API itself needs only an executor and the artifact.
 
 Each relationship identifies its modeled source and recognized destination, with pre- and post-observations and actual physical steps. Move kinds are platform-neutral (including focus moves), activation uses the concrete modality profile, and MutationStep carries the actual input value. The search Pending observation is required while input is being performed or immediately afterwards; the subsequent ApplicationTransition has no input. Ambiguous targets are refused, not re-selected. Indistinguishable custom-locator tiles remain a live-only demonstration; an explicitly unique CustomLocator can be executed from JSON.
 

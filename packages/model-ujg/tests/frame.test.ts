@@ -1,7 +1,8 @@
 // The Frame has one occurrence table. The semantic probes exercise recognition and retention.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Ref } from "../src/executor.ts";
+import { fileURLToPath } from "node:url";
+import type { Ref } from "@ux-app-patterns/execution-model";
 import {
   isStay,
   permittedIn,
@@ -14,7 +15,14 @@ import {
   type Occurrence,
   type Edit,
 } from "../src/frame.ts";
-import { files, fileManager as model } from "./support.ts";
+import { loadModel } from "../src/model.ts";
+
+const files = "urn:ux-app-patterns:file-manager:";
+const model = loadModel(
+  fileURLToPath(
+    new URL("../../../apps/file-manager/model/model.yamlld", import.meta.url),
+  ),
+);
 
 function opened(waiting = false, member?: Member): Frame {
   const item = (

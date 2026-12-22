@@ -1,5 +1,5 @@
 // An observation is a predicate over a rendered interface, not a semantic state or a record of past evidence.
-import { assertNever, type Id } from "./model.ts";
+import { assertNever, type Id } from "./core.ts";
 import type { Query, PortableQuery, Ref, View } from "./executor.ts";
 
 export type Predicate<Q = Query> = Readonly<{

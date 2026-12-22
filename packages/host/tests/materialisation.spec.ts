@@ -6,12 +6,12 @@ import { inTiles } from "./support.ts";
 import { registry } from "../fixtures/registry.ts";
 import {
   executeMaterialisation,
-  loadSuite,
-  playwrightExecutor,
-  type Materialisation,
   type Executor,
+  type Materialisation,
   type Session,
-} from "../src/index.ts";
+} from "@ux-app-patterns/execution-model";
+import { playwrightExecutor } from "@ux-app-patterns/executor-playwright";
+import { loadSuite } from "../src/index.ts";
 import { pathOf } from "./support.ts";
 
 const runs = loadSuite(pathOf("../../../mesh.yaml"), registry);

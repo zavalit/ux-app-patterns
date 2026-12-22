@@ -3,9 +3,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNever, type Id } from "@ux-app-patterns/execution-model";
 import { parse } from "yaml";
-
-export type Id = string;
+export { assertNever, type Id } from "@ux-app-patterns/execution-model";
 
 type Guarded = { condition?: Id; command?: Id; effect?: Id };
 type Directed = Guarded & { from: Id; to: Id; toEntry?: Id; fromExit?: Id };
@@ -185,10 +185,6 @@ export function entriesInto(
   const { entries = [], defaultEntry } = nodeOf(model, journey, "Journey");
   if (toEntry && entries.includes(toEntry)) return [toEntry];
   return defaultEntry ? [defaultEntry] : entries;
-}
-
-export function assertNever(value: never, context = "Unexpected value"): never {
-  throw new Error(`${context}: ${JSON.stringify(value)}`);
 }
 
 export type Direction = "forward" | "backward";

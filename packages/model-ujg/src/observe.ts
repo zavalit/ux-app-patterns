@@ -2,19 +2,18 @@
 import {
   address,
   holds,
+  Missing,
+  NotPortable,
   observe,
   project,
   type Check,
+  type Description,
+  type PortableQuery,
   type Predicate,
-  NotPortable,
-} from "./observation.ts";
-import type {
-  Description,
-  PortableQuery,
-  Query,
-  Ref,
-  View,
-} from "./executor.ts";
+  type Query,
+  type Ref,
+  type View,
+} from "@ux-app-patterns/execution-model";
 import {
   entryFor,
   isStay,
@@ -43,7 +42,6 @@ import {
   type Node,
 } from "./model.ts";
 
-import { Missing } from "./reading.ts";
 export class NotRecognized extends Missing {}
 type Scope = ReadonlyMap<Id, Ref>;
 export type Reading = Readonly<{

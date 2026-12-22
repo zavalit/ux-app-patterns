@@ -93,5 +93,5 @@ def validate_app(app):
 
 
 if __name__ == "__main__":
-    for app in [*sorted((ROOT / "apps").iterdir()), ROOT / "packages/model-ujg/fixtures/tiles"]:
+    for app in [*sorted((ROOT / "apps").iterdir()), ROOT / "packages/host/fixtures/tiles"]:
         validate_app(app)

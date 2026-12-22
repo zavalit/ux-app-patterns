@@ -199,11 +199,44 @@ importers:
         specifier: 5.8.1
         version: 5.8.1
 
-  packages/model-ujg:
+  packages/execution-model: {}
+
+  packages/executor-playwright:
     dependencies:
       '@playwright/test':
         specifier: 1.64.1
         version: 1.64.1
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
+  packages/host:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../executor-playwright
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.1
+        version: 1.64.1
+
+  packages/model-ujg:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
       yaml:
         specifier: 2.9.1
         version: 2.9.1

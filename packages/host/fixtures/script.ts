@@ -1,5 +1,10 @@
 // Lets a resolver be written as one passage: each `yield` gives an intent and receives the situation it led to.
-import type { Intent, Resolver, Situation, Take } from "../src/index.ts";
+import type {
+  Intent,
+  Resolver,
+  Situation,
+  Take,
+} from "@ux-app-patterns/model-ujg";
 
 export type Script = (
   start: Situation,

@@ -1,20 +1,21 @@
 // Derive the modality interaction from a selected, already recognized object.
 import {
+  address,
+  assertNever,
+  awaitRead,
   gesture,
-  type Gesture,
   keyboard,
   pointer,
   tap,
   type Description,
+  type Gesture,
   type Hand,
+  type Id,
+  type PhysicalStep,
   type PortableQuery,
-  type Session,
   type Ref,
-} from "./executor.ts";
-import { assertNever, type Id } from "./model.ts";
-import { address } from "./observation.ts";
-import { awaitRead } from "./reading.ts";
-import type { PhysicalStep } from "./materialisation.ts";
+  type Session,
+} from "@ux-app-patterns/execution-model";
 
 export type Selected = Description &
   Readonly<{ ref: Ref; target?: readonly PortableQuery[] | undefined }>;

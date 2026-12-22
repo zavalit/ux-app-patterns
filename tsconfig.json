@@ -18,5 +18,11 @@
     "tests/**/*.ts",
     "playwright.config.ts"
   ],
-  "exclude": ["**/node_modules", "packages/model-ujg"]
+  "exclude": [
+    "**/node_modules",
+    "packages/execution-model",
+    "packages/executor-playwright",
+    "packages/model-ujg",
+    "packages/host"
+  ]
 }
