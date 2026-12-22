@@ -7,7 +7,7 @@ import { parse } from "yaml";
 
 export type Id = string;
 
-type Guarded = { condition?: Id; command?: Id };
+type Guarded = { condition?: Id; command?: Id; effect?: Id };
 type Directed = Guarded & { from: Id; to: Id; toEntry?: Id; fromExit?: Id };
 
 /** The properties this package reads of each type. */

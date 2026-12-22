@@ -1,10 +1,13 @@
 // All observation is local to one executor read. No listing or binding alias is persisted.
 import type { Description, Query, Ref, View } from "./executor.ts";
 import {
+  isStay,
   presentationOf,
   sameMember,
   stayOf,
   type Frame,
+  type Entry,
+  type Occurrence,
   type Member,
   type OccurrenceId,
   type Stay,
@@ -95,7 +98,7 @@ export type Outcome = "holds" | "fails" | "unknown";
 
 export type Context = Readonly<{
   scope: Scope;
-  roots: ReadonlyMap<Id, readonly Ref[]>;
+  roots: ReadonlyMap<Id, () => Promise<readonly Ref[]>>;
 }>;
 export const alone: Context = { scope: new Map(), roots: new Map() };
 
@@ -214,14 +217,19 @@ export async function candidates(
   return (await view.arrange([...found.keys()])).map((ref) => found.get(ref)!);
 }
 
-export function extend(context: Context, candidate: Candidate): Context {
+export function extend(
+  context: Context,
+  candidate: Candidate,
+  around?: (scope: Scope) => Promise<readonly Ref[]>,
+): Context {
   const { member } = candidate;
   const scope = new Map(context.scope);
   for (const binding of candidate.bindings)
     for (const locator of binding.locators) scope.set(locator, member.ref);
+  const roots = around ? () => around(scope) : async () => [member.ref];
   return {
     scope,
-    roots: new Map([...context.roots, [member.collection, [member.ref]]]),
+    roots: new Map([...context.roots, [member.collection, roots]]),
   };
 }
 
@@ -238,33 +246,34 @@ export async function situationOf(
     const candidate = found.find((item) => sameMember(item.member, member));
     if (!candidate)
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
-    context = extend(context, candidate);
     // A composite's authored child States can occupy separate physical regions.
-    // Include only current, directly owned States of a uniquely recognized member;
-    // never attach an independent region to one of several repeated candidates.
-    if (
+    // Look at them only when a scoped Condition or command needs them.
+    const composite =
       found.length === 1 &&
-      reading.model.nodes.get(stay.vertex)?.type === "CompositeState"
-    ) {
-      const roots = [candidate.member.ref];
-      for (const child of frame.items)
-        if (
-          child.parent === stay.id &&
-          !child.invocation &&
-          "vertex" in child &&
-          !child.member
-        )
-          for (const { refs } of await matches(
-            reading,
-            child.vertex,
-            context.scope,
-          ))
-            roots.push(...refs);
-      context = {
-        ...context,
-        roots: new Map([...context.roots, [member.collection, roots]]),
-      };
-    }
+      reading.model.nodes.get(stay.vertex)?.type === "CompositeState";
+    context = extend(
+      context,
+      candidate,
+      composite
+        ? async (scope) => {
+            const roots = [candidate.member.ref];
+            for (const child of frame.items)
+              if (
+                child.parent === stay.id &&
+                !child.invocation &&
+                isStay(child) &&
+                !child.member
+              )
+                for (const { refs } of await matches(
+                  reading,
+                  child.vertex,
+                  scope,
+                ))
+                  roots.push(...refs);
+            return roots;
+          }
+        : undefined,
+    );
   }
   return context;
 }
@@ -308,7 +317,7 @@ export async function evaluate(
     "ObservableCondition",
   );
   if (node.type !== "ObservableCondition") return "unknown";
-  const roots = context.roots.get(node.collection);
+  const roots = await context.roots.get(node.collection)?.();
   if (!roots) return "unknown";
   let outcome: Outcome = "holds";
   for (const locator of node.locators) {
@@ -389,7 +398,10 @@ async function scopedRefs(
   const member = stayOf(frame, source).member;
   return member &&
     locators.some((id) => isOf(reading.model.nodes.get(id), "CustomLocator"))
-    ? reading.view.inside(refs, context.roots.get(member.collection) ?? [])
+    ? reading.view.inside(
+        refs,
+        (await context.roots.get(member.collection)?.()) ?? [],
+      )
     : refs;
 }
 
@@ -421,4 +433,52 @@ export async function affordancesOf(
       });
   }
   return [...result.values()];
+}
+
+// Recognize just this entry, using the same scoped locators as member selection everywhere else.
+export async function arrive(
+  reading: Reading,
+  entry: Entry,
+  context: Context,
+  fresh: () => OccurrenceId,
+  choice?: Choice,
+  current?: Member,
+  accepts?: (member: Member) => boolean,
+): Promise<{ at: Occurrence; context: Context }> {
+  const { model } = reading;
+  const { target, entry: journeyEntry, ...location } = entry;
+  const at = { ...location, id: fresh(), slot: entry.slot ?? fresh() };
+  let vertex = target;
+  if (isOf(model.nodes.get(target), "StateCollection")) {
+    const found = (await candidates(reading, target, context)).filter(
+      ({ member }) => !accepts || accepts(member),
+    );
+    const selected = await choose(
+      reading,
+      context,
+      target,
+      found,
+      current,
+      choice,
+    );
+    if (selected)
+      return {
+        at: { ...at, vertex: selected.member.state, member: selected.member },
+        context: extend(context, selected),
+      };
+    const { emptyState } = nodeOf(model, target, "StateCollection");
+    if (found.length && !current && !accepts && journeyEntry)
+      return {
+        at: { ...at, entry: journeyEntry, collection: target },
+        context,
+      };
+    if (found.length || accepts || !emptyState)
+      throw new NotRecognized(
+        `${target} does not show a unique permitted destination`,
+      );
+    vertex = emptyState;
+  }
+  if (!(await matches(reading, vertex, context.scope)).length)
+    throw new NotRecognized(`${vertex} is not recognized`);
+  return { at: { ...at, vertex }, context };
 }

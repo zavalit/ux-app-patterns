@@ -137,6 +137,7 @@ export type Edit = Readonly<{
   remove?: Occurrence;
   into: Entry;
   retain?: true;
+  accepts?: (member: Member) => boolean;
 }>;
 export type Return = Readonly<{ remove: Occurrence; resume: Stay }>;
 export function entryFor(
@@ -164,13 +165,26 @@ export function route(model: Model, frame: Frame, offer: Offer): Edit | Return {
         throw new Error("Unsupported: exit outside an invocation");
       return { remove: source, resume: stayOf(frame, source.parent) };
     }
+    const member = source.member;
+    const within =
+      member && (edge.to === source.vertex || edge.to === member.collection);
+    if (!within && collectionOf(model, edge.to))
+      throw new Error("The relationship names a member State without a member");
+    const different =
+      within &&
+      collectionOf(model, source.vertex)?.memberTransitions?.includes(edge.id);
     return {
       remove: source,
       into: {
         ...location(source),
-        target: edge.to,
+        target: within ? member.collection : edge.to,
         entry: "toEntry" in edge ? edge.toEntry : undefined,
       },
+      ...(within &&
+        edge.type !== "AdjacentTransition" && {
+          accepts: (candidate: Member) =>
+            sameMember(candidate, member) !== Boolean(different),
+        }),
     };
   }
   if (!edge.toEntry) throw new Error("Unsupported: open destination entry");

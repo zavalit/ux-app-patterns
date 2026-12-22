@@ -8,7 +8,7 @@ const named = ({ id, vertex, name }: Named) =>
 
 export function traceOf(step: Step): string {
   const { source, took, direction, conditions, interaction } = step;
-  const { destination, outcome, entered } = step;
+  const { destination, outcome, entered, effect } = step;
   const performed = interaction?.performed.map(
     ({ kind, role, name, value, key }) =>
       `${kind}${key ? ` (${key})` : ""}${role ? ` ${role}` : ""}${quoted(name)}${value === undefined ? "" : ` with "${value}"`}`,
@@ -29,6 +29,7 @@ export function traceOf(step: Step): string {
     ...conditions.map(({ id, standing }) => `      ${standing}: ${local(id)}`),
     `  → ${performed ? `${performed.join(", ")} (derived)` : "no interaction"}`,
     `  → recognized: ${reached}`,
+    ...(effect ? [`  → effect ${effect.standing}: ${local(effect.id)}`] : []),
     `  → ${outcome}: ${occurrences.map(named).join(", ") || "an unresolved entry"}`,
   ].join("\n");
 }

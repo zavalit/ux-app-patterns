@@ -1,5 +1,6 @@
 // Leads one experience directly, so that a test can change the page, the resolver or the executor on its own.
 import { fileURLToPath } from "node:url";
+import { fileEffects } from "../fixtures/file-manager.ts";
 import { adapters } from "../fixtures/registry.ts";
 import { intentsFor, scripted, type Script } from "../fixtures/script.ts";
 import { tap, type Client, type Session } from "../src/executor.ts";
@@ -40,7 +41,12 @@ export async function lead(
     client,
     adapters,
   ).withSession(journey, async (session) => {
-    const experience = { model, session: change(session), modality };
+    const experience = {
+      model,
+      session: change(session),
+      modality,
+      effects: fileEffects,
+    };
     const frame = await open(experience, journey);
     await resolve(experience, scripted(script), frame, (step) => {
       steps.push(step);

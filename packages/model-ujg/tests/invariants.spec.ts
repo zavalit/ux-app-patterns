@@ -281,7 +281,9 @@ test("a destination that was shown before the interaction is not reached by it",
     const failure = await failureOf(takeFromTile("invoke", "closing", model));
     expect(failure).toBeInstanceOf(Unrealized);
     expect((failure as Unrealized).performed).toHaveLength(2);
-    expect(String(failure)).toContain("opened is not recognized");
+    expect(String(failure)).toMatch(
+      /opened is not recognized|temporary destination was not observed/,
+    );
   }
 });
 
@@ -396,8 +398,19 @@ test("a child folder row reaches the collection member recognized by the destina
       selected = row?.name;
       return row;
     });
-    now = yield inFiles.take(now, "open-child-folder");
-    now = yield inFiles.take(now, "open-parent-folder");
+    now = yield inFiles.take(now, "open-child-folder", {
+      choice: {
+        collection: files + "folders",
+        pick: (members) => members.find(({ name }) => name === selected),
+      },
+    });
+    now = yield inFiles.take(now, "open-parent-folder", {
+      choice: {
+        collection: files + "folders",
+        pick: (members) =>
+          members.find(({ member }) => member.ref === original),
+      },
+    });
     expect(stayAt(now, files + "folder")!.member?.ref).toBe(original);
     return "";
   });
@@ -445,6 +458,11 @@ test("tree navigation replaces only the browsed member and its descendants", asy
           requested = picked?.ref;
           return picked;
         },
+        choice: {
+          collection: files + "folders",
+          pick: (members) =>
+            members.find(({ member }) => member.ref === requested),
+        },
       });
       const reached = stayAt(now, files + "folder")!;
       expect(requested).toBeTruthy();
@@ -471,6 +489,11 @@ test("tree navigation replaces only the browsed member and its descendants", asy
       const current = now;
       now = yield inFiles.take(now, "open-folder", {
         through: (objects) => objects.find(({ ref }) => ref === requested),
+        choice: {
+          collection: files + "folders",
+          pick: (members) =>
+            members.find(({ member }) => member.ref === requested),
+        },
       });
       expect(now.frame).toEqual(current.frame);
       return "";
@@ -484,35 +507,120 @@ test("tree navigation replaces only the browsed member and its descendants", asy
   expect(steps.at(-1)?.outcome).toBe("retained");
 });
 
-test("a resolver checking the requested concrete folder rejects a no-op navigation", async () => {
-  const failure = await failureOf(
-    leadFiles(
+// A command and the destination it intends are chosen explicitly from modeled objects.
+test("a folder command cannot succeed at the previous folder; delayed navigation is awaited", async () => {
+  for (const delay of [undefined, 180]) {
+    let count = 0;
+    let requested: Ref | undefined;
+    let navigation: Promise<void> | undefined;
+    const run = leadFiles(
       async function* (now) {
-        const folder = stayAt(now, files + "folder")!;
-        let target: Ref | undefined;
+        const current = stayAt(now, files + "folder")!;
         now = yield inFiles.take(now, "open-folder", {
           through: (objects) => {
             const picked = objects.find(
-              ({ ref }) => ref !== folder.member?.ref,
+              ({ ref }) => ref !== current.member?.ref,
             );
-            target = picked?.ref;
+            requested = picked?.ref;
             return picked;
           },
+          choice: {
+            collection: files + "folders",
+            pick: (members) =>
+              members.find(({ member }) => member.ref === requested),
+          },
         });
-        if (stayAt(now, files + "folder")?.member?.ref !== target)
-          throw new Error("Requested folder was not opened");
+        return ""; // The resolver does not verify the destination on behalf of the core.
+      },
+      (session) => ({
+        ...session,
+        hand: (modality) => {
+          const hand = session.hand(modality);
+          return {
+            ...hand,
+            activate: async (ref) => {
+              count++;
+              if (delay !== undefined)
+                navigation = wait(delay).then(() => hand.activate(ref));
+            },
+          };
+        },
+      }),
+    );
+    if (delay === undefined) {
+      const failure = await failureOf(run);
+      expect(failure).toBeInstanceOf(Unrealized);
+      expect(String(failure)).toContain("qualifies");
+    } else {
+      const [step] = await run;
+      await navigation;
+      expect(step?.outcome).toBe("entered");
+      expect(step?.destination).toMatchObject({ vertex: files + "folder" });
+    }
+    expect(count).toBe(1);
+  }
+});
+
+test("a command selection alone is not a collection destination choice", async () => {
+  let gestures = 0;
+  const failure = await failureOf(
+    leadFiles(
+      async function* (now) {
+        yield inFiles.take(now, "open-folder", {
+          through: (objects) => objects[0],
+        });
         return "";
       },
       (session) => ({
         ...session,
         hand: (modality) => ({
           ...session.hand(modality),
-          activate: async () => {},
+          pointAt: async () => {
+            gestures++;
+          },
+          activate: async () => {
+            gestures++;
+          },
         }),
       }),
     ),
   );
-  expect(String(failure)).toContain("Requested folder was not opened");
+  expect(failure).toBeInstanceOf(Refused);
+  expect(String(failure)).toContain(
+    "Choose the intended collection destination",
+  );
+  expect(gestures).toBe(0);
+});
+
+test("a declared selection effect is verified before accepting the next Frame", async () => {
+  const script: Script = async function* (now) {
+    now = yield inFiles.establish(now, "folder-contents", (members) =>
+      members.find(({ state }) => state === files + "file"),
+    );
+    now = yield inFiles.take(now, "select-file");
+    yield inFiles.take(now, "deselect-file");
+    return "";
+  };
+  const [, selected, deselected] = await leadFiles(script);
+  expect(selected?.effect).toEqual({
+    id: files + "selection-addition",
+    standing: "verified",
+  });
+  expect(deselected?.effect).toEqual({
+    id: files + "selection-removal",
+    standing: "verified",
+  });
+  const failure = await failureOf(
+    leadFiles(script, (session) => ({
+      ...session,
+      hand: (modality) => ({
+        ...session.hand(modality),
+        activate: async () => {},
+      }),
+    })),
+  );
+  expect(failure).toBeInstanceOf(Unrealized);
+  expect(String(failure)).toContain("selection-addition was not verified");
 });
 
 test("the same CustomLocator target can be activated by either modality, but a missing tab stop is refused", async () => {

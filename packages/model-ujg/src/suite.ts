@@ -5,7 +5,7 @@ import { dirname, resolve as resolvePath } from "node:path";
 import { parse } from "yaml";
 import type { Client, Executor, ModalitySelector } from "./executor.ts";
 import { loadModel, defaultEntryOf, type Id, type Model } from "./model.ts";
-import type { Step } from "./realize.ts";
+import type { EffectVerifier, Step } from "./realize.ts";
 import { open, resolve, type Resolver } from "./resolve.ts";
 import { scenarioResolver } from "./scenario.ts";
 
@@ -21,6 +21,7 @@ export type ResolverFactory = (model: Model, settings: Settings) => Resolver;
 /** What an extension adds to the model binding. */
 export type ModelExtension = Readonly<{
   resolvers: Readonly<Record<string, ResolverFactory>>;
+  effects?: Readonly<Record<Id, EffectVerifier>>;
 }>;
 
 /** The components that `use` can name. */
@@ -138,6 +139,13 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
     }),
   );
   binding.end();
+  const effects: Record<Id, EffectVerifier> = {};
+  for (const extension of Object.values(extensions))
+    for (const [id, verifier] of Object.entries(extension.effects ?? {})) {
+      if (Object.hasOwn(effects, id))
+        throw new Error(`Two verifiers for ${id}`);
+      effects[id] = verifier;
+    }
 
   const executors = Object.fromEntries(
     suite
@@ -226,7 +234,7 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
             inputMode,
             execute: (record) =>
               executor.withSession(entry, async (session) => {
-                const experience = { model, session, modality };
+                const experience = { model, session, modality, effects };
                 const frame = await open(experience, select);
                 return resolve(experience, createResolver(), frame, record);
               }),

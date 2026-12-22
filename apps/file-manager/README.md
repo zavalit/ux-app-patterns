@@ -59,7 +59,9 @@ On narrow screens the folder tree and the storage meter are not exposed until Fo
 
 ### Generated materialisation
 
-The demos use the resolver's semantic intent, the Graph Command and its ObservationBindings to derive gestures. No authored Operability sequence is required for a visible command. Folder row, tree, overview and chooser commands expose their own affordances. The selected folder is recognized through its existing locator after the action.
+The demos use the resolver's semantic intent, the Graph Command and its ObservationBindings to derive gestures. No authored Operability sequence is required for a visible command. Folder row, tree, overview and chooser commands expose their own affordances. The selected folder is recognized through its existing locator after the action. An explicit command-object choice entering a collection must also specify the intended member choice; recognition of the old folder is not success. Retention is decided only after that destination is recognized. For example, the move-and-revisit resolver uses the observed reference of the original tree item, not an invented key.
+
+Selection addition and removal have fixture-level effect verifiers using the modeled ObservableConditions. The core merely calls the verifier and reports its outcome; it does not interpret file-manager effects. A declared effect without a verifier is explicitly reported as unverified, including membership change: seeing a row with the same name in another folder does not prove file identity.
 
 `searched-file` and `moved-file` each run with pointer and keyboard in `mesh.yaml`. The same resolver selects the same modeled relationships and reads the search value from a recognized file. Pointer reaches the text control by hover and click; keyboard reaches it by actual focus movement. Both edit text using keyboard input and verify the resulting value. The search must actually recognize Pending and then the results; the application transition performs no gesture. The trace lists each focus-moving key, the object reached and the generated mutation. These are execution records, not authored Operability documents.
 

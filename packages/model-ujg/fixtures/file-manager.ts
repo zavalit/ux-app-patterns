@@ -7,6 +7,8 @@ import {
   type Observed,
   type Situation,
 } from "../src/index.ts";
+import { evaluate, situationOf } from "../src/observe.ts";
+import type { EffectVerifier } from "../src/realize.ts";
 import { intentsFor, scripted, type Script } from "./script.ts";
 
 const prefix = "urn:ux-app-patterns:file-manager:";
@@ -118,6 +120,11 @@ const moveAndRevisit: Script = async function* (now) {
   const target = await nameAt(now, "destination", "binding-chosen-destination");
   now = yield take(now, "commit-move", {
     assuming: [`${prefix}destination-available`],
+    choice: {
+      collection: prefix + "folders",
+      pick: (members) =>
+        members.find(({ member }) => member.ref === originalFolder),
+    },
   });
   if ((await namesOf(now)).includes(name))
     throw new Error(`${origin} still shows ${name}`);
@@ -128,7 +135,12 @@ const moveAndRevisit: Script = async function* (now) {
       pick: (options) => options.find((option) => option.name === target),
     },
   });
-  now = yield take(now, "choose-folder");
+  now = yield take(now, "choose-folder", {
+    choice: {
+      collection: prefix + "folders",
+      pick: (members) => members.find((item) => item.name === target),
+    },
+  });
   if ((await nameAt(now, "folder", "binding-current-folder")) !== target)
     throw new Error("The requested destination folder was not opened");
   if (!(await namesOf(now)).includes(name))
@@ -137,6 +149,11 @@ const moveAndRevisit: Script = async function* (now) {
   now = yield take(now, "open-folder", {
     through: (folders) =>
       folders.find((folder) => folder.ref === originalFolder),
+    choice: {
+      collection: prefix + "folders",
+      pick: (members) =>
+        members.find(({ member }) => member.ref === originalFolder),
+    },
   });
   if (
     staysOf(now.frame).find(({ vertex }) => vertex === prefix + "folder")
@@ -148,7 +165,22 @@ const moveAndRevisit: Script = async function* (now) {
   return `${target} shows a file called ${name}, and ${origin} no longer does`;
 };
 
+const verifySelection =
+  (condition: string): EffectVerifier =>
+  async (reading, frame, at) =>
+    evaluate(
+      reading,
+      prefix + condition,
+      await situationOf(reading, frame, at.id),
+    );
+
+export const fileEffects = {
+  [prefix + "selection-addition"]: verifySelection("selected-file"),
+  [prefix + "selection-removal"]: verifySelection("unselected-file"),
+};
+
 export const fileManagerExtension = (): ModelExtension => ({
+  effects: fileEffects,
   resolvers: {
     "cancel-neighbor-move": () => scripted(cancelNeighborMove),
     rearrange: () => scripted(rearrange),

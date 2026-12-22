@@ -69,6 +69,14 @@ for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
         expected[run.test.replace(/-tap$/, "")],
       );
       const acts = steps.flatMap((step) => step.interaction?.performed ?? []);
+      if (run.test.startsWith("moved-file")) {
+        expect(
+          steps.find((step) => local(step.took) === "commit-move")?.effect,
+        ).toEqual({
+          id: "urn:ux-app-patterns:file-manager:membership-change",
+          standing: "unverified",
+        });
+      }
       if (run.inputMode === "keyboard") {
         expect(
           steps
