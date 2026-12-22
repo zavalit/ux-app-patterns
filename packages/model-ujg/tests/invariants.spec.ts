@@ -3,14 +3,15 @@ import { expect, test } from "@playwright/test";
 import { setTimeout as wait } from "node:timers/promises";
 import { tilesClient } from "../fixtures/tiles.ts";
 import type { Script } from "../fixtures/script.ts";
-import type { Session } from "../src/executor.ts";
+import type { Ref, Session } from "../src/executor.ts";
 import type { Offer } from "../src/frame.ts";
 import type { Model, Node } from "../src/model.ts";
-import type { Choice, Observed } from "../src/observe.ts";
+import { find, type Choice, type Observed } from "../src/observe.ts";
 import { Refused, Unrealized } from "../src/realize.ts";
 import {
   board,
   files,
+  fileManager,
   inFiles,
   inTiles,
   lead,
@@ -276,4 +277,163 @@ test("a destination that was shown before the interaction is not reached by it",
     expect((failure as Unrealized).performed).toHaveLength(2);
     expect(String(failure)).toContain("opened is not recognized");
   }
+});
+
+// The endpoint must be the reached member, not merely an object elsewhere on the page.
+test("an authored collection destination has to identify the reached member", async () => {
+  for (const [locator, message] of [
+    ["locator-folder-menu-item", "must identify exactly one object"],
+    ["locator-cmd-open-folder", "must identify exactly one object"],
+    ["locator-tree", "does not identify a permitted member"],
+  ]) {
+    const id = files + "choose-folder-by-pointer";
+    const original = fileManager.nodes.get(id)!;
+    const model: Model = {
+      nodes: new Map(fileManager.nodes).set(id, {
+        ...original,
+        materializationDestinationLocator: files + locator,
+      } as Node),
+    };
+    const failure = await failureOf(
+      lead(
+        model,
+        files + "drive",
+        { urlOf: () => "http://localhost:4520/" },
+        async function* (now) {
+          now = yield inFiles.take(now, "invoke-folder-chooser", {
+            choice: { collection: files + "folder-options", pick: first },
+          });
+          yield inFiles.take(now, "choose-folder");
+          return "";
+        },
+      ),
+    );
+    expect(failure).toBeInstanceOf(Unrealized);
+    expect((failure as Unrealized).performed).toHaveLength(2);
+    expect(String(failure)).toContain(message);
+  }
+});
+
+test("a child folder row reaches the collection member recognized by the destination locator", async () => {
+  let selected: string | undefined;
+  let original: Ref | undefined;
+  const steps = await leadFiles(async function* (now) {
+    original = stayAt(now, files + "folder")!.member?.ref;
+    now = yield inFiles.establish(now, "folder-contents", (members) => {
+      const row = members.find(({ state }) => state === files + "folder-row");
+      selected = row?.name;
+      return row;
+    });
+    now = yield inFiles.take(now, "open-child-folder");
+    now = yield inFiles.take(now, "open-parent-folder");
+    expect(stayAt(now, files + "folder")!.member?.ref).toBe(original);
+    return "";
+  });
+  expect(selected).toBeTruthy();
+  expect(steps.at(-2)).toMatchObject({
+    destination: { vertex: files + "folder", name: selected },
+    interaction: { materialization: files + "open-child-folder-by-pointer" },
+  });
+});
+
+// The folder's concrete object is the selected tree item. The separately modeled
+// region remains the same DOM element even when another folder is opened.
+test("tree navigation replaces only the browsed member and its descendants", async () => {
+  let session: Session;
+  const region = () =>
+    session.read((view) =>
+      find({ model: fileManager, view }, files + "locator-folder", new Map()),
+    );
+  const steps = await leadFiles(
+    async function* (now) {
+      now = yield inFiles.establish(now, "folder-contents", (members) =>
+        members.find(({ state }) => state === files + "file"),
+      );
+      const controls = stayAt(now, files + "result-controls")!;
+      expect(await now.evaluate(files + "selection-present", controls.id)).toBe(
+        "fails",
+      );
+      now = yield inFiles.take(now, "select-file");
+      expect(await now.evaluate(files + "selection-present", controls.id)).toBe(
+        "holds",
+      );
+      const original = now;
+      const originalRegion = await region();
+      expect(originalRegion).toHaveLength(1);
+      const folder = stayAt(now, files + "folder")!;
+      let requested: Ref | undefined;
+      now = yield inFiles.take(now, "open-folder", {
+        through: (objects) => {
+          const picked = objects.find(({ ref }) => ref !== folder.member?.ref);
+          requested = picked?.ref;
+          return picked;
+        },
+      });
+      const reached = stayAt(now, files + "folder")!;
+      expect(requested).toBeTruthy();
+      expect(reached.member?.ref).toBe(requested);
+      expect(reached.member?.ref).not.toBe(folder.member?.ref);
+      expect(reached.id).not.toBe(folder.id);
+      expect(reached.slot).toBe(folder.slot);
+      expect(await region()).toEqual(originalRegion);
+      for (const vertex of ["browser", "folder-navigation", "used"])
+        expect(stayAt(now, files + vertex)).toEqual(
+          stayAt(original, files + vertex),
+        );
+      expect(
+        now.frame.items.some(
+          ({ id }) => id === stayAt(original, files + "folder-controls")!.id,
+        ),
+      ).toBe(false);
+      expect(
+        await now.evaluate(
+          files + "selection-present",
+          stayAt(now, files + "result-controls")!.id,
+        ),
+      ).toBe("fails");
+      const current = now;
+      now = yield inFiles.take(now, "open-folder", {
+        through: (objects) => objects.find(({ ref }) => ref === requested),
+      });
+      expect(now.frame).toEqual(current.frame);
+      return "";
+    },
+    (opened) => {
+      session = opened;
+      return opened;
+    },
+  );
+  expect(steps.at(-2)?.outcome).toBe("entered");
+  expect(steps.at(-1)?.outcome).toBe("retained");
+});
+
+test("a resolver checking the requested concrete folder rejects a no-op navigation", async () => {
+  const failure = await failureOf(
+    leadFiles(
+      async function* (now) {
+        const folder = stayAt(now, files + "folder")!;
+        let target: Ref | undefined;
+        now = yield inFiles.take(now, "open-folder", {
+          through: (objects) => {
+            const picked = objects.find(
+              ({ ref }) => ref !== folder.member?.ref,
+            );
+            target = picked?.ref;
+            return picked;
+          },
+        });
+        if (stayAt(now, files + "folder")?.member?.ref !== target)
+          throw new Error("Requested folder was not opened");
+        return "";
+      },
+      (session) => ({
+        ...session,
+        hand: (modality) => ({
+          ...session.hand(modality),
+          activate: async () => {},
+        }),
+      }),
+    ),
+  );
+  expect(String(failure)).toContain("Requested folder was not opened");
 });

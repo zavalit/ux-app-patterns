@@ -1,25 +1,21 @@
-// Leads one experience: a resolver selects the next intent from the current Frame, and realization answers with the
-// successor. Only the Frame is carried from one relationship to the next.
 import type { Description } from "./executor.ts";
 import {
-  isRetained,
-  journeysOf,
-  openFrame,
+  hasInvocation,
+  isStay,
   permittedIn,
+  stayOf,
   unresolvedOf,
   type Frame,
   type OccurrenceId,
   type Offer,
   type UnresolvedEntry,
 } from "./frame.ts";
-import { defaultEntryOf, enters, type Id } from "./model.ts";
+import { enters, type Id } from "./model.ts";
 import {
-  alone,
   evaluate,
+  matches,
   NotRecognized,
   observeMembers,
-  recognizeDestination,
-  recognizeStay,
   situationOf,
   type Observed,
   type Outcome,
@@ -32,59 +28,61 @@ import {
   type Step,
   type Take,
 } from "./realize.ts";
+export { open } from "./realize.ts";
 
 export type Intent = Take | Resolve | Readonly<{ completed: string }>;
-
-/** What a resolver can base its selection on. Everything it can ask for concerns the current Frame only. */
 export type Situation = Readonly<{
   frame: Frame;
   permitted: readonly Offer[];
   unresolved: readonly UnresolvedEntry[];
-  /** The members that the current occurrence of `collection` shows. */
   members(collection: Id): Promise<readonly Observed[]>;
-  /** What is recognized of a current stay, by the binding that recognized it. */
   describe(
     stay: OccurrenceId,
   ): Promise<readonly (Description & Readonly<{ binding: Id }>)[]>;
   evaluate(condition: Id, stay: OccurrenceId): Promise<Outcome>;
 }>;
-
 export interface Resolver {
   select(situation: Situation): Promise<Intent>;
 }
 
 function situate(experience: Experience, frame: Frame): Situation {
   const { model } = experience;
-  const unresolved = unresolvedOf(frame);
   return {
     frame,
     permitted: permittedIn(model, frame),
-    unresolved,
+    unresolved: unresolvedOf(frame),
     members(collection) {
-      const [found, ...more] = journeysOf(frame).filter(
-        ({ journey: { at } }) =>
-          "id" in at
-            ? enters(model, collection, at.vertex)
-            : at.collection === collection,
+      const [found, ...more] = frame.items.filter((item) =>
+        isStay(item)
+          ? enters(model, collection, item.vertex)
+          : item.collection === collection,
       );
       if (!found || more.length)
         throw new Error(`${collection} is not current exactly once`);
-      const { at } = found.journey;
       return recognized(experience, collection, async (reading) =>
         observeMembers(
           reading,
-          await situationOf(reading, frame, found.host),
+          await situationOf(
+            reading,
+            frame,
+            found.invocation ? undefined : found.parent,
+          ),
           collection,
-          "id" in at ? at.member : undefined,
+          isStay(found) ? found.member : undefined,
         ),
       );
     },
-    describe: (stay) =>
-      recognized(experience, stay, async (reading) => {
-        const found = await recognizeStay(reading, frame, stay);
-        if (!found.length) throw new NotRecognized(`${stay} is not recognized`);
+    describe: (id) =>
+      recognized(experience, id, async (reading) => {
+        const { scope } = await situationOf(reading, frame, id);
+        const recognized = await matches(
+          reading,
+          stayOf(frame, id).vertex,
+          scope,
+        );
+        if (!recognized.length) throw new NotRecognized(`${id} is not shown`);
         return Promise.all(
-          found.flatMap(({ binding, refs }) =>
+          recognized.flatMap(({ binding, refs }) =>
             refs.map(async (ref) => ({
               binding: binding.id,
               ...(await reading.view.describe(ref)),
@@ -92,26 +90,12 @@ function situate(experience: Experience, frame: Frame): Situation {
           ),
         );
       }),
-    evaluate: (condition, stay) =>
+    evaluate: (condition, id) =>
       recognized(experience, condition, async (reading) =>
-        evaluate(reading, condition, await situationOf(reading, frame, stay)),
+        evaluate(reading, condition, await situationOf(reading, frame, id)),
       ),
   };
 }
-
-/** The Frame that the default entry of `journey` establishes in an interface that was just opened. */
-export async function open(
-  experience: Experience,
-  journey: Id,
-): Promise<Frame> {
-  const entry = defaultEntryOf(experience.model, journey);
-  const place = await recognized(experience, entry, (reading) =>
-    recognizeDestination(reading, alone, { kind: "entry", entry }, {}),
-  );
-  return openFrame(journey, place);
-}
-
-/** Realizes what `resolver` selects until it completes. `record` receives every step and gives nothing back. */
 export async function resolve(
   experience: Experience,
   resolver: Resolver,
@@ -122,8 +106,8 @@ export async function resolve(
   for (;;) {
     const intent = await resolver.select(situate(experience, frame));
     if ("completed" in intent) {
-      if (isRetained(frame.root.at))
-        throw new Error("An invocation is still active on completion");
+      if (hasInvocation(frame))
+        throw new Error("Invocation still active on completion");
       return intent.completed;
     }
     const { successor, step } = await realize(experience, frame, intent);

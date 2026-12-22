@@ -27,6 +27,8 @@ export type Authored = Readonly<{
   id: Id;
   /** Has to find one object before the first action. */
   source?: Id;
+  /** Identifies the concrete member reached. */
+  destination?: Id;
   actions: readonly Action[];
 }>;
 
@@ -91,13 +93,9 @@ export function authoredFor(
         (direction && `${vocabulary}${direction}`),
   );
   if (!found) return undefined;
-  if (
-    more.length ||
-    found.materializationStartLocator !== undefined ||
-    found.materializationDestinationLocator !== undefined
-  )
+  if (more.length || found.materializationStartLocator !== undefined)
     throw new Error(
-      `Unsupported: ${relationship.id} is materialized for a particular start or destination`,
+      `Unsupported: ${relationship.id} has multiple materializations or a particular start`,
     );
   const actions = sequenceOf(model, found).map((step) => actionOf(step, value));
   if (value !== undefined && !actions.some(({ kind }) => kind === "enter"))
@@ -107,6 +105,9 @@ export function authoredFor(
     id: found.id,
     ...(materializationSourceLocator !== undefined && {
       source: materializationSourceLocator,
+    }),
+    ...(found.materializationDestinationLocator !== undefined && {
+      destination: found.materializationDestinationLocator,
     }),
     actions,
   };

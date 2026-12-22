@@ -31,3 +31,37 @@ nodes:
     type: ActivationStep
     stepLocator: urn:ux-app-patterns:file-manager:locator-cmd-details
     previousStep: urn:ux-app-patterns:file-manager:step-point-at-details
+
+- id: urn:ux-app-patterns:file-manager:choose-folder-by-pointer
+  type: TransitionMaterialization
+  materializationTransition: urn:ux-app-patterns:file-manager:choose-folder
+  materializationModality: https://ujg.specs.openuji.org/ed/ns/observability#pointer
+  materializationSourceState: urn:ux-app-patterns:file-manager:folder-option
+  materializationSourceLocator: urn:ux-app-patterns:file-manager:locator-folder-menu-item
+  materializationDestinationLocator: urn:ux-app-patterns:file-manager:locator-current-folder-item
+  materializationSteps:
+  - id: urn:ux-app-patterns:file-manager:choose-folder-point
+    type: MoveStep
+    stepMoveKind: https://ujg.specs.openuji.org/ed/ns/operability#pointAt
+    stepLocator: urn:ux-app-patterns:file-manager:locator-folder-menu-item
+  - id: urn:ux-app-patterns:file-manager:choose-folder-activate
+    type: ActivationStep
+    stepLocator: urn:ux-app-patterns:file-manager:locator-folder-menu-item
+    previousStep: urn:ux-app-patterns:file-manager:choose-folder-point
+
+- id: urn:ux-app-patterns:file-manager:open-child-folder-by-pointer
+  type: TransitionMaterialization
+  materializationTransition: urn:ux-app-patterns:file-manager:open-child-folder
+  materializationModality: https://ujg.specs.openuji.org/ed/ns/observability#pointer
+  materializationSourceState: urn:ux-app-patterns:file-manager:folder-row
+  materializationSourceLocator: urn:ux-app-patterns:file-manager:locator-folder-row
+  materializationDestinationLocator: urn:ux-app-patterns:file-manager:locator-current-folder-item
+  materializationSteps:
+  - id: urn:ux-app-patterns:file-manager:open-child-folder-point
+    type: MoveStep
+    stepMoveKind: https://ujg.specs.openuji.org/ed/ns/operability#pointAt
+    stepLocator: urn:ux-app-patterns:file-manager:locator-open-folder-row
+  - id: urn:ux-app-patterns:file-manager:open-child-folder-activate
+    type: ActivationStep
+    stepLocator: urn:ux-app-patterns:file-manager:locator-open-folder-row
+    previousStep: urn:ux-app-patterns:file-manager:open-child-folder-point

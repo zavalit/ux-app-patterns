@@ -72,6 +72,9 @@ const moveAndRevisit: Script = async function* (now) {
   now = yield establish(now, "folder-contents", firstFile);
   const name = await nameAt(now, "file", "binding-file");
   const origin = await nameAt(now, "folder", "binding-current-folder");
+  const originalFolder = staysOf(now.frame).find(
+    ({ vertex }) => vertex === prefix + "folder",
+  )!.member!.ref;
 
   now = yield take(now, "search", { value: name });
   now = yield take(now, "search-completed", {
@@ -94,15 +97,20 @@ const moveAndRevisit: Script = async function* (now) {
     },
   });
   now = yield take(now, "choose-folder");
+  if ((await nameAt(now, "folder", "binding-current-folder")) !== target)
+    throw new Error("The requested destination folder was not opened");
   if (!(await namesOf(now)).includes(name))
     throw new Error(`${target} does not show ${name}`);
 
   now = yield take(now, "open-folder", {
     through: (folders) =>
-      folders.find(
-        (folder) => folder.role === "treeitem" && folder.name === origin,
-      ),
+      folders.find((folder) => folder.ref === originalFolder),
   });
+  if (
+    staysOf(now.frame).find(({ vertex }) => vertex === prefix + "folder")
+      ?.member?.ref !== originalFolder
+  )
+    throw new Error("The original folder was not reopened");
   if ((await namesOf(now)).includes(name))
     throw new Error(`${origin} shows ${name} again`);
   return `${target} shows a file called ${name}, and ${origin} no longer does`;

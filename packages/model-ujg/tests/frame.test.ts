@@ -1,125 +1,169 @@
-// What the Graph says about occurrences, without any interface.
+// The Frame has one occurrence table. The semantic probes exercise recognition and retention.
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Ref } from "../src/executor.ts";
 import {
-  complete,
-  enter,
-  openFrame,
+  isStay,
   permittedIn,
-  resolveEntry,
+  route,
+  splice,
   staysOf,
   unresolvedOf,
   type Frame,
-  type Place,
-  type Unresolved,
+  type Occurrence,
+  type Edit,
 } from "../src/frame.ts";
 import { files, fileManager as model } from "./support.ts";
 
-const place = (
-  vertex: string,
-  children: Record<string, Place | Unresolved> = {},
-): Place => ({
-  vertex: files + vertex,
-  children: Object.entries(children).map(([journey, at]) => ({
+function opened(waiting = false): Frame {
+  const item = (
+    id: string,
+    journey: string,
+    vertex: string,
+    parent?: string,
+  ) => ({
+    id,
+    slot: "slot-" + id,
     journey: files + journey,
-    at,
-  })),
-});
-const row = (ref: string): Place => ({
-  ...place("file"),
-  member: {
-    collection: `${files}folder-contents`,
-    state: `${files}file`,
-    objects: [{ binding: `${files}binding-file`, ref: ref as Ref }],
-  },
-});
-const waiting: Unresolved = {
-  entry: `${files}entry-contents`,
-  collection: `${files}folder-contents`,
-};
-const opened = (rows: Place | Unresolved) =>
-  openFrame(
-    `${files}drive`,
-    place("browser", {
-      browse: place("folder", {
-        controls: place("folder-controls"),
-        contents: place("established-contents", {
-          "view-controls": place("result-controls"),
-          "content-rows": rows,
-        }),
-      }),
-      usage: place("used"),
-    }),
-  );
+    vertex: files + vertex,
+    parent,
+  });
+  const rows = item("row", "content-rows", "file", "contents");
+  const content: Occurrence = waiting
+    ? {
+        id: rows.id,
+        slot: rows.slot,
+        journey: rows.journey,
+        parent: rows.parent,
+        entry: files + "entry-contents",
+        collection: files + "folder-contents",
+      }
+    : rows;
+  return {
+    next: 1,
+    items: [
+      item("browser", "drive", "browser"),
+      item("folder", "browse", "folder", "browser"),
+      item("controls", "controls", "folder-controls", "folder"),
+      item("contents", "contents", "established-contents", "folder"),
+      item("result-controls", "view-controls", "result-controls", "contents"),
+      content,
+      item("usage", "usage", "used", "browser"),
+      item("navigation", "navigation", "folder-navigation", "browser"),
+    ],
+  };
+}
 
-const offer = (frame: Frame, name: string) => {
+function offer(frame: Frame, name: string) {
   const found = permittedIn(model, frame).find(
-    ({ relationship }) => relationship.id === files + name,
+    (item) => item.relationship.id === files + name,
   );
   assert.ok(found, `${name} is not permitted`);
   return found;
-};
-const at = (frame: Frame, vertex: string) =>
-  staysOf(frame).find((stay) => stay.vertex === files + vertex)?.id;
+}
 
-test("re-entering a collection at the same member retains its occurrence, and at another one replaces it", () => {
-  const frame = opened(row("a"));
-  const sort = offer(frame, "sort");
-  assert.equal(enter(model, frame, sort, row("a")), frame);
-  const other = enter(model, frame, sort, row("b"));
-  assert.notEqual(at(other, "file"), at(frame, "file"));
-  assert.equal(at(other, "result-controls"), at(frame, "result-controls"));
+function apply(frame: Frame, edit: Edit, vertex: string): Frame {
+  const { journey, parent, invocation, slot } = edit.into;
+  const item = {
+    journey,
+    parent,
+    invocation,
+    slot: slot ?? `slot-new-${frame.next}`,
+    vertex: files + vertex,
+    id: `new-${frame.next}`,
+  };
+  return splice(frame, edit.remove, [item], frame.next + 1);
+}
+
+test("composition targets its sibling slot and leaves retention to recognition", () => {
+  const frame = opened();
+  const edit = route(model, frame, offer(frame, "sort"));
+  assert.ok("into" in edit);
+  assert.equal(edit.remove?.id, "row");
+  assert.equal(edit.into.slot, "slot-row");
+  assert.equal(edit.retain, true);
+  const changed = apply(frame, edit, "file");
+  assert.notEqual(
+    changed.items.find((item) => item.journey === files + "content-rows")?.id,
+    "row",
+  );
+  assert.equal(
+    changed.items.find((item) => item.id === "result-controls"),
+    frame.items[4],
+  );
 });
 
-test("an unresolved entry is no State, and its siblings go on", () => {
-  const frame = opened(waiting);
-  assert.equal(at(frame, "file"), undefined);
-  const pending = enter(
-    model,
-    frame,
-    offer(frame, "search"),
-    place("pending-contents"),
+test("an unresolved entry is no State and does not block a sibling movement", () => {
+  const frame = opened(true);
+  assert.ok(!staysOf(frame).some((item) => item.id === "row"));
+  const edit = route(model, frame, offer(frame, "search"));
+  assert.ok("into" in edit);
+  const changed = apply(frame, edit, "pending-contents");
+  assert.equal(unresolvedOf(changed).length, 0);
+  assert.ok(
+    changed.items.some(
+      (item) => isStay(item) && item.vertex === files + "pending-contents",
+    ),
   );
-  assert.ok(at(pending, "pending-contents"));
-  assert.deepEqual(unresolvedOf(pending), []);
-  const [entry] = unresolvedOf(frame);
-  assert.ok(at(resolveEntry(frame, entry!.id, row("a")), "file"));
 });
 
-test("an invocation suspends its source and what contains it, and its exit resumes the same occurrence", () => {
-  const frame = opened(row("a"));
-  const invoked = enter(
-    model,
-    frame,
-    offer(frame, "invoke-details"),
-    place("file-details"),
+test("an invocation suspends source and ancestors and returning keeps the exact source", () => {
+  const frame = opened();
+  const edit = route(model, frame, offer(frame, "invoke-details"));
+  assert.ok("into" in edit);
+  const invoked = apply(frame, edit, "file-details");
+  assert.ok(
+    !permittedIn(model, invoked).some(
+      (item) => item.relationship.id === files + "select-file",
+    ),
   );
-  const permitted = permittedIn(model, invoked).map(
-    ({ relationship }) => relationship.id,
+  assert.ok(
+    !permittedIn(model, invoked).some(
+      (item) => item.relationship.id === files + "leave-browser",
+    ),
   );
-  assert.ok(!permitted.includes(`${files}select-file`));
-  assert.ok(!permitted.includes(`${files}leave-browser`));
-  assert.ok(permitted.includes(`${files}search`));
-  const { source } = offer(invoked, "close-details");
-  assert.deepEqual(complete(invoked, source).root, frame.root);
+  assert.ok(offer(invoked, "search"));
+  const returned = route(model, invoked, offer(invoked, "close-details"));
+  assert.ok("resume" in returned);
+  assert.equal(returned.resume, frame.items[5]);
+  assert.deepEqual(
+    splice(invoked, returned.remove, [], invoked.next).items,
+    frame.items,
+  );
 });
 
-test("leaving an invoked Journey through an OutgoingTransition enters the containing experience afresh", () => {
-  const frame = opened(row("a"));
-  const moving = enter(
-    model,
-    frame,
-    offer(frame, "offer-move"),
-    place("destination"),
+test("outgoing from an invocation replaces the containing folder, not unrelated usage", () => {
+  const frame = opened();
+  const invoke = route(model, frame, offer(frame, "offer-move"));
+  assert.ok("into" in invoke);
+  const moving = apply(frame, invoke, "destination");
+  const edit = route(model, moving, offer(moving, "commit-move"));
+  assert.ok("into" in edit);
+  assert.equal(edit.remove?.id, "folder");
+  assert.equal(edit.into.slot, undefined);
+  const moved = apply(moving, edit, "folder");
+  assert.ok(
+    !staysOf(moved).some((item) => item.vertex === files + "destination"),
   );
-  const moved = enter(
-    model,
-    moving,
-    offer(moving, "commit-move"),
-    place("folder"),
+  assert.ok(moved.items.find((item) => item.id === "usage") === frame.items[6]);
+  assert.ok(
+    moved.items.find((item) => item.journey === files + "browse")?.id !==
+      "folder",
   );
-  assert.equal(at(moved, "destination"), undefined);
-  assert.notEqual(at(moved, "folder"), at(frame, "folder"));
-  assert.equal(at(moved, "used"), at(frame, "used"));
+});
+
+test("folder navigation composes the sibling browse Journey without replacing Browser or Usage", () => {
+  const frame = opened();
+  const movement = offer(frame, "open-folder");
+  assert.equal(movement.source, "navigation");
+  assert.equal(movement.relationship.type, "CompositionTransition");
+  const edit = route(model, frame, movement);
+  assert.ok("into" in edit);
+  assert.equal(edit.remove?.id, "folder");
+  assert.equal(edit.into.entry, files + "entry-browse");
+  assert.equal(edit.into.slot, "slot-folder");
+  const changed = apply(frame, edit, "folder");
+  assert.deepEqual(
+    changed.items.filter(({ id }) => !id.startsWith("new")),
+    [frame.items[0], frame.items[6], frame.items[7]],
+  );
 });

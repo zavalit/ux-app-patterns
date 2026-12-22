@@ -24,6 +24,7 @@ The app has no browser tests at the moment.
 
 The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the [pinned ED revision](../../vendor/ujg-ed/README.md).
 
+- **Browser:** the navigation tree, browsed folder and storage usage are sibling Journeys. Opening a tree item takes the CompositionTransition from `folder-navigation` to `entry-browse`, retaining the navigation and usage occurrences.
 - **Folder:** each folder is a composite of two co-present Journeys. `controls` holds Search, Clear search and Clear selection, and stays current throughout. `contents` is either `pending-contents` or `established-contents`, never both.
 - **Pending and established** are told apart by the busy state of the Contents region. The “Searching…” status sits outside that region, so it can be announced while the region is busy.
 - **Established contents** are a composite of `view-controls`, which holds filter, order, paging, select all, bulk operations, New folder and Undo delete, and `content-rows`. A dialog can therefore only be invoked from established contents, and no search can complete behind it.
@@ -47,8 +48,8 @@ Locators use only semantics the application exposes to assistive technology. Dia
 Specification gaps at the pinned revision:
 
 - **Names with a variable part.** Localization can declare `argumentNames`, but no module defines how a computed name such as “Move Report.pdf” matches a message with arguments. Locators therefore recognize the Move dialog but not which file it concerns.
-- **Identity of a repeated row.** `SurfaceInstanceResolver` needs an AccessibleFeature with one fixed value, and an accessible name is not a feature. Rows are recognized by kind; the file or folder a row represents cannot be derived.
-- **Exclusion.** A locator cannot say “not this name”. Breadcrumb links to parent folders cannot be told apart from “My drive” without naming the folders, so they have no binding. The tree, the folder menu, folder rows and the overview links still identify Open folder.
+- **Instance recognition.** The navigation State is recognized by the tree. The browsed folder member is recognized by the selected tree item, whose concrete object changes when another folder is opened. Its folder-controls child State is recognized in the separate contents region. Locators identify these objects; no added instance-key property or accessible-name identity policy is used. This profile requires a uniquely recognized current composite member before including independent regions of its active direct child States in its observation scope. Rows without a declared key use their live object references and cannot establish persistence across replacement.
+- **Exclusion.** A locator cannot say “not this name”. The ancestor breadcrumb command uses a CustomLocator excluding the overview link; the pinned ED cannot express that exclusion by an accessible locator alone. It is an actual member transition of the browsed folder collection. The tree has its own command and uses accessible locators.
 - **Presence and absence together.** One binding cannot require both an established Contents region and no rows in it. `binding-empty-contents` states only the absence, which also holds during a search. Recognize `established-contents` first, then its empty child State.
 - **Meaning of `owns`.** Observability suggests the relation name without defining it. The model uses the WAI-ARIA sense, in which an element owns its descendants.
 

@@ -383,7 +383,7 @@ nodes:
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-open-folder
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder-tree
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-cmd-open-folder
@@ -505,6 +505,13 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-mixed-selection
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-navigation
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-navigation
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-tree
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-current-folder
   type: ObservationBinding
@@ -728,21 +735,16 @@ nodes:
     type: AccessibleRelation
     accessibleRelationType: owns
     targetLocator: urn:ux-app-patterns:file-manager:locator-part-details
-- id: urn:ux-app-patterns:file-manager:binding-file-controls
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file-controls
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-file-actions
-    type: AccessibleLocator
-    role: button
-    contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-file
-    accessibleFeatures:
-    - id: urn:ux-app-patterns:file-manager:feature-file-actions-popup
-      type: AccessibleFeature
-      accessibleFeatureName: has-popup
-      accessibleFeatureValue: menu
+- id: urn:ux-app-patterns:file-manager:locator-file-actions
+  type: AccessibleLocator
+  role: button
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-file
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-file-actions-popup
+    type: AccessibleFeature
+    accessibleFeatureName: has-popup
+    accessibleFeatureValue: menu
 - id: urn:ux-app-patterns:file-manager:locator-current-folder-item
   type: AccessibleLocator
   role: treeitem
@@ -1003,3 +1005,13 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-folder-menu-item
+# The breadcrumb has both an overview link and ancestor links; the pinned ED cannot express this exclusion.
+- id: urn:ux-app-patterns:file-manager:binding-cmd-open-parent-folder
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-parent-folder
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-open-parent-folder
+    type: CustomLocator
+    extensions:
+      urn:ux-app-patterns:locator:css: 'nav[aria-label="Breadcrumb"] a:not([href="#overview"])'

@@ -113,15 +113,12 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-quick-archive
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-quick-archive
-- id: urn:ux-app-patterns:file-manager:surface-file-controls
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:file
 - id: urn:ux-app-patterns:file-manager:surface-current-folder
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:folder
 - id: urn:ux-app-patterns:file-manager:surface-folder
   type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:folder
+  graphNode: urn:ux-app-patterns:file-manager:folder-controls
 - id: urn:ux-app-patterns:file-manager:surface-cmd-select-file
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-select-file
@@ -173,3 +170,12 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-browser
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:browser
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-folder-tree
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-folder-tree
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-parent-folder
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-parent-folder
+- id: urn:ux-app-patterns:file-manager:surface-navigation
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-navigation

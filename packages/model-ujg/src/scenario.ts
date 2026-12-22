@@ -63,8 +63,9 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
       const entry = unresolved.find(
         (item) =>
           item.collection === collection &&
-          item.host !== undefined &&
-          isWithinSubject(item.host),
+          !item.invocation &&
+          item.parent !== undefined &&
+          isWithinSubject(item.parent),
       );
       if (!entry)
         throw new Error(

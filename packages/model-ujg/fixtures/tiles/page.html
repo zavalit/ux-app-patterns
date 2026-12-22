@@ -49,8 +49,9 @@
       tiles.push(...tiles.splice(1, 1));
       show();
     };
+    // Reorder only when the intended neighbor is pointed at, not on page-load mouseover.
     if (change === "evade")
-      addEventListener("mouseover", evade, { once: true });
+      tiles[1].addEventListener("pointermove", evade, { once: true });
     addEventListener("click", ({ target }) => {
       if (target.matches("[data-mark]")) {
         target.dataset.mark = "on";

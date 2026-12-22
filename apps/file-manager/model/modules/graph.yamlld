@@ -22,6 +22,26 @@ nodes:
     type: CompositeState
     label: File browser
     subjourneys:
+    - id: urn:ux-app-patterns:file-manager:navigation
+      type: Journey
+      label: Folder navigation
+      defaultEntry: urn:ux-app-patterns:file-manager:entry-navigation
+      entries:
+      - id: urn:ux-app-patterns:file-manager:entry-navigation
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:folder-navigation
+      states:
+      - id: urn:ux-app-patterns:file-manager:folder-navigation
+        type: State
+        label: Folder tree with the current folder
+        toEntryTransitions:
+        - id: urn:ux-app-patterns:file-manager:open-folder
+          type: CompositionTransition
+          toEntry: urn:ux-app-patterns:file-manager:entry-browse
+          command:
+            id: urn:ux-app-patterns:file-manager:cmd-open-folder-tree
+            type: Command
+            label: Open folder in tree
     - id: urn:ux-app-patterns:file-manager:browse
       type: Journey
       label: Folder browsing
@@ -344,19 +364,22 @@ nodes:
     condition: urn:ux-app-patterns:file-manager:restore-available
     effect: urn:ux-app-patterns:file-manager:restoration
     command: urn:ux-app-patterns:file-manager:cmd-undo-delete
+- id: urn:ux-app-patterns:file-manager:cmd-open-folder
+  type: Command
+  label: Open folder
 - id: urn:ux-app-patterns:file-manager:folders
   type: StateCollection
   label: Folders of the drive
   memberState: urn:ux-app-patterns:file-manager:folder
   memberTransitions:
-  - id: urn:ux-app-patterns:file-manager:open-folder
+  - id: urn:ux-app-patterns:file-manager:open-parent-folder
     type: Transition
     from: urn:ux-app-patterns:file-manager:folder
     to: urn:ux-app-patterns:file-manager:folder
     command:
-      id: urn:ux-app-patterns:file-manager:cmd-open-folder
+      id: urn:ux-app-patterns:file-manager:cmd-open-parent-folder
       type: Command
-      label: Open folder
+      label: Open an ancestor folder from its breadcrumb
 - id: urn:ux-app-patterns:file-manager:folder-contents
   type: StateCollection
   label: Rows of the current view
