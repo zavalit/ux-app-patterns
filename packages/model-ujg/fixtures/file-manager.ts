@@ -102,9 +102,6 @@ const moveAndRevisit: Script = async function* (now) {
   now = yield establish(now, "folder-contents", firstFile);
   const name = await nameAt(now, "file", "binding-file");
   const origin = await nameAt(now, "folder", "binding-current-folder");
-  const originalFolder = staysOf(now.frame).find(
-    ({ vertex }) => vertex === prefix + "folder",
-  )!.member!.ref;
 
   now = yield take(now, "search", { value: name });
   now = yield take(now, "search-completed", {
@@ -122,8 +119,7 @@ const moveAndRevisit: Script = async function* (now) {
     assuming: [`${prefix}destination-available`],
     choice: {
       collection: prefix + "folders",
-      pick: (members) =>
-        members.find(({ member }) => member.ref === originalFolder),
+      pick: (members) => members.find(({ name }) => name === origin),
     },
   });
   if ((await namesOf(now)).includes(name))
@@ -146,20 +142,22 @@ const moveAndRevisit: Script = async function* (now) {
   if (!(await namesOf(now)).includes(name))
     throw new Error(`${target} does not show ${name}`);
 
+  // The intent is to return using the folder tree. Revealing it is a modeled
+  // relationship, only offered when the navigation State is collapsed.
+  const expand = now.permitted.some(
+    ({ relationship }) => relationship.id === prefix + "expand-navigation",
+  );
+  if (expand) now = yield take(now, "expand-navigation");
   now = yield take(now, "open-folder", {
-    through: (folders) =>
-      folders.find((folder) => folder.ref === originalFolder),
+    through: (folders) => folders.find((folder) => folder.name === origin),
     choice: {
       collection: prefix + "folders",
-      pick: (members) =>
-        members.find(({ member }) => member.ref === originalFolder),
+      pick: (members) => members.find((item) => item.name === origin),
     },
   });
-  if (
-    staysOf(now.frame).find(({ vertex }) => vertex === prefix + "folder")
-      ?.member?.ref !== originalFolder
-  )
+  if ((await nameAt(now, "folder", "binding-current-folder")) !== origin)
     throw new Error("The original folder was not reopened");
+  if (expand) now = yield take(now, "collapse-navigation");
   if ((await namesOf(now)).includes(name))
     throw new Error(`${origin} shows ${name} again`);
   return `${target} shows a file called ${name}, and ${origin} no longer does`;

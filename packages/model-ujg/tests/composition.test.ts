@@ -29,7 +29,7 @@ function load(text: string) {
 }
 
 test("a suite names its components, and a wrong name or setting is an error", () => {
-  assert.equal(load(suite).length, 9);
+  assert.equal(load(suite).length, 12);
   const wrong = (from: string, to: string) => () =>
     load(suite.replace(from, to));
   assert.throws(wrong("demo/rearrange", "demo/none"), /no resolver none/);

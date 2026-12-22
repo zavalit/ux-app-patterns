@@ -74,7 +74,20 @@ tests:
       - id: keyboard
         journeys:
           move: keyboard
-  searched-file-tap:
+  unselected-file-portrait:
+    journeys:
+      - id: browse
+        source: ./apps/file-manager/model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone
+        resolver:
+          use: scenario
+          scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+    inputModes:
+      - id: tap
+        journeys:
+          browse: tap
+  searched-file-portrait:
     journeys:
       - id: search
         source: ./apps/file-manager/model/model.yamlld
@@ -86,7 +99,10 @@ tests:
       - id: tap
         journeys:
           search: tap
-  moved-file-tap:
+      - id: keyboard
+        journeys:
+          search: keyboard
+  moved-file-portrait:
     journeys:
       - id: move
         source: ./apps/file-manager/model/model.yamlld
@@ -98,6 +114,9 @@ tests:
       - id: tap
         journeys:
           move: tap
+      - id: keyboard
+        journeys:
+          move: keyboard
 
 executors:
   web:
@@ -113,7 +132,7 @@ executors:
     use: playwright
     options:
       headless: ${HEADLESS:-true}
-      phone: landscape
+      phone: portrait
     client:
       use: file-manager-client
       options:

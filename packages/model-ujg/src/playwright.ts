@@ -467,7 +467,7 @@ export const playwrightExecutor = (
       await page.addInitScript(install);
       await page.goto(client.urlOf(entry));
       return await work({
-        modalities: phone ? [tap] : [pointer, keyboard],
+        modalities: phone ? [tap, keyboard] : [pointer, keyboard],
         timeoutMs,
         async read(read) {
           try {
@@ -480,8 +480,7 @@ export const playwrightExecutor = (
         hand(modality) {
           if (phone && modality === tap) return touchOn(page, timeoutMs);
           if (!phone && modality === pointer) return pointerOn(page, timeoutMs);
-          if (!phone && modality === keyboard)
-            return keyboardOn(page, timeoutMs);
+          if (modality === keyboard) return keyboardOn(page, timeoutMs);
           throw new Error(`Unsupported: the modality ${modality}`);
         },
       });

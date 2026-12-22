@@ -47,7 +47,6 @@ function opened(waiting = false): Frame {
       item("contents", "contents", "established-contents", "folder"),
       item("result-controls", "view-controls", "result-controls", "contents"),
       content,
-      item("usage", "usage", "used", "browser"),
       item("navigation", "navigation", "folder-navigation", "browser"),
     ],
   };
@@ -131,7 +130,7 @@ test("an invocation suspends source and ancestors and returning keeps the exact 
   );
 });
 
-test("outgoing from an invocation replaces the containing folder, not unrelated usage", () => {
+test("outgoing from an invocation replaces the containing folder, not navigation", () => {
   const frame = opened();
   const invoke = route(model, frame, offer(frame, "offer-move"));
   assert.ok("into" in invoke);
@@ -144,14 +143,16 @@ test("outgoing from an invocation replaces the containing folder, not unrelated 
   assert.ok(
     !staysOf(moved).some((item) => item.vertex === files + "destination"),
   );
-  assert.ok(moved.items.find((item) => item.id === "usage") === frame.items[6]);
+  assert.ok(
+    moved.items.find((item) => item.id === "navigation") === frame.items[6],
+  );
   assert.ok(
     moved.items.find((item) => item.journey === files + "browse")?.id !==
       "folder",
   );
 });
 
-test("folder navigation composes the sibling browse Journey without replacing Browser or Usage", () => {
+test("folder navigation composes the sibling browse Journey without replacing Browser or Navigation", () => {
   const frame = opened();
   const movement = offer(frame, "open-folder");
   assert.equal(movement.source, "navigation");
@@ -164,6 +165,6 @@ test("folder navigation composes the sibling browse Journey without replacing Br
   const changed = apply(frame, edit, "folder");
   assert.deepEqual(
     changed.items.filter(({ id }) => !id.startsWith("new")),
-    [frame.items[0], frame.items[6], frame.items[7]],
+    [frame.items[0], frame.items[6]],
   );
 });

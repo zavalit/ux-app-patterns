@@ -3,13 +3,7 @@ import { expect, test } from "@playwright/test";
 import { setTimeout as wait } from "node:timers/promises";
 import { tilesClient } from "../fixtures/tiles.ts";
 import type { Script } from "../fixtures/script.ts";
-import {
-  keyboard,
-  pointer,
-  tap,
-  type Ref,
-  type Session,
-} from "../src/executor.ts";
+import { keyboard, pointer, tap, type Session } from "../src/executor.ts";
 import type { Offer } from "../src/frame.ts";
 import type { Model, Node } from "../src/model.ts";
 import { find, type Choice, type Observed } from "../src/observe.ts";
@@ -390,9 +384,10 @@ test("a generated folder choice fails if its invocation remains open", async () 
 
 test("a child folder row reaches the collection member recognized by the destination locator", async () => {
   let selected: string | undefined;
-  let original: Ref | undefined;
+  let origin: string | undefined;
   const steps = await leadFiles(async function* (now) {
-    original = stayAt(now, files + "folder")!.member?.ref;
+    origin = (await now.members(files + "folders"))[0]!.name;
+    const original = stayAt(now, files + "folder")!;
     now = yield inFiles.establish(now, "folder-contents", (members) => {
       const row = members.find(({ state }) => state === files + "folder-row");
       selected = row?.name;
@@ -401,22 +396,25 @@ test("a child folder row reaches the collection member recognized by the destina
     now = yield inFiles.take(now, "open-child-folder", {
       choice: {
         collection: files + "folders",
-        pick: (members) => members.find(({ name }) => name === selected),
+        pick: (members) =>
+          members.find(({ name }) => name === origin + "/" + selected),
       },
     });
     now = yield inFiles.take(now, "open-parent-folder", {
       choice: {
         collection: files + "folders",
-        pick: (members) =>
-          members.find(({ member }) => member.ref === original),
+        pick: (members) => members.find(({ name }) => name === origin),
       },
     });
-    expect(stayAt(now, files + "folder")!.member?.ref).toBe(original);
+    const returned = stayAt(now, files + "folder")!;
+    expect(returned.id).not.toBe(original.id);
+    expect(returned.member?.ref).not.toBe(original.member?.ref);
+    expect((await now.members(files + "folders"))[0]!.name).toBe(origin);
     return "";
   });
   expect(selected).toBeTruthy();
   expect(steps.at(-2)).toMatchObject({
-    destination: { vertex: files + "folder", name: selected },
+    destination: { vertex: files + "folder", name: origin + "/" + selected },
     interaction: {
       performed: [
         { kind: "pointAt", role: "link", name: selected },
@@ -426,7 +424,7 @@ test("a child folder row reaches the collection member recognized by the destina
   });
 });
 
-// The folder's concrete object is the selected tree item. The separately modeled
+// The folder's concrete object is the current breadcrumb item. The separately modeled
 // region remains the same DOM element even when another folder is opened.
 test("tree navigation replaces only the browsed member and its descendants", async () => {
   let session: Session;
@@ -451,27 +449,27 @@ test("tree navigation replaces only the browsed member and its descendants", asy
       const originalRegion = await region();
       expect(originalRegion).toHaveLength(1);
       const folder = stayAt(now, files + "folder")!;
-      let requested: Ref | undefined;
+      const origin = (await now.members(files + "folders"))[0]!.name;
+      let requested: string | undefined;
       now = yield inFiles.take(now, "open-folder", {
         through: (objects) => {
-          const picked = objects.find(({ ref }) => ref !== folder.member?.ref);
-          requested = picked?.ref;
+          const picked = objects.find(({ name }) => name !== origin);
+          requested = picked?.name;
           return picked;
         },
         choice: {
           collection: files + "folders",
-          pick: (members) =>
-            members.find(({ member }) => member.ref === requested),
+          pick: (members) => members.find(({ name }) => name === requested),
         },
       });
       const reached = stayAt(now, files + "folder")!;
       expect(requested).toBeTruthy();
-      expect(reached.member?.ref).toBe(requested);
+      expect((await now.members(files + "folders"))[0]!.name).toBe(requested);
       expect(reached.member?.ref).not.toBe(folder.member?.ref);
       expect(reached.id).not.toBe(folder.id);
       expect(reached.slot).toBe(folder.slot);
       expect(await region()).toEqual(originalRegion);
-      for (const vertex of ["browser", "folder-navigation", "used"])
+      for (const vertex of ["browser", "folder-navigation"])
         expect(stayAt(now, files + vertex)).toEqual(
           stayAt(original, files + vertex),
         );
@@ -488,11 +486,10 @@ test("tree navigation replaces only the browsed member and its descendants", asy
       ).toBe("fails");
       const current = now;
       now = yield inFiles.take(now, "open-folder", {
-        through: (objects) => objects.find(({ ref }) => ref === requested),
+        through: (objects) => objects.find(({ name }) => name === requested),
         choice: {
           collection: files + "folders",
-          pick: (members) =>
-            members.find(({ member }) => member.ref === requested),
+          pick: (members) => members.find(({ name }) => name === requested),
         },
       });
       expect(now.frame).toEqual(current.frame);
@@ -511,23 +508,20 @@ test("tree navigation replaces only the browsed member and its descendants", asy
 test("a folder command cannot succeed at the previous folder; delayed navigation is awaited", async () => {
   for (const delay of [undefined, 180]) {
     let count = 0;
-    let requested: Ref | undefined;
+    let requested: string | undefined;
     let navigation: Promise<void> | undefined;
     const run = leadFiles(
       async function* (now) {
-        const current = stayAt(now, files + "folder")!;
+        const current = (await now.members(files + "folders"))[0]!.name;
         now = yield inFiles.take(now, "open-folder", {
           through: (objects) => {
-            const picked = objects.find(
-              ({ ref }) => ref !== current.member?.ref,
-            );
-            requested = picked?.ref;
+            const picked = objects.find(({ name }) => name !== current);
+            requested = picked?.name;
             return picked;
           },
           choice: {
             collection: files + "folders",
-            pick: (members) =>
-              members.find(({ member }) => member.ref === requested),
+            pick: (members) => members.find(({ name }) => name === requested),
           },
         });
         return ""; // The resolver does not verify the destination on behalf of the core.
@@ -673,21 +667,126 @@ test("tap reaches a touch-only CustomLocator target in a portrait phone; mouse i
   ]);
 });
 
-test("portrait file-manager refuses the desktop-only entry, rather than inventing the hidden navigation State", async () => {
+test("portrait navigation opens and closes without replacing the browsed experience", async () => {
+  let session: Session;
+  const panel = () =>
+    session.read(async (view) => {
+      const reading = { model: fileManager, view };
+      const scope = new Map();
+      return Promise.all(
+        ["locator-tree", "locator-used", "locator-current-folder-item"].map(
+          (id) => find(reading, files + id, scope),
+        ),
+      );
+    });
+  const script: Script = async function* (now) {
+    expect(stayAt(now, files + "folder-navigation-collapsed")).toBeTruthy();
+    expect((await panel())?.map((refs) => refs?.length)).toEqual([0, 0, 1]);
+    expect(
+      now.permitted.some(
+        ({ relationship }) => relationship.id === files + "open-folder",
+      ),
+    ).toBe(false);
+    now = yield inFiles.establish(now, "folder-contents", (members) =>
+      members.find(({ state }) => state === files + "file"),
+    );
+    now = yield inFiles.take(now, "select-file");
+    const browsing = (situation: typeof now) =>
+      situation.frame.items.filter(
+        ({ journey }) => journey !== files + "navigation",
+      );
+    const original = browsing(now);
+    now = yield inFiles.take(now, "expand-navigation");
+    expect(stayAt(now, files + "folder-navigation")).toBeTruthy();
+    expect((await panel())?.map((refs) => refs?.length)).toEqual([1, 1, 1]);
+    expect(browsing(now)).toEqual(original);
+    now = yield inFiles.take(now, "collapse-navigation");
+    expect((await panel())?.map((refs) => refs?.length)).toEqual([0, 0, 1]);
+    expect(browsing(now)).toEqual(original);
+    expect(
+      await now.evaluate(
+        files + "selected-file",
+        stayAt(now, files + "file")!.id,
+      ),
+    ).toBe("holds");
+    now = yield inFiles.take(now, "expand-navigation");
+    now = yield inFiles.take(now, "leave-browser", {
+      through: (objects) => objects.find(({ role }) => role === "button"),
+    });
+    now = yield inFiles.take(now, "reenter-browser");
+    expect(stayAt(now, files + "folder-navigation")).toBeTruthy();
+    return "expanded entry was recognized again";
+  };
+  await lead(
+    fileManager,
+    files + "drive",
+    {
+      urlOf: () => "http://localhost:4520/",
+    },
+    script,
+    (opened) => (session = opened),
+    tap,
+  );
+});
+
+test("desktop has no collapse affordance and does not perform an interaction", async () => {
+  let gestures = 0;
   const failure = await failureOf(
-    lead(
-      fileManager,
-      `${files}drive`,
-      {
-        urlOf: () => "http://localhost:4520/",
+    leadFiles(
+      async function* (now) {
+        expect(stayAt(now, files + "folder-navigation")).toBeTruthy();
+        yield inFiles.take(now, "collapse-navigation");
+        return "";
       },
-      async function* () {
-        throw new Error("The unrecognized entry must not reach the resolver");
-      },
-      undefined,
-      tap,
+      (session) => ({
+        ...session,
+        hand: (modality) => ({
+          ...session.hand(modality),
+          activate: async () => {
+            gestures++;
+          },
+          pointAt: async () => {
+            gestures++;
+          },
+        }),
+      }),
     ),
   );
   expect(failure).toBeInstanceOf(Refused);
-  expect(String(failure)).toContain("folder-navigation is not recognized");
+  expect(String(failure)).toContain("No available Command affordance");
+  expect(gestures).toBe(0);
+});
+
+test("an open child entry requires unique recognition, not entry order", async () => {
+  const bindingId = files + "binding-navigation-collapsed";
+  const binding = fileManager.nodes.get(bindingId)!;
+  // Make both entries match the visible desktop panel, or neither match.
+  for (const ambiguous of [true, false]) {
+    const nodes = new Map(fileManager.nodes);
+    nodes.set(bindingId, {
+      ...binding,
+      locators: [files + "locator-navigation-panel"],
+      expectedMatchCount: ambiguous ? 1 : 0,
+    } as Node);
+    if (!ambiguous) {
+      const expanded = nodes.get(files + "binding-navigation")!;
+      nodes.set(expanded.id, { ...expanded, expectedMatchCount: 0 } as Node);
+    }
+    const failure = await failureOf(
+      lead(
+        { nodes },
+        files + "drive",
+        {
+          urlOf: () => "http://localhost:4520/",
+        },
+        async function* () {
+          throw new Error("Unrecognized entry reached the resolver");
+        },
+      ),
+    );
+    expect(failure).toBeInstanceOf(Refused);
+    expect(String(failure)).toContain(
+      ambiguous ? "2 recognized entries" : "0 recognized entries",
+    );
+  }
 });

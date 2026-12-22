@@ -8,9 +8,6 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-file
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:file
-- id: urn:ux-app-patterns:file-manager:surface-used
-  type: Surface
-  graphNode: urn:ux-app-patterns:file-manager:used
 - id: urn:ux-app-patterns:file-manager:surface-overview
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:overview
@@ -185,3 +182,12 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-choose-folder
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-choose-folder
+- id: urn:ux-app-patterns:file-manager:surface-navigation-collapsed
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+- id: urn:ux-app-patterns:file-manager:surface-cmd-expand-navigation
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-expand-navigation
+- id: urn:ux-app-patterns:file-manager:surface-cmd-collapse-navigation
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-collapse-navigation

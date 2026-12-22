@@ -25,15 +25,21 @@ nodes:
     - id: urn:ux-app-patterns:file-manager:navigation
       type: Journey
       label: Folder navigation
-      defaultEntry: urn:ux-app-patterns:file-manager:entry-navigation
+      # The application exposes either the folder panel or its collapsed disclosure.
       entries:
       - id: urn:ux-app-patterns:file-manager:entry-navigation
         type: JourneyEntry
         state: urn:ux-app-patterns:file-manager:folder-navigation
+      - id: urn:ux-app-patterns:file-manager:entry-navigation-collapsed
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
       states:
+      - id: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        type: State
+        label: Folder navigation collapsed
       - id: urn:ux-app-patterns:file-manager:folder-navigation
         type: State
-        label: Folder tree with the current folder
+        label: Folder navigation and storage exposed
         toEntryTransitions:
         - id: urn:ux-app-patterns:file-manager:open-folder
           type: CompositionTransition
@@ -42,6 +48,23 @@ nodes:
             id: urn:ux-app-patterns:file-manager:cmd-open-folder-tree
             type: Command
             label: Open folder in tree
+      transitions:
+      - id: urn:ux-app-patterns:file-manager:expand-navigation
+        type: Transition
+        from: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        to: urn:ux-app-patterns:file-manager:folder-navigation
+        command:
+          id: urn:ux-app-patterns:file-manager:cmd-expand-navigation
+          type: Command
+          label: Expand folders
+      - id: urn:ux-app-patterns:file-manager:collapse-navigation
+        type: Transition
+        from: urn:ux-app-patterns:file-manager:folder-navigation
+        to: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        command:
+          id: urn:ux-app-patterns:file-manager:cmd-collapse-navigation
+          type: Command
+          label: Collapse folders
     - id: urn:ux-app-patterns:file-manager:browse
       type: Journey
       label: Folder browsing
@@ -314,18 +337,6 @@ nodes:
             from: urn:ux-app-patterns:file-manager:pending-contents
             to: urn:ux-app-patterns:file-manager:established-contents
             condition: urn:ux-app-patterns:file-manager:current-search-completed
-    - id: urn:ux-app-patterns:file-manager:usage
-      type: Journey
-      label: Storage
-      defaultEntry: urn:ux-app-patterns:file-manager:entry-usage
-      entries:
-      - id: urn:ux-app-patterns:file-manager:entry-usage
-        type: JourneyEntry
-        state: urn:ux-app-patterns:file-manager:used
-      states:
-      - id: urn:ux-app-patterns:file-manager:used
-        type: State
-        label: Storage in use
   - id: urn:ux-app-patterns:file-manager:overview
     type: State
     label: Drive overview

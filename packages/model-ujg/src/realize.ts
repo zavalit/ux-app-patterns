@@ -24,7 +24,7 @@ import { derivedFor, perform, type Performed } from "./interact.ts";
 export type { Performed } from "./interact.ts";
 import {
   enters,
-  entryInto,
+  entriesInto,
   nodeOf,
   nodesOf,
   type Id,
@@ -37,6 +37,7 @@ import {
   candidates,
   evaluate,
   isShown,
+  matches,
   NotRecognized,
   shown,
   situationOf,
@@ -138,6 +139,37 @@ type Reached = Readonly<{
   outcome: Step["outcome"];
 }>;
 
+// An open child entry is selected by recognition, not entry order or the input modality.
+async function selectEntry(
+  reading: Reading,
+  journey: Id,
+  explicit: Id | undefined,
+  context: Context,
+): Promise<Entry> {
+  const { model } = reading;
+  const entries = entriesInto(model, journey, explicit).map((id) =>
+    entryFor(model, journey, id),
+  );
+  if (entries.length === 1) return entries[0]!;
+  const recognized: Entry[] = [];
+  for (const entry of entries) {
+    const target = model.nodes.get(entry.target);
+    const shown =
+      target?.type === "StateCollection"
+        ? (await candidates(reading, target.id, context)).length > 0 ||
+          (target.emptyState &&
+            (await matches(reading, target.emptyState, context.scope)).length >
+              0)
+        : (await matches(reading, entry.target, context.scope)).length > 0;
+    if (shown) recognized.push(entry);
+  }
+  if (recognized.length !== 1)
+    throw new NotRecognized(
+      `${journey} has ${recognized.length} recognized entries; exactly one is required`,
+    );
+  return recognized[0]!;
+}
+
 // Only a new subtree is constructed recursively. Each choice follows one entry, never a global scan.
 async function descendants(
   reading: Reading,
@@ -148,15 +180,14 @@ async function descendants(
   choice?: Choice,
 ): Promise<readonly Occurrence[]> {
   const { model } = reading;
-  const children =
-    isStay(at) && model.nodes.get(at.vertex)?.type === "CompositeState"
-      ? nodeOf(model, at.vertex, "CompositeState").subjourneys.map(
-          (journey) => ({
-            ...entryFor(model, journey, entryInto(model, journey, via.entry)),
-            parent: at.id,
-          }),
-        )
-      : [];
+  const children: Entry[] = [];
+  if (isStay(at) && model.nodes.get(at.vertex)?.type === "CompositeState")
+    for (const journey of nodeOf(model, at.vertex, "CompositeState")
+      .subjourneys)
+      children.push({
+        ...(await selectEntry(reading, journey, via.entry, context)),
+        parent: at.id,
+      });
   const selected =
     choice &&
     children.filter((child) =>

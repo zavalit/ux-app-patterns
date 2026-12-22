@@ -176,14 +176,16 @@ export function defaultEntryOf(model: Model, journey: Id): Id {
   return defaultEntry;
 }
 
-/** The entry that is used into the child `journey` of a State that is entered through `toEntry`. */
-export const entryInto = (
+/** An explicit entry wins, then the default; otherwise the consuming context must select an entry. */
+export function entriesInto(
   model: Model,
   journey: Id,
-  toEntry: Id | undefined,
-): Id =>
-  nodeOf(model, journey, "Journey").entries?.find((id) => id === toEntry) ??
-  defaultEntryOf(model, journey);
+  toEntry?: Id,
+): readonly Id[] {
+  const { entries = [], defaultEntry } = nodeOf(model, journey, "Journey");
+  if (toEntry && entries.includes(toEntry)) return [toEntry];
+  return defaultEntry ? [defaultEntry] : entries;
+}
 
 /** Whether entering `vertex` can establish `target`, there or in a child Journey. */
 export function enters(
@@ -205,9 +207,10 @@ export function enters(
   return (
     isOf(node, "CompositeState") &&
     node.subjourneys.some((journey) => {
-      const entry = entryInto(model, journey, toEntry);
-      const { state } = nodeOf(model, entry, "JourneyEntry");
-      return enters(model, state, target, toEntry);
+      return entriesInto(model, journey, toEntry).some((entry) => {
+        const { state } = nodeOf(model, entry, "JourneyEntry");
+        return enters(model, state, target, toEntry);
+      });
     })
   );
 }

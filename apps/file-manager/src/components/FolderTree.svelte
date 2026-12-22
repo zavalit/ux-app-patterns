@@ -121,7 +121,7 @@
         href={"#" + encodeURIComponent(f)}
         id={id + f}
         role="treeitem"
-        aria-label={name(f)}
+        aria-label={f}
         onfocus={() => (active = f)}
         class={st.line}
         tabindex={active === f ? 0 : -1}

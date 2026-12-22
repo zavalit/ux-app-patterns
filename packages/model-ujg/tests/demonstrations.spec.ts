@@ -66,7 +66,14 @@ for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
         steps.push(step);
       });
       expect(summary(steps), steps.map(traceOf).join("\n")).toEqual(
-        expected[run.test.replace(/-tap$/, "")],
+        run.test === "moved-file-portrait"
+          ? [
+              ...expected["moved-file"]!.slice(0, -1),
+              "expand-navigation entered folder-navigation",
+              "open-folder entered folder",
+              "collapse-navigation entered folder-navigation-collapsed",
+            ]
+          : expected[run.test.replace(/-portrait$/, "")],
       );
       const acts = steps.flatMap((step) => step.interaction?.performed ?? []);
       if (run.test.startsWith("moved-file")) {
@@ -87,7 +94,7 @@ for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
           acts.some(({ kind, key }) => kind === "focusMove" && key === "Tab"),
         ).toBe(true);
         expect(acts.some(({ kind }) => kind === "pointAt")).toBe(false);
-        if (run.test === "moved-file") {
+        if (run.test.startsWith("moved-file")) {
           for (const [relationship, key, role] of [
             ["choose-folder", "ArrowDown", "menuitem"],
             ["open-folder", "ArrowUp", "treeitem"],
@@ -106,7 +113,11 @@ for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
             .filter((step) => step.interaction)
             .every((step) => step.interaction!.modality === tap),
         ).toBe(true);
-        expect(acts.some(({ kind }) => kind === "tap")).toBe(true);
+        if (run.test === "unselected-file-portrait") {
+          expect(acts).toHaveLength(0);
+        } else {
+          expect(acts.some(({ kind }) => kind === "tap")).toBe(true);
+        }
         expect(
           acts.every(({ kind }) => kind === "tap" || kind === "mutate"),
         ).toBe(true);
@@ -118,7 +129,9 @@ for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
         ).toBe(true);
       }
       if (
-        ["searched-file", "moved-file"].includes(run.test.replace(/-tap$/, ""))
+        ["searched-file", "moved-file"].includes(
+          run.test.replace(/-portrait$/, ""),
+        )
       ) {
         const search = steps.find(({ took }) => local(took) === "search")!;
         expect(search.interaction?.performed.at(-1)).toMatchObject({
