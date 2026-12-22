@@ -1,7 +1,14 @@
 // Resolves a UJG Scenario from its own declarations. It supports one Step whose Conditions can be observed at the
 // members of one collection, and says so of every other Scenario.
 import { presentationOf, staysOf } from "./frame.ts";
-import { isOf, nodeOf, nodesOf, type Id, type Model } from "./model.ts";
+import {
+  classifyCondition,
+  isComposite,
+  nodeOf,
+  nodesOf,
+  type Id,
+  type Model,
+} from "./model.ts";
 import type { Resolver } from "./resolve.ts";
 
 function stepOf(model: Model, scenario: Id) {
@@ -14,7 +21,7 @@ function stepOf(model: Model, scenario: Id) {
     throw new Error(
       `Unsupported: ${scenario} has ${steps.length} Steps, and only one can be resolved`,
     );
-  if (!isOf(model.nodes.get(step.subject), "CompositeState"))
+  if (!isComposite(model, step.subject))
     throw new Error(`Unsupported: ${step.id} refers to another Scenario`);
   return step;
 }
@@ -23,10 +30,10 @@ function stepOf(model: Model, scenario: Id) {
 function collectionFor(model: Model, step: Id, conditions: readonly Id[]): Id {
   const collections = new Set(
     conditions.map((id) => {
-      const node = model.nodes.get(id);
-      if (!isOf(node, "ObservableCondition"))
+      const descriptor = classifyCondition(model, id);
+      if (descriptor.kind !== "observable")
         throw new Error(`Unsupported: ${id} of ${step} cannot be observed`);
-      return node.collection;
+      return descriptor.collection;
     }),
   );
   const [collection] = collections;
@@ -57,6 +64,7 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
             );
         }
         return {
+          kind: "complete",
           completed: `${id} is experienced at a member where its Conditions hold`,
         };
       }
@@ -71,7 +79,11 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
         throw new Error(
           `Unsupported: ${subject} is not current with an entry of ${collection}, and the Scenario does not say how to get there`,
         );
-      return { entry: entry.id, choice: { collection, conditions } };
+      return {
+        kind: "resolve",
+        entry: entry.id,
+        choice: { collection, conditions },
+      };
     },
   };
 }

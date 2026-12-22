@@ -3,7 +3,6 @@ import {
   hasInvocation,
   isStay,
   permittedIn,
-  stayOf,
   unresolvedOf,
   type Frame,
   type OccurrenceId,
@@ -12,9 +11,8 @@ import {
 } from "./frame.ts";
 import { enters, type Id } from "./model.ts";
 import {
+  describeStay,
   evaluate,
-  matches,
-  NotRecognized,
   observeMembers,
   situationOf,
   type Observed,
@@ -30,7 +28,8 @@ import {
 } from "./realize.ts";
 export { open } from "./realize.ts";
 
-export type Intent = Take | Resolve | Readonly<{ completed: string }>;
+export type Complete = Readonly<{ kind: "complete"; completed: string }>;
+export type Intent = Take | Resolve | Complete;
 export type Situation = Readonly<{
   frame: Frame;
   permitted: readonly Offer[];
@@ -73,23 +72,7 @@ function situate(experience: Experience, frame: Frame): Situation {
       );
     },
     describe: (id) =>
-      recognized(experience, id, async (reading) => {
-        const { scope } = await situationOf(reading, frame, id);
-        const recognized = await matches(
-          reading,
-          stayOf(frame, id).vertex,
-          scope,
-        );
-        if (!recognized.length) throw new NotRecognized(`${id} is not shown`);
-        return Promise.all(
-          recognized.flatMap(({ binding, refs }) =>
-            refs.map(async (ref) => ({
-              binding: binding.id,
-              ...(await reading.view.describe(ref)),
-            })),
-          ),
-        );
-      }),
+      recognized(experience, id, (reading) => describeStay(reading, frame, id)),
     evaluate: (condition, id) =>
       recognized(experience, condition, async (reading) =>
         evaluate(reading, condition, await situationOf(reading, frame, id)),
@@ -105,7 +88,7 @@ export async function resolve(
   let frame = opened;
   for (;;) {
     const intent = await resolver.select(situate(experience, frame));
-    if ("completed" in intent) {
+    if (intent.kind === "complete") {
       if (hasInvocation(frame))
         throw new Error("Invocation still active on completion");
       return intent.completed;

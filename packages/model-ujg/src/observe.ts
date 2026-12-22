@@ -16,10 +16,12 @@ import type {
   View,
 } from "./executor.ts";
 import {
+  entryFor,
   isStay,
   presentationOf,
   sameMember,
   stayOf,
+  type Direction,
   type Frame,
   type Entry,
   type Occurrence,
@@ -28,7 +30,12 @@ import {
   type Stay,
 } from "./frame.ts";
 import {
-  isOf,
+  assertNever,
+  classifyCondition,
+  describeVertex,
+  entriesInto,
+  isComposite,
+  locatorOf,
   nodeOf,
   nodesOf,
   type Id,
@@ -45,8 +52,10 @@ export type Reading = Readonly<{
   checks?: Check[] | undefined;
 }>;
 const contextsOf = (model: Model, locator: Id): readonly Id[] => {
-  const node = nodeOf(model, locator, "AccessibleLocator", "CustomLocator");
-  return (isOf(node, "AccessibleLocator") && node.contextLocators) || [];
+  const descriptor = locatorOf(model, locator);
+  return descriptor.kind === "accessible"
+    ? (descriptor.node.contextLocators ?? [])
+    : [];
 };
 
 function messageOf(model: Model, meta: Id): string {
@@ -61,35 +70,51 @@ function messageOf(model: Model, meta: Id): string {
 
 function queryOf(model: Model, locator: Id, scope: Scope): Query {
   const ref = scope.get(locator);
-  if (ref !== undefined) return { ref };
-  const node = nodeOf(model, locator, "AccessibleLocator", "CustomLocator");
-  if (isOf(node, "CustomLocator"))
-    return { locator, extensions: node.extensions };
-  const { role, accessibleName, accessibleDescription } = node;
-  return {
-    locator,
-    ...(role !== undefined && { role }),
-    ...(accessibleName !== undefined && {
-      name: messageOf(model, accessibleName),
-    }),
-    ...(accessibleDescription !== undefined && {
-      description: messageOf(model, accessibleDescription),
-    }),
-    features: Object.fromEntries(
-      (node.accessibleFeatures ?? []).map((id) => {
-        const feature = nodeOf(model, id, "AccessibleFeature");
-        return [feature.accessibleFeatureName, feature.accessibleFeatureValue];
-      }),
-    ),
-    relations: (node.accessibleRelations ?? []).map((id) => {
-      const relation = nodeOf(model, id, "AccessibleRelation");
+  if (ref !== undefined) return { kind: "ref", ref };
+  const descriptor = locatorOf(model, locator);
+  switch (descriptor.kind) {
+    case "custom":
       return {
-        type: relation.accessibleRelationType,
-        target: queryOf(model, relation.targetLocator, scope),
+        kind: "custom",
+        locator,
+        extensions: descriptor.node.extensions,
       };
-    }),
-    within: contextsOf(model, locator).map((id) => queryOf(model, id, scope)),
-  };
+    case "accessible": {
+      const { role, accessibleName, accessibleDescription } = descriptor.node;
+      return {
+        kind: "accessible",
+        locator,
+        ...(role !== undefined && { role }),
+        ...(accessibleName !== undefined && {
+          name: messageOf(model, accessibleName),
+        }),
+        ...(accessibleDescription !== undefined && {
+          description: messageOf(model, accessibleDescription),
+        }),
+        features: Object.fromEntries(
+          (descriptor.node.accessibleFeatures ?? []).map((id) => {
+            const feature = nodeOf(model, id, "AccessibleFeature");
+            return [
+              feature.accessibleFeatureName,
+              feature.accessibleFeatureValue,
+            ];
+          }),
+        ),
+        relations: (descriptor.node.accessibleRelations ?? []).map((id) => {
+          const relation = nodeOf(model, id, "AccessibleRelation");
+          return {
+            type: relation.accessibleRelationType,
+            target: queryOf(model, relation.targetLocator, scope),
+          };
+        }),
+        within: contextsOf(model, locator).map((id) =>
+          queryOf(model, id, scope),
+        ),
+      };
+    }
+    default:
+      return assertNever(descriptor, "Unexpected locator");
+  }
 }
 
 /** The objects that `locator` finds within `scope`; nothing when it cannot be evaluated. */
@@ -114,6 +139,8 @@ export type Choice = Readonly<{
   pick?: (members: readonly Observed[]) => Observed | undefined;
 }>;
 export type Affordance = Description & Readonly<{ binding: Id; ref: Ref }>;
+export type Aim = Description &
+  Readonly<{ ref: Ref; target?: readonly PortableQuery[] | undefined }>;
 export type Outcome = "holds" | "fails" | "unknown";
 
 export type Context = Readonly<{
@@ -176,6 +203,22 @@ export async function targetOf(
   );
 }
 
+export async function aimOf(
+  reading: Reading,
+  affordance: Affordance,
+  context: Context,
+): Promise<Aim> {
+  return {
+    ...affordance,
+    target: await targetOf(
+      reading,
+      affordance.binding,
+      context,
+      affordance.ref,
+    ),
+  };
+}
+
 async function recordMember(
   reading: Reading,
   candidate: Candidate,
@@ -221,21 +264,32 @@ export async function matches(
   const alternatives = bindings(reading.model, node);
   let supported = false;
   for (const binding of alternatives) {
-    const refs = await match(reading, binding, scope);
-    if (refs !== null) supported = true;
-    if (refs) result.push({ binding, refs });
+    const outcome = await match(reading, binding, scope);
+    switch (outcome.kind) {
+      case "unknown":
+        break;
+      case "unmatched":
+        supported = true;
+        break;
+      case "matched":
+        supported = true;
+        result.push({ binding, refs: outcome.refs });
+        break;
+      default:
+        assertNever(outcome, "Unexpected observation");
+    }
   }
   if (alternatives.length && !supported)
     throw new Error(`Unsupported: no binding of ${node} can be evaluated`);
   return result;
 }
 
-export async function candidates(
+async function memberMatches(
   reading: Reading,
   collection: Id,
   context: Context,
-): Promise<readonly Candidate[]> {
-  const { model, view } = reading;
+): Promise<Map<Ref, Candidate>> {
+  const { model } = reading;
   const found = new Map<Ref, Candidate>();
   for (const state of nodeOf(model, collection, "StateCollection")
     .memberState) {
@@ -261,7 +315,77 @@ export async function candidates(
       }
     }
   }
-  return (await view.arrange([...found.keys()])).map((ref) => found.get(ref)!);
+  return found;
+}
+
+export async function candidates(
+  reading: Reading,
+  collection: Id,
+  context: Context,
+): Promise<readonly Candidate[]> {
+  const found = await memberMatches(reading, collection, context);
+  return (await reading.view.arrange([...found.keys()])).map((ref) =>
+    found.get(ref)!,
+  );
+}
+
+async function hasRecognizedMember(
+  reading: Reading,
+  collection: Id,
+  context: Context,
+): Promise<boolean> {
+  return (await memberMatches(reading, collection, context)).size > 0;
+}
+
+async function isTargetRecognized(
+  reading: Reading,
+  target: Id,
+  context: Context,
+): Promise<boolean> {
+  const vertex = describeVertex(reading.model, target);
+  switch (vertex.kind) {
+    case "collection":
+      return (
+        (await hasRecognizedMember(reading, vertex.id, context)) ||
+        (vertex.emptyState !== undefined &&
+          (await matches(reading, vertex.emptyState, context.scope)).length > 0)
+      );
+    case "state":
+    case "composite":
+      return (await matches(reading, vertex.id, context.scope)).length > 0;
+    default:
+      return assertNever(vertex, "Unexpected vertex");
+  }
+}
+
+// An open child entry is selected by recognition, not entry order or the input modality.
+export async function selectEntry(
+  reading: Reading,
+  journey: Id,
+  explicit: Id | undefined,
+  context: Context,
+): Promise<Entry> {
+  const { model } = reading;
+  const entries = entriesInto(model, journey, explicit).map((id) =>
+    entryFor(model, journey, id),
+  );
+  const [single] = entries;
+  if (entries.length === 1 && single) return single;
+  const probes = await Promise.all(
+    entries.map(async (entry) => ({
+      entry,
+      recognized: await isTargetRecognized(reading, entry.target, context),
+    })),
+  );
+  const recognized = probes
+    .filter((probe) => probe.recognized)
+    .map(({ entry }) => entry);
+  const [only] = recognized;
+  if (recognized.length !== 1 || !only)
+    throw new NotRecognized(
+      `${journey} has ${recognized.length} recognized entries; exactly one is required`,
+    );
+  return only;
 }
 
 export function extend(
@@ -280,6 +404,27 @@ export function extend(
   };
 }
 
+async function assertExclusiveMember(
+  reading: Reading,
+  member: Member,
+  scope: Scope,
+): Promise<void> {
+  for (const state of nodeOf(
+    reading.model,
+    member.collection,
+    "StateCollection",
+  ).memberState)
+    if (
+      state !== member.state &&
+      (await matches(reading, state, scope)).some(({ refs }) =>
+        refs.includes(member.ref),
+      )
+    )
+      throw new Error(
+        `One object represents two States of ${member.collection}`,
+      );
+}
+
 export async function situationOf(
   reading: Reading,
   frame: Frame,
@@ -293,20 +438,7 @@ export async function situationOf(
     // Check its own bindings, without assembling or sorting a listing.
     const found = await matches(reading, member.state, context.scope);
     const matching = found.filter(({ refs }) => refs.includes(member.ref));
-    for (const state of nodeOf(
-      reading.model,
-      member.collection,
-      "StateCollection",
-    ).memberState)
-      if (
-        state !== member.state &&
-        (await matches(reading, state, context.scope)).some(({ refs }) =>
-          refs.includes(member.ref),
-        )
-      )
-        throw new Error(
-          `One object represents two States of ${member.collection}`,
-        );
+    await assertExclusiveMember(reading, member, context.scope);
     if (!matching.length)
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
     const candidate: Candidate = {
@@ -317,8 +449,7 @@ export async function situationOf(
     // A composite's authored child States can occupy separate physical regions.
     // Their uniqueness is needed only for a scoped Condition or command.
     const parentContext = context;
-    const composite =
-      reading.model.nodes.get(stay.vertex)?.type === "CompositeState";
+    const composite = isComposite(reading.model, stay.vertex);
     context = extend(
       context,
       candidate,
@@ -385,23 +516,36 @@ export async function isShown(
   }
 }
 
+export async function describeStay(
+  reading: Reading,
+  frame: Frame,
+  id: OccurrenceId,
+): Promise<readonly (Description & Readonly<{ binding: Id }>)[]> {
+  const { scope } = await situationOf(reading, frame, id);
+  const found = await matches(reading, stayOf(frame, id).vertex, scope);
+  if (!found.length) throw new NotRecognized(`${id} is not shown`);
+  return Promise.all(
+    found.flatMap(({ binding, refs }) =>
+      refs.map(async (ref) => ({
+        binding: binding.id,
+        ...(await reading.view.describe(ref)),
+      })),
+    ),
+  );
+}
+
 export async function evaluate(
   reading: Reading,
   condition: Id,
   context: Context,
 ): Promise<Outcome> {
-  const node = nodeOf(
-    reading.model,
-    condition,
-    "Condition",
-    "ObservableCondition",
-  );
-  if (node.type !== "ObservableCondition") return "unknown";
-  const roots = await context.roots.get(node.collection)?.();
+  const descriptor = classifyCondition(reading.model, condition);
+  if (descriptor.kind !== "observable") return "unknown";
+  const roots = await context.roots.get(descriptor.collection)?.();
   if (!roots) return "unknown";
   let outcome: Outcome = "holds";
   const predicates: Predicate[] = [];
-  for (const locator of node.locators) {
+  for (const locator of descriptor.locators) {
     const query = queryOf(reading.model, locator, context.scope);
     const refs = await reading.view.find(query);
     if (!refs) outcome = "unknown";
@@ -412,7 +556,7 @@ export async function evaluate(
         const relevant = [];
         for (const root of roots)
           if ((await reading.view.inside(inside, [root])).length)
-            relevant.push({ ref: root });
+            relevant.push({ kind: "ref" as const, ref: root });
         predicates.push({ locators: [query], inside: relevant });
       }
     }
@@ -445,6 +589,38 @@ export async function observeMembers(
   return Promise.all(
     found.map(({ member }) => describeMember(reading, member, current)),
   );
+}
+
+export async function adjacentTarget(
+  reading: Reading,
+  frame: Frame,
+  stay: Stay,
+  member: Member,
+  direction: Direction,
+): Promise<Readonly<{ member: Member; aim: Aim }>> {
+  const parentContext = await situationOf(
+    reading,
+    frame,
+    stay.invocation ? undefined : stay.parent,
+  );
+  const members = await candidates(reading, member.collection, parentContext);
+  const index = members.findIndex((item) => sameMember(item.member, member));
+  const target = members[index + (direction === "forward" ? 1 : -1)];
+  if (index < 0 || !target)
+    throw new NotRecognized("There is no adjacent member");
+  return {
+    member: target.member,
+    aim: {
+      ref: target.member.ref,
+      ...(await reading.view.describe(target.member.ref)),
+      target: await targetOf(
+        reading,
+        target.bindings[0]!.id,
+        parentContext,
+        target.member.ref,
+      ),
+    },
+  };
 }
 
 export async function choose(
@@ -490,14 +666,14 @@ export async function choose(
 async function scopedRefs(
   reading: Reading,
   frame: Frame,
-  source: Id,
+  source: OccurrenceId,
   context: Context,
   locators: readonly Id[],
   refs: readonly Ref[],
 ) {
   const member = stayOf(frame, source).member;
   return member &&
-    locators.some((id) => isOf(reading.model.nodes.get(id), "CustomLocator"))
+    locators.some((id) => locatorOf(reading.model, id).kind === "custom")
     ? reading.view.inside(
         refs,
         (await context.roots.get(member.collection)?.()) ?? [],
@@ -508,7 +684,7 @@ async function scopedRefs(
 export async function affordancesOf(
   reading: Reading,
   frame: Frame,
-  source: Id,
+  source: OccurrenceId,
   command: Id,
   context: Context,
 ): Promise<readonly Affordance[]> {
@@ -549,7 +725,8 @@ export async function arrive(
   const { target, entry: journeyEntry, ...location } = entry;
   const at = { ...location, id: fresh(), slot: entry.slot ?? fresh() };
   let vertex = target;
-  if (isOf(model.nodes.get(target), "StateCollection")) {
+  const descriptor = describeVertex(model, target);
+  if (descriptor.kind === "collection") {
     const found = (await candidates(reading, target, context)).filter(
       ({ member }) => !accepts || accepts(member),
     );
@@ -564,11 +741,15 @@ export async function arrive(
     if (selected) {
       await recordMember(reading, selected, context);
       return {
-        at: { ...at, vertex: selected.member.state, member: selected.member },
+        at: {
+          kind: "stay",
+          ...at,
+          vertex: selected.member.state,
+          member: selected.member,
+        },
         context: extend(context, selected),
       };
     }
-    const { emptyState } = nodeOf(model, target, "StateCollection");
     if (found.length && !current && !accepts && journeyEntry) {
       await record(
         reading,
@@ -576,15 +757,20 @@ export async function arrive(
         predicateOf(model, found[0]!.bindings[0]!, context.scope),
       );
       return {
-        at: { ...at, entry: journeyEntry, collection: target },
+        at: {
+          kind: "unresolved",
+          ...at,
+          entry: journeyEntry,
+          collection: target,
+        },
         context,
       };
     }
-    if (found.length || accepts || !emptyState)
+    if (found.length || accepts || !descriptor.emptyState)
       throw new NotRecognized(
         `${target} does not show a unique permitted destination`,
       );
-    vertex = emptyState;
+    vertex = descriptor.emptyState;
   }
   const [recognized] = await matches(reading, vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${vertex} is not recognized`);
@@ -593,5 +779,5 @@ export async function arrive(
     vertex,
     predicateOf(model, recognized.binding, context.scope),
   );
-  return { at: { ...at, vertex }, context };
+  return { at: { kind: "stay", ...at, vertex }, context };
 }

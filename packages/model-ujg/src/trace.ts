@@ -14,13 +14,14 @@ export function traceOf(step: Step): string {
       `${kind}${key ? ` (${key})` : ""}${role ? ` ${role}` : ""}${quoted(name)}${value === undefined ? "" : ` with "${value}"`}`,
   );
   const reached =
-    "unresolved" in destination
+    destination.kind === "unresolved"
       ? `${local(destination.unresolved)}, no member selected yet`
       : `${local(destination.vertex)}${quoted(destination.name)}`;
   const occurrences = [
-    ...("unresolved" in destination ? [] : [destination]),
+    ...(destination.kind === "stay" ? [destination] : []),
     ...entered.filter(
-      ({ id, name }) => name && !("id" in destination && destination.id === id),
+      ({ id, name }) =>
+        name && !(destination.kind === "stay" && destination.id === id),
     ),
   ];
   return [

@@ -1,6 +1,7 @@
 // The Frame has one occurrence table. The semantic probes exercise recognition and retention.
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { Ref } from "../src/executor.ts";
 import {
   isStay,
   permittedIn,
@@ -9,27 +10,32 @@ import {
   staysOf,
   unresolvedOf,
   type Frame,
+  type Member,
   type Occurrence,
   type Edit,
 } from "../src/frame.ts";
 import { files, fileManager as model } from "./support.ts";
 
-function opened(waiting = false): Frame {
+function opened(waiting = false, member?: Member): Frame {
   const item = (
     id: string,
     journey: string,
     vertex: string,
     parent?: string,
+    itemMember?: Member,
   ) => ({
+    kind: "stay" as const,
     id,
     slot: "slot-" + id,
     journey: files + journey,
     vertex: files + vertex,
     parent,
+    ...(itemMember ? { member: itemMember } : {}),
   });
-  const rows = item("row", "content-rows", "file", "contents");
+  const rows = item("row", "content-rows", "file", "contents", member);
   const content: Occurrence = waiting
     ? {
+        kind: "unresolved",
         id: rows.id,
         slot: rows.slot,
         journey: rows.journey,
@@ -52,9 +58,10 @@ function opened(waiting = false): Frame {
   };
 }
 
-function offer(frame: Frame, name: string) {
+function offer(frame: Frame, name: string, direction?: "forward" | "backward") {
   const found = permittedIn(model, frame).find(
-    (item) => item.relationship.id === files + name,
+    (item) =>
+      item.relationship.id === files + name && item.direction === direction,
   );
   assert.ok(found, `${name} is not permitted`);
   return found;
@@ -63,6 +70,7 @@ function offer(frame: Frame, name: string) {
 function apply(frame: Frame, edit: Edit, vertex: string): Frame {
   const { journey, parent, invocation, slot } = edit.into;
   const item = {
+    kind: "stay" as const,
     journey,
     parent,
     invocation,
@@ -76,7 +84,7 @@ function apply(frame: Frame, edit: Edit, vertex: string): Frame {
 test("composition targets its sibling slot and leaves retention to recognition", () => {
   const frame = opened();
   const edit = route(model, frame, offer(frame, "sort"));
-  assert.ok("into" in edit);
+  assert.equal(edit.kind, "enter");
   assert.equal(edit.remove?.id, "row");
   assert.equal(edit.into.slot, "slot-row");
   assert.equal(edit.retain, true);
@@ -95,7 +103,7 @@ test("an unresolved entry is no State and does not block a sibling movement", ()
   const frame = opened(true);
   assert.ok(!staysOf(frame).some((item) => item.id === "row"));
   const edit = route(model, frame, offer(frame, "search"));
-  assert.ok("into" in edit);
+  assert.equal(edit.kind, "enter");
   const changed = apply(frame, edit, "pending-contents");
   assert.equal(unresolvedOf(changed).length, 0);
   assert.ok(
@@ -108,7 +116,7 @@ test("an unresolved entry is no State and does not block a sibling movement", ()
 test("an invocation suspends source and ancestors and returning keeps the exact source", () => {
   const frame = opened();
   const edit = route(model, frame, offer(frame, "invoke-details"));
-  assert.ok("into" in edit);
+  assert.equal(edit.kind, "enter");
   const invoked = apply(frame, edit, "file-details");
   assert.ok(
     !permittedIn(model, invoked).some(
@@ -122,7 +130,7 @@ test("an invocation suspends source and ancestors and returning keeps the exact 
   );
   assert.ok(offer(invoked, "search"));
   const returned = route(model, invoked, offer(invoked, "close-details"));
-  assert.ok("resume" in returned);
+  assert.equal(returned.kind, "resume");
   assert.equal(returned.resume, frame.items[5]);
   assert.deepEqual(
     splice(invoked, returned.remove, [], invoked.next).items,
@@ -133,10 +141,10 @@ test("an invocation suspends source and ancestors and returning keeps the exact 
 test("outgoing from an invocation replaces the containing folder, not navigation", () => {
   const frame = opened();
   const invoke = route(model, frame, offer(frame, "offer-move"));
-  assert.ok("into" in invoke);
+  assert.equal(invoke.kind, "enter");
   const moving = apply(frame, invoke, "destination");
   const edit = route(model, moving, offer(moving, "commit-move"));
-  assert.ok("into" in edit);
+  assert.equal(edit.kind, "enter");
   assert.equal(edit.remove?.id, "folder");
   assert.equal(edit.into.slot, undefined);
   const moved = apply(moving, edit, "folder");
@@ -158,7 +166,7 @@ test("folder navigation composes the sibling browse Journey without replacing Br
   assert.equal(movement.source, "navigation");
   assert.equal(movement.relationship.type, "CompositionTransition");
   const edit = route(model, frame, movement);
-  assert.ok("into" in edit);
+  assert.equal(edit.kind, "enter");
   assert.equal(edit.remove?.id, "folder");
   assert.equal(edit.into.entry, files + "entry-browse");
   assert.equal(edit.into.slot, "slot-folder");
@@ -167,4 +175,25 @@ test("folder navigation composes the sibling browse Journey without replacing Br
     changed.items.filter(({ id }) => !id.startsWith("new")),
     [frame.items[0], frame.items[6]],
   );
+});
+
+test("collection member transitions declare same vs adjacent membership policies as pure data", () => {
+  const frame = opened(false, {
+    collection: files + "folder-contents",
+    state: files + "file",
+    ref: "row-1" as Ref,
+  });
+  const self = route(model, frame, offer(frame, "select-file"));
+  assert.equal(self.kind, "enter");
+  assert.equal(self.membership, "same");
+  assert.equal(self.into.target, files + "folder-contents");
+
+  const next = route(
+    model,
+    frame,
+    offer(frame, "folder-contents-adjacent", "forward"),
+  );
+  assert.equal(next.kind, "enter");
+  assert.equal(next.membership, "adjacent");
+  assert.equal(next.into.target, files + "folder-contents");
 });

@@ -12,7 +12,9 @@ const summary = (steps: readonly Step[]) =>
     [
       took,
       outcome,
-      "unresolved" in destination ? destination.unresolved : destination.vertex,
+      destination.kind === "unresolved"
+        ? destination.unresolved
+        : destination.vertex,
     ]
       .map(local)
       .join(" "),

@@ -15,6 +15,7 @@ export const pointer =
 export type Ref = string & { readonly __ref: unique symbol };
 
 export interface AccessibleQuery<Q = Query> {
+  readonly kind: "accessible";
   readonly locator: Id;
   /** A bound context must still name exactly one object in a fresh session. */
   readonly unique?: true;
@@ -27,12 +28,14 @@ export interface AccessibleQuery<Q = Query> {
   readonly within: readonly Q[];
 }
 export type CustomQuery = Readonly<{
+  kind: "custom";
   locator: Id;
   unique?: true;
   extensions: Readonly<Record<string, unknown>>;
 }>;
+export type RefQuery = Readonly<{ kind: "ref"; ref: Ref }>;
 /** What to look for, or an object that is already established. */
-export type Query = AccessibleQuery | CustomQuery | Readonly<{ ref: Ref }>;
+export type Query = AccessibleQuery | CustomQuery | RefQuery;
 export type PortableQuery = AccessibleQuery<PortableQuery> | CustomQuery;
 
 export type Description = Readonly<{

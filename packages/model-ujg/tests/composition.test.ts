@@ -84,28 +84,30 @@ test("authored canonical and fallback materialisations are explicitly deferred",
 
 test("pointer generation is not substituted for an unsupported modality", () => {
   const aim = { ref: "one" as Ref };
-  const relationship = { type: "Transition" } as const;
-  assert.deepEqual(derivedFor(pointer, aim, relationship, undefined), [
+  assert.deepEqual(derivedFor(pointer, aim, { kind: "activate" }), [
     { kind: "pointAt", aim },
     { kind: "activate", aim },
   ]);
-  assert.deepEqual(derivedFor(keyboard, aim, relationship, "query"), [
-    { kind: "focusMove", aim },
-    { kind: "mutate", aim, value: "query" },
-  ]);
-  assert.deepEqual(derivedFor(tap, aim, relationship, "query"), [
+  assert.deepEqual(
+    derivedFor(keyboard, aim, { kind: "mutate", value: "query" }),
+    [
+      { kind: "focusMove", aim },
+      { kind: "mutate", aim, value: "query" },
+    ],
+  );
+  assert.deepEqual(derivedFor(tap, aim, { kind: "mutate", value: "query" }), [
     { kind: "tap", aim },
     { kind: "mutate", aim, value: "query" },
   ]);
-  assert.deepEqual(derivedFor(tap, aim, relationship, undefined), [
+  assert.deepEqual(derivedFor(tap, aim, { kind: "activate" }), [
     { kind: "tap", aim },
   ]);
   assert.throws(
-    () => derivedFor(tap, aim, { type: "AdjacentTransition" }, undefined),
+    () => derivedFor(tap, aim, { kind: "reach" }),
     /touch adjacency/,
   );
   assert.throws(
-    () => derivedFor("urn:other-modality", aim, relationship, undefined),
+    () => derivedFor("urn:other-modality", aim, { kind: "activate" }),
     /no generated materialisation/,
   );
 });

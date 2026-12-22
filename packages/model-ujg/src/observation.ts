@@ -1,5 +1,5 @@
 // An observation is a predicate over a rendered interface, not a semantic state or a record of past evidence.
-import type { Id } from "./model.ts";
+import { assertNever, type Id } from "./model.ts";
 import type { Query, PortableQuery, Ref, View } from "./executor.ts";
 
 export type Predicate<Q = Query> = Readonly<{
@@ -12,6 +12,11 @@ export type Check = Predicate<PortableQuery> &
     subject: Id;
     absent?: true;
   }>;
+
+export type Observation =
+  | Readonly<{ kind: "matched"; refs: readonly Ref[] }>
+  | Readonly<{ kind: "unmatched" }>
+  | Readonly<{ kind: "unknown" }>;
 
 export async function intersection(view: View, queries: readonly Query[]) {
   let found: readonly Ref[] | undefined;
@@ -27,13 +32,13 @@ export async function intersection(view: View, queries: readonly Query[]) {
 export async function observe(
   view: View,
   predicate: Predicate,
-): Promise<readonly Ref[] | undefined | null> {
+): Promise<Observation> {
   const { locators, count, inside } = predicate;
   let found = await intersection(view, locators);
-  if (!found) return null;
+  if (!found) return { kind: "unknown" };
   if (inside) {
     const roots = await Promise.all(inside.map((root) => view.find(root)));
-    if (roots.some((refs) => !refs?.length)) return null;
+    if (roots.some((refs) => !refs?.length)) return { kind: "unknown" };
     found = await view.inside(
       found,
       roots.flatMap((refs) => refs ?? []),
@@ -41,20 +46,26 @@ export async function observe(
   }
   if (count === 0)
     for (const query of locators)
-      if ("within" in query)
+      if (query.kind === "accessible")
         for (const context of query.within)
-          if (!(await view.find(context))?.length) return null;
+          if (!(await view.find(context))?.length) return { kind: "unknown" };
   return (count === undefined ? found.length > 0 : count === found.length)
-    ? found
-    : undefined;
+    ? { kind: "matched", refs: found }
+    : { kind: "unmatched" };
 }
 
-export async function holds(view: View, check: Check) {
+export async function holds(view: View, check: Check): Promise<boolean> {
   const result = await observe(view, check);
-  return (
-    result !== null &&
-    (check.absent ? result === undefined : result !== undefined)
-  );
+  switch (result.kind) {
+    case "unknown":
+      return false;
+    case "matched":
+      return !check.absent;
+    case "unmatched":
+      return Boolean(check.absent);
+    default:
+      return assertNever(result, "Unexpected observation");
+  }
 }
 
 export class NotPortable extends Error {
@@ -78,8 +89,7 @@ export async function address(
   if (
     unique &&
     locators.some(
-      (query) =>
-        "extensions" in query || ("name" in query && query.name !== undefined),
+      (query) => query.kind === "custom" || query.name !== undefined,
     )
   )
     return locators;
@@ -88,7 +98,8 @@ export async function address(
   // Keep the observed address, even when the broad authored locator suffices today.
   if (unique && name === undefined) return locators;
   if (role) {
-    const concrete = {
+    const concrete: PortableQuery = {
+      kind: "accessible",
       locator: "urn:derived:accessible-object",
       role,
       ...(name !== undefined && { name }),
@@ -106,23 +117,29 @@ export async function portable(
   view: View,
   query: Query,
 ): Promise<PortableQuery> {
-  if ("ref" in query) {
-    const [locator] = await address(view, query.ref);
-    return { ...locator!, unique: true };
+  switch (query.kind) {
+    case "ref": {
+      const [locator] = await address(view, query.ref);
+      return { ...locator!, unique: true };
+    }
+    case "custom":
+      return query;
+    case "accessible":
+      return {
+        ...query,
+        within: await Promise.all(
+          query.within.map((context) => portable(view, context)),
+        ),
+        relations: await Promise.all(
+          query.relations.map(async ({ type, target }) => ({
+            type,
+            target: await portable(view, target),
+          })),
+        ),
+      };
+    default:
+      return assertNever(query, "Unexpected query");
   }
-  if ("extensions" in query) return query;
-  return {
-    ...query,
-    within: await Promise.all(
-      query.within.map((context) => portable(view, context)),
-    ),
-    relations: await Promise.all(
-      query.relations.map(async ({ type, target }) => ({
-        type,
-        target: await portable(view, target),
-      })),
-    ),
-  };
 }
 
 export async function project(

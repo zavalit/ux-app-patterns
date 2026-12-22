@@ -12,7 +12,9 @@ export function scripted(script: Script): Resolver {
       const next = passage
         ? await passage.next(situation)
         : await (passage = script(situation)).next();
-      return next.done ? { completed: next.value } : next.value;
+      return next.done
+        ? { kind: "complete", completed: next.value }
+        : next.value;
     },
   };
 }
@@ -22,14 +24,14 @@ export const intentsFor = (prefix: string) => ({
   take(
     { permitted }: Situation,
     name: string,
-    choice: Omit<Partial<Take>, "relationship" | "source"> = {},
+    choice: Omit<Partial<Take>, "kind" | "relationship" | "source"> = {},
   ): Take {
     const found = permitted.find(
       ({ relationship, direction }) =>
         relationship.id === prefix + name && direction === choice.direction,
     );
     if (!found) throw new Error(`${name} is not permitted now`);
-    return { ...found, ...choice };
+    return { kind: "take", ...found, ...choice };
   },
   /** Establishes the member that `pick` returns where an entry of the collection waits. */
   establish(
@@ -42,6 +44,7 @@ export const intentsFor = (prefix: string) => ({
     );
     if (!entry) throw new Error(`No entry of ${collection} waits for a member`);
     return {
+      kind: "resolve",
       entry: entry.id,
       choice: { collection: prefix + collection, pick },
     };

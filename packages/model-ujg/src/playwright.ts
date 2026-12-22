@@ -16,6 +16,7 @@ import type {
 } from "./executor.ts";
 
 import { keyboard, pointer, tap } from "./executor.ts";
+import { assertNever } from "./model.ts";
 export { pointer } from "./executor.ts";
 
 /** Interprets what a CustomLocator states under one extension key. */
@@ -130,7 +131,7 @@ class Look implements View {
     const known = this.found.get(key);
     if (known) return known;
     const finding = this.search(query).then((refs) =>
-      "unique" in query && query.unique && refs?.length !== 1
+      query.kind !== "ref" && query.unique && refs?.length !== 1
         ? undefined
         : refs,
     );
@@ -139,15 +140,23 @@ class Look implements View {
   }
 
   private async search(query: Query): Promise<readonly Ref[] | undefined> {
-    if ("ref" in query) return this.inside([query.ref], [query.ref]);
-    if ("extensions" in query) {
-      const [key, ...more] = Object.keys(query.extensions).filter((name) =>
-        Object.hasOwn(this.adapters, name),
-      );
-      if (key === undefined || more.length) return undefined;
-      return this.refsOf(this.adapters[key]!(this.page, query.extensions[key]));
+    switch (query.kind) {
+      case "ref":
+        return this.inside([query.ref], [query.ref]);
+      case "custom": {
+        const [key, ...more] = Object.keys(query.extensions).filter((name) =>
+          Object.hasOwn(this.adapters, name),
+        );
+        if (key === undefined || more.length) return undefined;
+        return this.refsOf(
+          this.adapters[key]!(this.page, query.extensions[key]),
+        );
+      }
+      case "accessible":
+        return this.searchAccessible(query);
+      default:
+        return assertNever(query, "Unexpected query");
     }
-    return this.searchAccessible(query);
   }
 
   private async searchAccessible(

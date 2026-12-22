@@ -11,14 +11,17 @@ import {
   type Session,
   type Ref,
 } from "./executor.ts";
-import type { Id } from "./model.ts";
-import type { Offer } from "./frame.ts";
+import { assertNever, type Id } from "./model.ts";
 import { address } from "./observation.ts";
 import { awaitRead } from "./reading.ts";
 import type { PhysicalStep } from "./materialisation.ts";
 
 export type Selected = Description &
   Readonly<{ ref: Ref; target?: readonly PortableQuery[] | undefined }>;
+export type InteractionIntent =
+  | Readonly<{ kind: "reach" }>
+  | Readonly<{ kind: "activate" }>
+  | Readonly<{ kind: "mutate"; value: string }>;
 export type Action =
   | Readonly<{
       kind: "pointAt" | "focusMove" | "activate" | "tap";
@@ -30,20 +33,24 @@ export type Action =
 export function derivedFor(
   modality: Id,
   aim: Selected,
-  { type }: Pick<Offer["relationship"], "type">,
-  value: string | undefined,
+  intent: InteractionIntent,
 ): readonly Action[] {
   if (modality === tap) {
-    if (type === "AdjacentTransition")
-      throw new Error(
-        "Unsupported: touch adjacency needs a declared gesture; tapping can activate a different command",
-      );
-    return value === undefined
-      ? [{ kind: "tap", aim }]
-      : [
+    switch (intent.kind) {
+      case "reach":
+        throw new Error(
+          "Unsupported: touch adjacency needs a declared gesture; tapping can activate a different command",
+        );
+      case "activate":
+        return [{ kind: "tap", aim }];
+      case "mutate":
+        return [
           { kind: "tap", aim },
-          { kind: "mutate", aim, value },
+          { kind: "mutate", aim, value: intent.value },
         ];
+      default:
+        return assertNever(intent, "Unexpected interaction intent");
+    }
   }
   if (modality !== pointer && modality !== keyboard)
     throw new Error(
@@ -53,14 +60,20 @@ export function derivedFor(
     kind: modality === pointer ? "pointAt" : "focusMove",
     aim,
   } as const;
-  if (type === "AdjacentTransition") return [reach];
-  return value === undefined
-    ? [reach, { kind: "activate", aim }]
-    : [
+  switch (intent.kind) {
+    case "reach":
+      return [reach];
+    case "activate":
+      return [reach, { kind: "activate", aim }];
+    case "mutate":
+      return [
         reach,
         ...(modality === pointer ? [{ kind: "activate", aim } as const] : []),
-        { kind: "mutate", aim, value },
+        { kind: "mutate", aim, value: intent.value },
       ];
+    default:
+      return assertNever(intent, "Unexpected interaction intent");
+  }
 }
 
 export type Performed = Description &

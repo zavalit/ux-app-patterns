@@ -32,7 +32,7 @@ export type RelationshipMaterialisation = Readonly<{
 }>;
 
 export type Materialisation = Readonly<{
-  version: 1;
+  version: 2;
   entry: Id;
   opening: readonly Check[];
   relationships: readonly RelationshipMaterialisation[];
@@ -70,12 +70,18 @@ function requirePerformable(plan: Materialisation) {
     if (!Array.isArray(queries) || !queries.length)
       throw new Error("Missing portable locator");
     for (const q of queries) {
-      if (!q || typeof q.locator !== "string" || "ref" in q)
+      if (!q || typeof q.locator !== "string")
         throw new Error("Not a portable locator");
-      if ("within" in q) {
-        if (q.within.length) locate(q.within);
-        for (const relation of q.relations) locate([relation.target]);
-      } else if (!("extensions" in q)) throw new Error("Unknown locator");
+      switch (q.kind) {
+        case "accessible":
+          if (q.within.length) locate(q.within);
+          for (const relation of q.relations) locate([relation.target]);
+          break;
+        case "custom":
+          break;
+        default:
+          throw new Error("Not a portable locator");
+      }
     }
   }
   function checks(items: readonly Check[], required: boolean) {
@@ -87,7 +93,7 @@ function requirePerformable(plan: Materialisation) {
     }
   }
   if (
-    plan.version !== 1 ||
+    plan.version !== 2 ||
     typeof plan.entry !== "string" ||
     !Array.isArray(plan.relationships)
   )

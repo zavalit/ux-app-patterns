@@ -31,7 +31,7 @@ test("a member is established only in its own collection occurrence", async () =
   const elsewhere = { collection: `${files}folder-options`, pick: first };
   const entry = await failureOf(
     leadFiles(async function* ({ unresolved }) {
-      yield { entry: unresolved[0]!.id, choice: elsewhere };
+      yield { kind: "resolve", entry: unresolved[0]!.id, choice: elsewhere };
       return "";
     }),
   );

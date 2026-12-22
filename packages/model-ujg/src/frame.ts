@@ -1,14 +1,22 @@
 // One occurrence table. A parent is a current State occurrence, not a model node.
 import type { Ref } from "./executor.ts";
 import {
+  assertNever,
   collectionOf,
   defaultEntryOf,
+  directionsOf,
+  isExit,
+  isMemberTransition,
   journeyOfEntry,
   nodeOf,
+  outgoingRelationshipsOf,
+  topologyOf,
+  type Direction,
   type Id,
   type Model,
-  type Node,
+  type Relationship,
 } from "./model.ts";
+export type { Direction, Relationship } from "./model.ts";
 
 export type OccurrenceId = string;
 export type Member = Readonly<{
@@ -23,32 +31,26 @@ type Location = Readonly<{
   parent?: OccurrenceId | undefined;
   invocation?: true | undefined;
 }>;
-export type Stay = Location & Readonly<{ vertex: Id; member?: Member }>;
+export type Stay = Location &
+  Readonly<{ kind: "stay"; vertex: Id; member?: Member }>;
 export type UnresolvedEntry = Location &
-  Readonly<{ entry: Id; collection: Id }>;
+  Readonly<{ kind: "unresolved"; entry: Id; collection: Id }>;
 export type Occurrence = Stay | UnresolvedEntry;
 export type Frame = Readonly<{ items: readonly Occurrence[]; next: number }>;
 export const empty: Frame = { items: [], next: 1 };
 
-const edges = [
-  "Transition",
-  "ApplicationTransition",
-  "AdjacentTransition",
-  "CompositionTransition",
-  "InvokingTransition",
-  "OutgoingTransition",
-] as const;
-export type Relationship = Node<(typeof edges)[number]>;
 export type Offer = Readonly<{
   relationship: Relationship;
   source: OccurrenceId;
-  direction?: "forward" | "backward";
+  direction?: Direction;
 }>;
 
-export const isStay = (item: Occurrence): item is Stay => "vertex" in item;
+export const isStay = (item: Occurrence): item is Stay => item.kind === "stay";
 export const staysOf = (frame: Frame) => frame.items.filter(isStay);
 export const unresolvedOf = (frame: Frame) =>
-  frame.items.filter((item): item is UnresolvedEntry => !isStay(item));
+  frame.items.filter(
+    (item): item is UnresolvedEntry => item.kind === "unresolved",
+  );
 export function occurrenceOf(frame: Frame, id: OccurrenceId): Occurrence {
   const item = frame.items.find((item) => item.id === id);
   if (!item) throw new Error(`${id} is not in the Frame`);
@@ -56,7 +58,7 @@ export function occurrenceOf(frame: Frame, id: OccurrenceId): Occurrence {
 }
 export function stayOf(frame: Frame, id: OccurrenceId): Stay {
   const item = occurrenceOf(frame, id);
-  if (!isStay(item)) throw new Error(`${id} is unresolved`);
+  if (item.kind !== "stay") throw new Error(`${id} is unresolved`);
   return item;
 }
 
@@ -90,36 +92,25 @@ export function permittedIn(model: Model, frame: Frame): readonly Offer[] {
     .filter((stay) => !suspended(frame, stay))
     .flatMap((stay) => {
       const collection = collectionOf(model, stay.vertex);
-      const vertex = nodeOf(model, stay.vertex, "State", "CompositeState");
-      const local = [
-        ...(nodeOf(model, stay.journey, "Journey").transitions ?? []),
-        ...(collection?.memberTransitions ?? []),
-      ]
-        .map((id) => nodeOf(model, id, ...edges))
-        .filter(
-          (edge) =>
-            "from" in edge &&
-            (edge.from === stay.vertex || edge.from === collection?.id) &&
-            !("fromExit" in edge),
-        );
-      const entry =
-        vertex.type === "State" ? (vertex.toEntryTransitions ?? []) : [];
-      return [
-        ...local,
-        ...entry.map((id) => nodeOf(model, id, ...edges)),
-      ].flatMap((relationship): Offer[] => {
-        const offer = { relationship, source: stay.id };
-        return relationship.type === "AdjacentTransition"
-          ? [
-              { ...offer, direction: "forward" },
-              { ...offer, direction: "backward" },
-            ]
-          : [offer];
+      return outgoingRelationshipsOf(
+        model,
+        stay.journey,
+        stay.vertex,
+        collection?.id,
+      ).flatMap((relationship): Offer[] => {
+        const directions = directionsOf(relationship);
+        return directions.length
+          ? directions.map((direction) => ({
+              relationship,
+              source: stay.id,
+              direction,
+            }))
+          : [{ relationship, source: stay.id }];
       });
     });
 }
 
-// An edit names exactly one affected subtree. Nothing in it interprets a page.
+// A route names exactly one affected subtree as pure data. Nothing in it interprets a page.
 export type Entry = Readonly<{
   journey: Id;
   target: Id;
@@ -128,13 +119,21 @@ export type Entry = Readonly<{
   slot?: OccurrenceId | undefined;
   entry?: Id | undefined;
 }>;
+export type MemberPolicy = "same" | "different" | "adjacent";
 export type Edit = Readonly<{
+  kind: "enter";
   remove?: Occurrence;
   into: Entry;
   retain?: true;
-  accepts?: (member: Member) => boolean;
+  membership?: MemberPolicy;
 }>;
-export type Return = Readonly<{ remove: Occurrence; resume: Stay }>;
+export type Return = Readonly<{
+  kind: "resume";
+  remove: Occurrence;
+  resume: Stay;
+}>;
+export type Route = Edit | Return;
+
 export function entryFor(
   model: Model,
   journey: Id,
@@ -151,66 +150,100 @@ function location(item: Occurrence) {
   };
 }
 
-export function route(model: Model, frame: Frame, offer: Offer): Edit | Return {
+export function route(model: Model, frame: Frame, offer: Offer): Route {
   const { relationship: edge } = offer;
   const source = stayOf(frame, offer.source);
-  if ("to" in edge) {
-    if (model.nodes.get(edge.to)?.type === "JourneyExit") {
-      if (!source.invocation || !source.parent)
-        throw new Error("Unsupported: exit outside an invocation");
-      return { remove: source, resume: stayOf(frame, source.parent) };
+  const topology = topologyOf(edge);
+  switch (topology.kind) {
+    case "local": {
+      if (isExit(model, topology.to)) {
+        if (!source.invocation || !source.parent)
+          throw new Error("Unsupported: exit outside an invocation");
+        return {
+          kind: "resume",
+          remove: source,
+          resume: stayOf(frame, source.parent),
+        };
+      }
+      const member = source.member;
+      const within =
+        member &&
+        (topology.to === source.vertex || topology.to === member.collection);
+      if (!within && collectionOf(model, topology.to))
+        throw new Error(
+          "The relationship names a member State without a member",
+        );
+      const membership: MemberPolicy | undefined = within
+        ? offer.direction !== undefined
+          ? "adjacent"
+          : isMemberTransition(model, source.vertex, edge.id)
+            ? "different"
+            : "same"
+        : undefined;
+      return {
+        kind: "enter",
+        remove: source,
+        into: {
+          ...location(source),
+          target: within ? member.collection : topology.to,
+          entry: topology.toEntry,
+        },
+        ...(membership !== undefined && { membership }),
+      };
     }
-    const member = source.member;
-    const within =
-      member && (edge.to === source.vertex || edge.to === member.collection);
-    if (!within && collectionOf(model, edge.to))
-      throw new Error("The relationship names a member State without a member");
-    const different =
-      within &&
-      collectionOf(model, source.vertex)?.memberTransitions?.includes(edge.id);
-    return {
-      remove: source,
-      into: {
-        ...location(source),
-        target: within ? member.collection : edge.to,
-        entry: "toEntry" in edge ? edge.toEntry : undefined,
-      },
-      ...(within &&
-        edge.type !== "AdjacentTransition" && {
-          accepts: (candidate: Member) =>
-            sameMember(candidate, member) !== Boolean(different),
-        }),
-    };
+    case "invoke": {
+      if (!topology.toEntry)
+        throw new Error("Unsupported: open destination entry");
+      const journey = journeyOfEntry(model, topology.toEntry);
+      const target = entryFor(model, journey, topology.toEntry);
+      return {
+        kind: "enter",
+        into: { ...target, parent: source.id, invocation: true },
+      };
+    }
+    case "compose": {
+      if (!topology.toEntry)
+        throw new Error("Unsupported: open destination entry");
+      const journey = journeyOfEntry(model, topology.toEntry);
+      const target = entryFor(model, journey, topology.toEntry);
+      const sibling = frame.items.find(
+        (item) =>
+          item.parent === source.parent &&
+          item.journey === journey &&
+          !item.invocation,
+      );
+      if (!source.parent || !sibling)
+        throw new Error("Destination is not a sibling");
+      return {
+        kind: "enter",
+        remove: sibling,
+        retain: true,
+        into: { ...target, ...location(sibling) },
+      };
+    }
+    case "outgoing": {
+      if (!topology.toEntry)
+        throw new Error("Unsupported: open destination entry");
+      const journey = journeyOfEntry(model, topology.toEntry);
+      const target = entryFor(model, journey, topology.toEntry);
+      const chain = lineage(frame, source);
+      const invoked = chain.findIndex((item) => item.invocation);
+      const outer = invoked < 0 ? chain : chain.slice(0, invoked);
+      const removed =
+        outer.findLast((item) => item.journey === journey) ?? chain[0]!;
+      return {
+        kind: "enter",
+        remove: removed,
+        into: {
+          ...target,
+          parent: removed.parent,
+          invocation: removed.invocation,
+        },
+      };
+    }
+    default:
+      return assertNever(topology, "Unexpected topology");
   }
-  if (!edge.toEntry) throw new Error("Unsupported: open destination entry");
-  const journey = journeyOfEntry(model, edge.toEntry);
-  const target = entryFor(model, journey, edge.toEntry);
-  if (edge.type === "InvokingTransition")
-    return { into: { ...target, parent: source.id, invocation: true } };
-  if (edge.type === "CompositionTransition") {
-    const sibling = frame.items.find(
-      (item) =>
-        item.parent === source.parent &&
-        item.journey === journey &&
-        !item.invocation,
-    );
-    if (!source.parent || !sibling)
-      throw new Error("Destination is not a sibling");
-    return {
-      remove: sibling,
-      retain: true,
-      into: { ...target, ...location(sibling) },
-    };
-  }
-  const chain = lineage(frame, source);
-  const invoked = chain.findIndex((item) => item.invocation);
-  const outer = invoked < 0 ? chain : chain.slice(0, invoked);
-  const removed =
-    outer.findLast((item) => item.journey === journey) ?? chain[0]!;
-  return {
-    remove: removed,
-    into: { ...target, parent: removed.parent, invocation: removed.invocation },
-  };
 }
 
 export function splice(

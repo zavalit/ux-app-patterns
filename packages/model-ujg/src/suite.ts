@@ -273,7 +273,7 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
                     await record?.(step);
                   },
                 );
-                return { version: 1, entry, opening, relationships };
+                return { version: 2, entry, opening, relationships };
               }),
             verify: (materialisation) => {
               if (materialisation.entry !== entry)
