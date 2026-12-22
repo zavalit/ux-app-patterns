@@ -1,16 +1,24 @@
 // Derive the modality interaction from a selected, already recognized object.
 import {
+  gesture,
+  type Gesture,
   keyboard,
   pointer,
   tap,
   type Description,
   type Hand,
+  type PortableQuery,
+  type Session,
   type Ref,
 } from "./executor.ts";
 import type { Id } from "./model.ts";
 import type { Offer } from "./frame.ts";
+import { address } from "./observation.ts";
+import { awaitRead } from "./reading.ts";
+import type { PhysicalStep } from "./materialisation.ts";
 
-export type Selected = Description & Readonly<{ ref: Ref }>;
+export type Selected = Description &
+  Readonly<{ ref: Ref; target?: readonly PortableQuery[] | undefined }>;
 export type Action =
   | Readonly<{
       kind: "pointAt" | "focusMove" | "activate" | "tap";
@@ -61,25 +69,55 @@ export type Performed = Description &
 // The physical operations never consult or change the semantic Frame.
 export async function perform(
   hand: Hand,
+  modality: Id,
   actions: readonly Action[],
   performed: Performed[],
+  projection?: { session: Session; steps: PhysicalStep[] },
 ) {
   for (const action of actions) {
     const {
       kind,
-      aim: { ref, role, name },
+      aim: { ref, role, name, target },
     } = action;
     if (kind === "focusMove") {
       if (!hand.moveFocus) throw new Error("The modality cannot move focus");
-      await hand.moveFocus(ref, (movement) =>
-        performed.push({ kind, ...movement }),
+      const before = performed.length;
+      await hand.moveFocus(
+        ref,
+        async ({ ref: reached, key, moveKind, ...description }) => {
+          performed.push({ kind, key, ...description });
+          if (projection) {
+            const location =
+              reached === ref && target
+                ? target
+                : await awaitRead(projection.session, (view) =>
+                    address(view, reached),
+                  );
+            projection.steps.push({
+              type: "MoveStep",
+              moveKind,
+              target: location,
+            });
+          }
+        },
       );
+      if (actions.length === 1 && performed.length === before)
+        throw new Error("Focus did not move");
     } else {
-      if (kind === "mutate") await hand.enter(ref, action.value);
-      else if (kind === "tap") {
-        if (!hand.tap) throw new Error("The modality cannot tap");
-        await hand.tap(ref);
-      } else await hand[kind](ref);
+      const step: Gesture =
+        kind === "mutate"
+          ? { type: "MutationStep", value: action.value }
+          : kind === "pointAt"
+            ? { type: "MoveStep", moveKind: "pointAt" }
+            : { type: "ActivationStep" };
+      if ((await gesture(hand, modality, step, ref)) === false) {
+        if (actions.length === 1) throw new Error("Pointer did not move");
+        continue;
+      }
+      if (projection) {
+        if (!target) throw new Error("Missing portable action target");
+        projection.steps.push({ ...step, target });
+      }
       performed.push({
         kind,
         role,

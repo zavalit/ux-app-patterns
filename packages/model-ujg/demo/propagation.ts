@@ -1,13 +1,24 @@
 // Shows every demonstration in a visible browser and prints its trace as it happens.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { loadSuite, traceOf } from "../src/index.ts";
+import { loadSuite, traceOf, type Materialisation } from "../src/index.ts";
 import { registry } from "../fixtures/registry.ts";
 
 process.env.HEADLESS ??= "false";
 const pauseMs = process.env.HEADLESS === "false" ? 700 : 0;
 const pathOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+const mode = process.argv[2];
+if (mode !== undefined && mode !== "--materialise" && mode !== "--verify")
+  throw new Error("Expected --materialise or --verify");
+const directory = resolve(
+  pathOf("../../../"),
+  process.argv[3] ?? ".materialisations",
+);
+if (mode === "--materialise") mkdirSync(directory, { recursive: true });
 
 const server = spawn(
   pathOf("../../../node_modules/.bin/sirv"),
@@ -24,18 +35,37 @@ try {
     process.env.BASE_URL = address;
     break;
   }
-  for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
-    for (const { test, inputMode, execute } of loadSuite(
-      pathOf(file),
-      registry,
-    )) {
+  // The intentionally indistinguishable tiles are a live-only example, not a portable target.
+  for (const file of mode
+    ? ["../../../mesh.yaml"]
+    : ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
+    for (const run of loadSuite(pathOf(file), registry)) {
+      const { test, inputMode, journey } = run;
       console.log(`\n── ${test} (${inputMode})`);
-      const reason = await execute(async (step) => {
-        console.log(traceOf(step));
-        // For the person who watches. Realization has finished by now and depends on no delay.
-        await pause(pauseMs);
-      });
-      console.log(`✓ ${reason}`);
+      if (mode === undefined) {
+        const reason = await run.execute(async (step) => {
+          console.log(traceOf(step));
+          // For the person who watches. Realization has finished by now and depends on no delay.
+          await pause(pauseMs);
+        });
+        console.log(`✓ ${reason}`);
+      } else {
+        const file = resolve(
+          directory,
+          `${test}--${journey}--${inputMode}.json`,
+        );
+        if (mode === "--materialise") {
+          const materialisation = await run.materialise((step) =>
+            console.log(traceOf(step)),
+          );
+          writeFileSync(file, JSON.stringify(materialisation, null, 2) + "\n");
+          console.log(`Saved ${file}`);
+        }
+        const result = await run.verify(
+          JSON.parse(readFileSync(file, "utf8")) as Materialisation,
+        );
+        console.log("Fresh execution completed", result);
+      }
     }
 } finally {
   server.kill();

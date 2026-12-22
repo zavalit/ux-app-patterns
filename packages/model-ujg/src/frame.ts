@@ -15,7 +15,6 @@ export type Member = Readonly<{
   collection: Id;
   state: Id;
   ref: Ref;
-  key?: string;
 }>;
 type Location = Readonly<{
   id: OccurrenceId;
@@ -84,11 +83,7 @@ const suspended = (frame: Frame, item: Stay) =>
   subtree(frame, item.id).some((child) => child !== item && child.invocation);
 
 export const sameMember = (a?: Member, b?: Member) =>
-  a?.collection === b?.collection &&
-  a?.state === b?.state &&
-  (a?.key !== undefined || b?.key !== undefined
-    ? a?.key === b?.key
-    : a?.ref === b?.ref);
+  a?.collection === b?.collection && a?.state === b?.state && a?.ref === b?.ref;
 
 export function permittedIn(model: Model, frame: Frame): readonly Offer[] {
   return staysOf(frame)

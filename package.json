@@ -11,6 +11,7 @@
     "storybook": "pnpm tokens:build && storybook dev -p 6006 --disable-telemetry",
     "build-storybook": "pnpm tokens:build && storybook build --disable-telemetry",
     "test:e2e": "playwright test && pnpm --filter @ux-app-patterns/model-ujg test:e2e",
+    "demo:materialisation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/model-ujg demo --materialise",
     "demo:propagation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/model-ujg demo",
     "verify": "pnpm check && pnpm test && pnpm build && pnpm build-storybook && pnpm test:e2e && pnpm models:validate",
     "models:validate": ".venv/bin/python scripts/validate_models.py"

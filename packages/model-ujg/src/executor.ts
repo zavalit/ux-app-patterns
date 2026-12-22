@@ -14,22 +14,26 @@ export const pointer =
 /** Refers to one rendered object. Only the executor that issued it can say what it stands for, and whether it still does. */
 export type Ref = string & { readonly __ref: unique symbol };
 
-export type AccessibleQuery = Readonly<{
-  locator: Id;
-  role?: string;
-  name?: string;
-  description?: string;
-  features: Readonly<Record<string, string>>;
-  relations: readonly Readonly<{ type: string; target: Query }>[];
+export interface AccessibleQuery<Q = Query> {
+  readonly locator: Id;
+  /** A bound context must still name exactly one object in a fresh session. */
+  readonly unique?: true;
+  readonly role?: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly features: Readonly<Record<string, string>>;
+  readonly relations: readonly Readonly<{ type: string; target: Q }>[];
   /** The object lies within one that each of these finds. */
-  within: readonly Query[];
-}>;
+  readonly within: readonly Q[];
+}
 export type CustomQuery = Readonly<{
   locator: Id;
+  unique?: true;
   extensions: Readonly<Record<string, unknown>>;
 }>;
 /** What to look for, or an object that is already established. */
 export type Query = AccessibleQuery | CustomQuery | Readonly<{ ref: Ref }>;
+export type PortableQuery = AccessibleQuery<PortableQuery> | CustomQuery;
 
 export type Description = Readonly<{
   role?: string | undefined;
@@ -48,21 +52,64 @@ export interface View {
   arrange(refs: readonly Ref[]): Promise<readonly Ref[]>;
   /** What an object that this look found is called. */
   describe(ref: Ref): Promise<Description>;
-  featureOf(ref: Ref, feature: string): Promise<string | undefined>;
 }
 
-export type FocusMovement = Description & Readonly<{ key: string }>;
+export type FocusMovement = Description &
+  Readonly<{ key: string; ref: Ref; moveKind: FocusMoveKind }>;
+export type FocusMoveKind =
+  "nextStop" | "previousStop" | "nextItem" | "previousItem";
 
 /** Performs gestures through one modality. It rejects when they could not be completed. */
 export interface Hand {
-  pointAt(ref: Ref): Promise<void>;
+  pointAt(ref: Ref): Promise<boolean | void>;
   /** Touch activation at the selected object, without hovering or mouse input. */
   tap?(ref: Ref): Promise<void>;
   /** Sends focus-moving keys, reporting each actual move. Never sets focus directly. */
-  moveFocus?(ref: Ref, record: (move: FocusMovement) => void): Promise<void>;
+  moveFocus?(
+    ref: Ref,
+    record: (move: FocusMovement) => void | Promise<void>,
+  ): Promise<void>;
+  /** Executes exactly one recorded focus move and verifies its destination. */
+  focusStep?(kind: FocusMoveKind, ref: Ref): Promise<void>;
   /** Acts on `ref`, which has to be reached through this modality, or on whatever is. */
   activate(ref?: Ref): Promise<void>;
   enter(ref: Ref, value: string): Promise<void>;
+}
+
+/** The physical vocabulary is shared by generation and saved execution. */
+export type Gesture =
+  | Readonly<{ type: "MoveStep"; moveKind: "pointAt" | FocusMoveKind }>
+  | Readonly<{ type: "ActivationStep" }>
+  | Readonly<{ type: "MutationStep"; value: string }>;
+
+export async function gesture(
+  hand: Hand,
+  modality: Id,
+  step: Gesture,
+  ref: Ref,
+) {
+  switch (step.type) {
+    case "MoveStep":
+      if (step.moveKind === "pointAt" && modality === pointer)
+        return hand.pointAt(ref);
+      if (
+        step.moveKind !== "pointAt" &&
+        modality === keyboard &&
+        hand.focusStep
+      )
+        return hand.focusStep(step.moveKind, ref);
+      throw new Error("Unsupported recorded move");
+    case "ActivationStep":
+      if (modality === tap) {
+        if (!hand.tap) throw new Error("The modality cannot tap");
+        return hand.tap(ref);
+      }
+      return hand.activate(ref);
+    case "MutationStep":
+      return hand.enter(ref, step.value);
+    default:
+      throw new Error("Unsupported physical step");
+  }
 }
 
 export interface Session {

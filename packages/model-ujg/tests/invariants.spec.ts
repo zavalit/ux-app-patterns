@@ -146,25 +146,6 @@ const boardWith = (...nodes: readonly object[]): Model => ({
   ),
 });
 
-/** The board, with a key declared for its tiles. */
-const keyed = boardWith(
-  {
-    ...board.nodes.get(`${tiles}binding-tile`),
-    surfaceInstanceResolver: "urn:resolver",
-  },
-  {
-    id: "urn:resolver",
-    type: "SurfaceInstanceResolver",
-    instanceKeyFeature: "urn:key",
-  },
-  {
-    id: "urn:key",
-    type: "AccessibleFeature",
-    accessibleFeatureName: "keyshortcuts",
-    accessibleFeatureValue: "",
-  },
-);
-
 test("a member is followed when indistinguishable ones are reordered", async () => {
   expect(await placeAfterMark("")).toBe(0);
   expect(await placeAfterMark("reorder")).toBe(2);
@@ -175,15 +156,8 @@ test("a neighbor stays the destination when pointing at it changes the order", a
   expect(await placeAfter("tiles-adjacent", "forward", "evade")).toBe(2);
 });
 
-test("a member that was rendered anew is lost, unless the model declares an instance key", async () => {
+test("a replaced member is lost even when its rendered name is unchanged", async () => {
   expect(await failureOf(placeAfterMark("replace"))).toBeInstanceOf(Unrealized);
-  expect(await placeAfterMark("replace", keyed)).toBe(0);
-});
-
-test("members that share an instance key are not established", async () => {
-  const failure = await failureOf(placeAfterMark("same-key", keyed));
-  expect(failure).toBeInstanceOf(Refused);
-  expect(String(failure)).toContain("have the same key");
 });
 
 test("a collection is entered again at the member that is established, without anyone choosing it", async () => {

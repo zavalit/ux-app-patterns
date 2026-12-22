@@ -38,10 +38,8 @@ type Properties = {
   ObservationBinding: {
     observeSurface: Id;
     locators: readonly Id[];
-    surfaceInstanceResolver?: Id;
     expectedMatchCount?: number;
   };
-  SurfaceInstanceResolver: { instanceKeyFeature: Id };
   AccessibleLocator: {
     role?: string;
     accessibleName?: Id;
@@ -98,6 +96,8 @@ function define(
     value.type === "FallbackTransitionMaterialization"
   )
     throw new Error("Unsupported: authored Operability is deferred");
+  if (value.type === "SurfaceInstanceResolver")
+    throw new Error("Unsupported: obsolete SurfaceInstanceResolver");
   const id = value.id as Id;
   if (nodes.has(id)) throw new Error(`${id} is defined twice`);
   const properties = Object.entries(value).map(([name, given]) => {

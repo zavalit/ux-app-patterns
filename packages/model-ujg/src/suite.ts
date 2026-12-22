@@ -5,6 +5,12 @@ import { dirname, resolve as resolvePath } from "node:path";
 import { parse } from "yaml";
 import type { Client, Executor, ModalitySelector } from "./executor.ts";
 import { loadModel, defaultEntryOf, type Id, type Model } from "./model.ts";
+import {
+  executeMaterialisation,
+  type Materialisation,
+  type RelationshipMaterialisation,
+} from "./materialisation.ts";
+import type { Check } from "./observation.ts";
 import type { EffectVerifier, Step } from "./realize.ts";
 import { open, resolve, type Resolver } from "./resolve.ts";
 import { scenarioResolver } from "./scenario.ts";
@@ -117,6 +123,12 @@ export type Run = Readonly<{
   inputMode: string;
   /** Leads the experience in a session of its own, and gives the reason why it is complete. */
   execute(record: (step: Step) => void | Promise<void>): Promise<string>;
+  materialise(
+    record?: (step: Step) => void | Promise<void>,
+  ): Promise<Materialisation>;
+  verify(
+    materialisation: Materialisation,
+  ): ReturnType<typeof executeMaterialisation>;
 }>;
 
 /** Everything `file` configures, composed from `registry`. A wrong configuration fails before anything is opened. */
@@ -238,6 +250,36 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
                 const frame = await open(experience, select);
                 return resolve(experience, createResolver(), frame, record);
               }),
+            materialise: (record) =>
+              executor.withSession(entry, async (session) => {
+                const experience = {
+                  model,
+                  session,
+                  modality,
+                  effects,
+                  materialising: true as const,
+                };
+                let opening: readonly Check[] = [];
+                const frame = await open(experience, select, (checks) => {
+                  opening = checks;
+                });
+                const relationships: RelationshipMaterialisation[] = [];
+                await resolve(
+                  experience,
+                  createResolver(),
+                  frame,
+                  async (step) => {
+                    relationships.push(step.materialisation!);
+                    await record?.(step);
+                  },
+                );
+                return { version: 1, entry, opening, relationships };
+              }),
+            verify: (materialisation) => {
+              if (materialisation.entry !== entry)
+                throw new Error("Materialisation has a different entry");
+              return executeMaterialisation(executor, materialisation);
+            },
           };
         }),
       );

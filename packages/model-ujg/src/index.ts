@@ -26,3 +26,9 @@ export {
   type Run,
 } from "./suite.ts";
 export { traceOf } from "./trace.ts";
+
+export {
+  executeMaterialisation,
+  type Materialisation,
+  type PhysicalStep,
+} from "./materialisation.ts";

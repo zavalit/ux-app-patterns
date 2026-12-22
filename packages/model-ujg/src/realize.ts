@@ -1,5 +1,11 @@
 // Recognition constructs the affected occurrence subtree directly. It never produces a second semantic tree.
 import type { ModalitySelector, Session, View } from "./executor.ts";
+import type { Check } from "./observation.ts";
+import type {
+  PhysicalStep,
+  RelationshipMaterialisation,
+} from "./materialisation.ts";
+import { awaitRead, during, Missing } from "./reading.ts";
 import {
   empty,
   entryFor,
@@ -41,6 +47,8 @@ import {
   NotRecognized,
   shown,
   situationOf,
+  targetOf,
+  recordAbsent,
   type Affordance,
   type Outcome,
   type Choice,
@@ -59,6 +67,7 @@ export type Experience = Readonly<{
   session: Session;
   modality: ModalitySelector;
   effects?: Readonly<Record<Id, EffectVerifier>>;
+  materialising?: true;
 }>;
 export type Take = Offer &
   Readonly<{
@@ -71,6 +80,7 @@ export type Resolve = Readonly<{ entry: OccurrenceId; choice: Choice }>;
 export type Named = Readonly<{ id: OccurrenceId; vertex: Id; name?: string }>;
 type Condition = Readonly<{ id: Id; standing: "observed" | "assumed" }>;
 export type Step = Readonly<{
+  materialisation?: RelationshipMaterialisation;
   source?: Named;
   took: Id;
   direction?: Offer["direction"];
@@ -104,33 +114,42 @@ export class Unrealized extends Error {
   }
 }
 
-// A read may be retried; physical interaction never is.
-async function look<T>(
+// A read is retried as a whole; checks from a discarded read are discarded with it.
+function projected<T>(
   experience: Experience,
   work: (reading: Reading) => Promise<T>,
-): Promise<{ value: T } | { missing: string } | undefined> {
+) {
+  return async (view: View) => {
+    const checks: Check[] | undefined = experience.materialising
+      ? []
+      : undefined;
+    const value = await work({ model: experience.model, view, checks });
+    return { value, checks };
+  };
+}
+
+async function recognizedView<T>(
+  session: Session,
+  what: string,
+  work: (view: View) => Promise<T>,
+): Promise<T> {
   try {
-    return await experience.session.read(async (view) => ({
-      value: await work({ model: experience.model, view }),
-    }));
+    return await awaitRead(session, work);
   } catch (error) {
-    if (error instanceof NotRecognized) return { missing: error.message };
+    if (error instanceof Missing)
+      throw new Refused(`${what} was not recognized: ${error.message}`);
     throw error;
   }
 }
+
 export async function recognized<T>(
   experience: Experience,
   what: string,
   work: (reading: Reading) => Promise<T>,
 ): Promise<T> {
-  const deadline = Date.now() + experience.session.timeoutMs;
-  let reason = "interface kept changing";
-  do {
-    const result = await look(experience, work);
-    if (result && "value" in result) return result.value;
-    if (result && "missing" in result) reason = result.missing;
-  } while (Date.now() < deadline);
-  throw new Refused(`${what} was not recognized: ${reason}`);
+  return recognizedView(experience.session, what, (view) =>
+    work({ model: experience.model, view }),
+  );
 }
 
 type Reached = Readonly<{
@@ -254,23 +273,7 @@ async function establish(
   ) {
     if (childChoice)
       throw new NotRecognized("The requested collection was not entered");
-    const kept =
-      at.member && at.member.ref !== current.member?.ref
-        ? { ...current, member: at.member }
-        : current;
-    return {
-      successor:
-        kept === current
-          ? frame
-          : {
-              ...frame,
-              items: frame.items.map((item) =>
-                item === current ? kept : item,
-              ),
-            },
-      at: kept,
-      outcome: "retained",
-    };
+    return { successor: frame, at: current, outcome: "retained" };
   }
   const added = await descendants(
     reading,
@@ -290,13 +293,16 @@ async function establish(
 export async function open(
   experience: Experience,
   journey: Id,
+  record?: (checks: readonly Check[]) => void,
 ): Promise<Frame> {
   const edit = { into: entryFor(experience.model, journey) };
-  return (
-    await recognized(experience, journey, (reading) =>
-      establish(reading, empty, edit),
-    )
-  ).successor;
+  const reached = await recognizedView(
+    experience.session,
+    journey,
+    projected(experience, (reading) => establish(reading, empty, edit)),
+  );
+  if (reached.checks) record?.(reached.checks);
+  return reached.value.successor;
 }
 
 async function named(
@@ -320,39 +326,6 @@ async function resultOf(reading: Reading, before: Frame, reached: Reached) {
     entered,
     destination: await named(reading.view, reached.at),
   };
-}
-
-async function during<T>(
-  experience: Experience,
-  act: () => Promise<void>,
-  see: (reading: Reading) => Promise<T>,
-) {
-  const initial = await look(experience, see);
-  let absent = Boolean(initial && "missing" in initial);
-  let deadline = Infinity;
-  let failed = false;
-  const watch = async () => {
-    while (!failed && Date.now() < deadline) {
-      const result = await look(experience, see);
-      if (result && "missing" in result) absent = true;
-      if (result && "value" in result && absent) return result.value;
-    }
-    throw new NotRecognized("The temporary destination was not observed");
-  };
-  const [observed, performed] = await Promise.allSettled([
-    watch(),
-    act()
-      .catch((error) => {
-        failed = true;
-        throw error;
-      })
-      .finally(() => {
-        deadline = Date.now() + experience.session.timeoutMs;
-      }),
-  ]);
-  if (performed.status === "rejected") throw performed.reason;
-  if (observed.status === "rejected") throw observed.reason;
-  return observed.value;
 }
 
 const choiceConditions = (choice?: Choice): readonly Condition[] =>
@@ -394,14 +367,7 @@ async function prepare(
       conditions.push({ id: edge.condition, standing: "assumed" });
     } else throw new Refused(`${edge.condition} does not hold`);
   }
-  const liveRef =
-    stay.member && (await context.roots.get(stay.member.collection)?.())?.[0];
-  const namedSource = (await named(
-    reading.view,
-    liveRef && stay.member
-      ? { ...stay, member: { ...stay.member, ref: liveRef } }
-      : stay,
-  )) as Named;
+  const namedSource = (await named(reading.view, stay)) as Named;
   if (application) return { conditions, namedSource, edit };
   const modality = experience.modality.select(session.modalities);
   if (edge.type === "AdjacentTransition") {
@@ -421,6 +387,12 @@ async function prepare(
     const aim = {
       ref: target.member.ref,
       ...(await reading.view.describe(target.member.ref)),
+      target: await targetOf(
+        reading,
+        target.bindings[0]!.id,
+        context,
+        target.member.ref,
+      ),
     };
     return {
       conditions,
@@ -468,7 +440,15 @@ async function prepare(
     edit,
     interaction: {
       modality,
-      actions: derivedFor(modality, picked, edge, intent.value),
+      actions: derivedFor(
+        modality,
+        {
+          ...picked,
+          target: await targetOf(reading, picked.binding, context, picked.ref),
+        },
+        edge,
+        intent.value,
+      ),
     },
   };
 }
@@ -492,17 +472,38 @@ export async function realize(
         slot: waiting.slot,
       },
     };
-    return recognized(experience, waiting.entry, async (reading) => {
-      const reached = await establish(reading, frame, edit, intent.choice);
-      return {
-        successor: reached.successor,
-        step: {
-          took: waiting.entry,
-          conditions: choiceConditions(intent.choice),
-          ...(await resultOf(reading, frame, reached)),
-        },
-      };
-    });
+    const { value, checks } = await recognizedView(
+      session,
+      waiting.entry,
+      projected(experience, async (reading) => {
+        const reached = await establish(reading, frame, edit, intent.choice);
+        return {
+          successor: reached.successor,
+          step: {
+            took: waiting.entry,
+            conditions: choiceConditions(intent.choice),
+            ...(await resultOf(reading, frame, reached)),
+          },
+        };
+      }),
+    );
+    return {
+      ...value,
+      step: {
+        ...value.step,
+        ...(checks && {
+          materialisation: {
+            relationship: waiting.entry,
+            destination:
+              "vertex" in value.step.destination
+                ? value.step.destination.vertex
+                : value.step.destination.unresolved,
+            before: [],
+            after: checks,
+          },
+        }),
+      },
+    };
   }
 
   const offer = permittedIn(model, frame).find(
@@ -527,17 +528,24 @@ export async function realize(
   )
     throw new Refused("The relationship does not enter the chosen collection");
 
-  const prepared = await recognized(experience, source, (reading) =>
-    prepare(experience, reading, frame, { ...intent, ...offer }, edit),
+  const { value: prepared, checks: before } = await recognizedView(
+    session,
+    source,
+    projected(experience, (reading) =>
+      prepare(experience, reading, frame, { ...intent, ...offer }, edit),
+    ),
   );
 
   const performed: Performed[] = [];
+  const steps: PhysicalStep[] = [];
   const act = async () => {
     if (prepared.interaction)
       await perform(
         session.hand(prepared.interaction.modality),
+        prepared.interaction.modality,
         prepared.interaction.actions,
         performed,
+        before ? { session, steps } : undefined,
       );
   };
   const see = async (reading: Reading) => {
@@ -546,23 +554,37 @@ export async function realize(
     // A closed invocation must disappear. Ordinary co-present source States need not.
     if (edit.remove && reached.outcome !== "retained") {
       for (const item of subtree(frame, edit.remove.id)) {
-        if (
-          item.invocation &&
-          isStay(item) &&
-          (await isShown(reading, frame, item.id))
-        )
-          throw new NotRecognized(`Invocation ${item.vertex} is still shown`);
+        if (item.invocation && isStay(item)) {
+          if (await isShown(reading, frame, item.id))
+            throw new NotRecognized(`Invocation ${item.vertex} is still shown`);
+          await recordAbsent(reading, item.vertex);
+        }
       }
     }
     const effect = "effect" in edge && edge.effect;
     const verifier = effect ? experience.effects?.[effect] : undefined;
-    if (
-      verifier &&
-      (await verifier(reading, reached.successor, reached.at)) !== "holds"
-    )
-      throw new NotRecognized(`${effect} was not verified`);
+    const effectChecks: Check[] | undefined = reading.checks ? [] : undefined;
+    if (verifier) {
+      if (
+        (await verifier(
+          { ...reading, checks: effectChecks },
+          reached.successor,
+          reached.at,
+        )) !== "holds"
+      )
+        throw new NotRecognized(`${effect} was not verified`);
+      if (
+        effectChecks &&
+        !effectChecks.some(
+          ({ subject }) =>
+            model.nodes.get(subject)?.type === "ObservableCondition",
+        )
+      )
+        throw new Error(`${effect} has no portable verification requirement`);
+    }
     return {
       successor: reached.successor,
+      effectChecks,
       result: {
         ...(await resultOf(reading, frame, reached)),
         ...(effect && {
@@ -583,19 +605,56 @@ export async function realize(
       nodesOf(model, "ApplicationTransition").some(({ from }) =>
         enters(model, edit.into.target, from, edit.into.entry),
       );
-    const { successor, result } = temporary
-      ? await during(experience, act, see)
-      : (await act(), await recognized(experience, "Destination", see));
+    const observe = projected(experience, see);
+    const {
+      value: { successor, result, effectChecks },
+      checks: after,
+    } = temporary
+      ? await during(session, act, observe)
+      : (await act(), await recognizedView(session, "Destination", observe));
+    const conditions = [
+      ...prepared.conditions,
+      ...choiceConditions(intent.choice),
+    ];
+    const assumed = conditions
+      .filter((condition) => condition.standing === "assumed")
+      .map(({ id }) => id);
     return {
       successor,
       step: {
         source: prepared.namedSource,
         took: edge.id,
         ...(direction ? { direction } : {}),
-        conditions: [
-          ...prepared.conditions,
-          ...choiceConditions(intent.choice),
-        ],
+        conditions,
+        ...(before &&
+          after && {
+            materialisation: {
+              relationship: edge.id,
+              source: prepared.namedSource.vertex,
+              destination:
+                "vertex" in result.destination
+                  ? result.destination.vertex
+                  : result.destination.unresolved,
+              ...(direction && { direction }),
+              before,
+              after,
+              ...(prepared.interaction && {
+                interaction: { modality: prepared.interaction.modality, steps },
+              }),
+              ...(temporary && { temporary: true as const }),
+              ...(assumed.length && { assumed }),
+              ...(result.effect && {
+                effect:
+                  result.effect.standing === "verified"
+                    ? {
+                        ...result.effect,
+                        standing: "verified" as const,
+                        checks: effectChecks!,
+                      }
+                    : { ...result.effect, standing: "unverified" as const },
+              }),
+            },
+          }),
         ...(prepared.interaction
           ? {
               interaction: {

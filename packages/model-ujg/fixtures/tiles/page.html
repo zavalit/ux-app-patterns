@@ -25,17 +25,13 @@
   <body></body>
   <script>
     // Three tiles that nobody can tell apart. The address says what else happens to them. After a mark, "#reorder" moves
-    // them and "#replace" renders them anew. "#evade" moves the last two once the pointer comes, and "#same-key" gives
-    // all of them one key. "#beside" opens a tile beside them, and "#closing" starts with an opened one that the next
+    // them and "#replace" renders them anew. "#evade" moves the last two once the pointer comes.
+    // "#beside" opens a tile beside them, and "#closing" starts with an opened one that the next
     // request to open closes.
     const change = location.hash.slice(1);
-    const tile = (number) => {
+    const tile = () => {
       const element = document.createElement("div");
       element.dataset.tile = "";
-      element.setAttribute(
-        "aria-keyshortcuts",
-        change === "same-key" ? "1" : String(number),
-      );
       element.innerHTML = '<i data-mark="off"></i> <i data-open></i>';
       if (change.startsWith("keyboard")) {
         // The same CustomLocator target, usable normally or deliberately removed from the tab order.
@@ -47,7 +43,7 @@
       }
       return element;
     };
-    const tiles = [1, 2, 3].map(tile);
+    const tiles = (change === "single" ? [1] : [1, 2, 3]).map(tile);
     const opened = document.createElement("div");
     opened.dataset.opened = "";
     opened.innerHTML = "<i data-return></i>";

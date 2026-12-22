@@ -109,3 +109,23 @@ test("pointer generation is not substituted for an unsupported modality", () => 
     /no generated materialisation/,
   );
 });
+
+test("the pinned vocabulary no longer accepts SurfaceInstanceResolver", () => {
+  const directory = mkdtempSync(join(tmpdir(), "model-ujg-"));
+  try {
+    const file = join(directory, "model.yamlld");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        "@context": [
+          "https://ujg.specs.openuji.org/ed/ns/core.context.jsonld",
+          "https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld",
+        ],
+        nodes: [{ id: "urn:resolver", type: "SurfaceInstanceResolver" }],
+      }),
+    );
+    assert.throws(() => loadModel(file), /obsolete SurfaceInstanceResolver/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});

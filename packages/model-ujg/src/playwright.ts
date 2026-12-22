@@ -9,6 +9,7 @@ import type {
   Executor,
   Hand,
   FocusMovement,
+  FocusMoveKind,
   Query,
   Ref,
   View,
@@ -128,7 +129,11 @@ class Look implements View {
     const key = JSON.stringify(query);
     const known = this.found.get(key);
     if (known) return known;
-    const finding = this.search(query);
+    const finding = this.search(query).then((refs) =>
+      "unique" in query && query.unique && refs?.length !== 1
+        ? undefined
+        : refs,
+    );
     this.found.set(key, finding);
     return finding;
   }
@@ -167,17 +172,21 @@ class Look implements View {
           this.page.locator(":indeterminate, [aria-checked=mixed]"),
         );
       else if (value !== "true" && value !== "false") return undefined;
-    let refs = await this.refsOf(locator);
-    for (const context of within) {
-      const containers = await this.find(context);
-      if (!containers) return undefined;
-      refs = await this.related(refs, containers, "within");
-    }
-    for (const { target } of relations) {
-      const owned = await this.find(target);
-      if (!owned) return undefined;
-      refs = await this.related(refs, owned, "owning");
-    }
+    // These constraints describe the same look. Resolve them concurrently, not as a sequence of UI operations.
+    const [found, containers, owned] = await Promise.all([
+      this.refsOf(locator),
+      Promise.all(within.map((context) => this.find(context))),
+      Promise.all(relations.map(({ target }) => this.find(target))),
+    ]);
+    if (containers.some((refs) => !refs) || owned.some((refs) => !refs))
+      return undefined;
+    const constrained = await Promise.all([
+      ...containers.map((refs) => this.related(found, refs!, "within")),
+      ...owned.map((refs) => this.related(found, refs!, "owning")),
+    ]);
+    const refs = found.filter((ref) =>
+      constrained.every((group) => group.includes(ref)),
+    );
     return refs;
   }
 
@@ -236,16 +245,20 @@ class Look implements View {
 
   async describe(ref: Ref): Promise<Description> {
     const locator = this.at.get(ref);
-    if (!locator) return {};
+    if (!locator) {
+      const handle = await handleOf(this.page, ref);
+      // Focus may have arrived at a control that no model locator previously found.
+      if (
+        await handle.evaluate(
+          (node) => node !== document.body && node === document.activeElement,
+        )
+      )
+        return readSnapshot(
+          await this.page.locator(":focus").ariaSnapshot({ timeout: 1000 }),
+        );
+      return {};
+    }
     return readSnapshot(await locator.ariaSnapshot({ timeout: 1000 }));
-  }
-
-  featureOf(ref: Ref, feature: string): Promise<string | undefined> {
-    return this.page.evaluate(
-      ({ ref, name }) =>
-        window.__ujg.elementOf(ref)?.getAttribute(name) ?? undefined,
-      { ref, name: attributeOf(feature) },
-    );
   }
 }
 
@@ -267,7 +280,11 @@ const isPointedAt = (page: Page, ref: Ref) =>
 
 const pointerOn = (page: Page, timeout: number): Hand => ({
   async pointAt(ref) {
+    if (await isPointedAt(page, ref)) return false;
     await (await handleOf(page, ref)).hover({ timeout });
+    if (!(await isPointedAt(page, ref)))
+      throw new Error("The pointer did not reach its object");
+    return true;
   },
   async activate(ref) {
     if (ref !== undefined && !(await isPointedAt(page, ref)))
@@ -337,7 +354,7 @@ async function editText(page: Page, ref: Ref, value: string) {
 }
 
 /** Tab between controls; use the vertical composite pattern when both objects are in the same tree or menu. */
-async function focusKey(page: Page, target: Ref): Promise<string> {
+async function focusKind(page: Page, target: Ref): Promise<FocusMoveKind> {
   return page.evaluate((ref) => {
     const aim = window.__ujg.elementOf(ref);
     if (!aim) throw new Error("The focus target is no longer present");
@@ -355,17 +372,29 @@ async function focusKey(page: Page, target: Ref): Promise<string> {
       )
     )
       return at.compareDocumentPosition(aim) & Node.DOCUMENT_POSITION_FOLLOWING
-        ? "ArrowDown"
-        : "ArrowUp";
-    return "Tab";
+        ? "nextItem"
+        : "previousItem";
+    // Do not cycle through browser chrome when the desired stop is behind us.
+    return at &&
+      at !== document.body &&
+      at.compareDocumentPosition(aim) & Node.DOCUMENT_POSITION_PRECEDING
+      ? "previousStop"
+      : "nextStop";
   }, target);
 }
+
+const focusKeys: Record<FocusMoveKind, string> = {
+  nextStop: "Tab",
+  previousStop: "Shift+Tab",
+  nextItem: "ArrowDown",
+  previousItem: "ArrowUp",
+};
 
 async function moveFocus(
   page: Page,
   target: Ref,
   timeout: number,
-  record: (move: FocusMovement) => void,
+  record: (move: FocusMovement) => void | Promise<void>,
 ) {
   const visited = new Set<string>();
   const deadline = Date.now() + timeout;
@@ -376,7 +405,8 @@ async function moveFocus(
         "The target is not reachable by the generated keyboard route",
       );
     visited.add(at);
-    const key = await focusKey(page, target);
+    const moveKind = await focusKind(page, target);
+    const key = focusKeys[moveKind];
     await page.keyboard.press(key);
     at = await focused(page);
     const description = readSnapshot(
@@ -385,7 +415,7 @@ async function moveFocus(
         .ariaSnapshot({ timeout: 500 })
         .catch(() => ""),
     );
-    record({ key, ...description });
+    await record({ key, moveKind, ref: at as Ref, ...description });
   }
 }
 
@@ -394,6 +424,12 @@ const keyboardOn = (page: Page, timeout: number): Hand => ({
     throw new Error("A keyboard cannot point at an object");
   },
   moveFocus: (ref, record) => moveFocus(page, ref, timeout, record),
+  async focusStep(kind, ref) {
+    const before = await focused(page);
+    await page.keyboard.press(focusKeys[kind]);
+    await requireFocus(page, ref);
+    if (before === ref) throw new Error("Focus did not move");
+  },
   async activate(ref) {
     if (ref === undefined)
       throw new Error("Keyboard activation requires a target");
