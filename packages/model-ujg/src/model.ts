@@ -15,6 +15,7 @@ type Properties = {
   Journey: {
     entries?: readonly Id[];
     defaultEntry?: Id;
+    states?: readonly Id[];
     transitions?: readonly Id[];
   };
   JourneyEntry: { state: Id };
@@ -33,7 +34,7 @@ type Properties = {
   InvokingTransition: Guarded & { toEntry?: Id };
   OutgoingTransition: Guarded & { toEntry?: Id };
   Condition: object;
-  ObservableCondition: { collection: Id; locators: readonly Id[] };
+  ObservableCondition: { locators: readonly Id[] };
   Surface: { graphNode: Id };
   ObservationBinding: {
     observeSurface: Id;
@@ -48,7 +49,10 @@ type Properties = {
     accessibleRelations?: readonly Id[];
     contextLocators?: readonly Id[];
   };
-  CustomLocator: { extensions: Readonly<Record<string, unknown>> };
+  CustomLocator: {
+    extensions: Readonly<Record<string, unknown>>;
+    contextLocators?: readonly Id[];
+  };
   AccessibleFeature: {
     accessibleFeatureName: string;
     accessibleFeatureValue: string;
@@ -167,6 +171,10 @@ export function journeyOfEntry(model: Model, entry: Id): Id {
   if (!owner) throw new Error(`No Journey declares the entry ${entry}`);
   return owner.id;
 }
+
+/** The target vertex of `entry`. */
+export const entryStateOf = (model: Model, entry: Id): Id =>
+  nodeOf(model, entry, "JourneyEntry").state;
 
 /** The entry of `journey` that is used when none is selected. */
 export function defaultEntryOf(model: Model, journey: Id): Id {
@@ -289,21 +297,47 @@ export type ConditionDescriptor =
   | Readonly<{
       kind: "observable";
       id: Id;
-      collection: Id;
       locators: readonly Id[];
+      collections: readonly Id[];
     }>
   | Readonly<{ kind: "assumed"; id: Id }>;
+
+function referencedLocatorsOf(
+  model: Model,
+  roots: readonly Id[],
+): ReadonlySet<Id> {
+  const visited = new Set<Id>();
+  const visit = (id: Id) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const descriptor = locatorOf(model, id);
+    for (const parent of descriptor.within) visit(parent);
+    if (descriptor.kind === "accessible")
+      for (const { target } of descriptor.relations) visit(target);
+  };
+  for (const root of roots) visit(root);
+  return visited;
+}
 
 export function classifyCondition(model: Model, id: Id): ConditionDescriptor {
   const node = nodeOf(model, id, "Condition", "ObservableCondition");
   switch (node.type) {
-    case "ObservableCondition":
+    case "ObservableCondition": {
+      const referenced = referencedLocatorsOf(model, node.locators);
+      const collections = nodesOf(model, "StateCollection")
+        .map(({ id: collection }) => collection)
+        .filter((collection) => {
+          for (const locator of memberLocatorsOf(model, collection))
+            if (referenced.has(locator)) return true;
+          return false;
+        });
       return {
         kind: "observable",
         id: node.id,
-        collection: node.collection,
         locators: node.locators,
+        collections,
       };
+    }
     case "Condition":
       return { kind: "assumed", id: node.id };
     default:
@@ -311,10 +345,7 @@ export function classifyCondition(model: Model, id: Id): ConditionDescriptor {
   }
 }
 
-export function conditionOf(
-  model: Model,
-  edge: Relationship,
-): ConditionDescriptor | undefined {
+export function conditionOf(model: Model, edge: Relationship): Id | undefined {
   switch (edge.type) {
     case "AdjacentTransition":
       return undefined;
@@ -322,10 +353,15 @@ export function conditionOf(
     case "ApplicationTransition":
     case "CompositionTransition":
     case "InvokingTransition":
-    case "OutgoingTransition":
-      return edge.condition !== undefined
-        ? classifyCondition(model, edge.condition)
-        : undefined;
+    case "OutgoingTransition": {
+      if (edge.condition === undefined) return undefined;
+      const descriptor = classifyCondition(model, edge.condition);
+      if (descriptor.kind === "observable")
+        throw new Error(
+          `An ObservableCondition must not be the condition of ${edge.id}`,
+        );
+      return descriptor.id;
+    }
     default:
       return assertNever(edge, "Unexpected relationship");
   }
@@ -360,20 +396,136 @@ export function describeVertex(model: Model, id: Id): VertexDescriptor {
   }
 }
 
+function messageOf(model: Model, meta: Id): string {
+  const { defaultLocale } = nodeOf(model, meta, "MessageMeta");
+  const message = nodesOf(model, "Message").find(
+    ({ messageMeta, locale }) =>
+      messageMeta === meta && locale === defaultLocale,
+  );
+  if (!message) throw new Error(`${meta} has no message in its default locale`);
+  return message.messageValue;
+}
+
 export type LocatorDescriptor =
-  | Readonly<{ kind: "accessible"; node: Node<"AccessibleLocator"> }>
-  | Readonly<{ kind: "custom"; node: Node<"CustomLocator"> }>;
+  | Readonly<{
+      kind: "accessible";
+      id: Id;
+      role?: string;
+      name?: string;
+      description?: string;
+      features: Readonly<Record<string, string>>;
+      relations: readonly Readonly<{ type: string; target: Id }>[];
+      within: readonly Id[];
+    }>
+  | Readonly<{
+      kind: "custom";
+      id: Id;
+      extensions: Readonly<Record<string, unknown>>;
+      within: readonly Id[];
+    }>;
 
 export function locatorOf(model: Model, id: Id): LocatorDescriptor {
   const node = nodeOf(model, id, "AccessibleLocator", "CustomLocator");
   switch (node.type) {
     case "AccessibleLocator":
-      return { kind: "accessible", node };
+      return {
+        kind: "accessible",
+        id: node.id,
+        ...(node.role !== undefined && { role: node.role }),
+        ...(node.accessibleName !== undefined && {
+          name: messageOf(model, node.accessibleName),
+        }),
+        ...(node.accessibleDescription !== undefined && {
+          description: messageOf(model, node.accessibleDescription),
+        }),
+        features: Object.fromEntries(
+          (node.accessibleFeatures ?? []).map((featureId) => {
+            const feature = nodeOf(model, featureId, "AccessibleFeature");
+            return [
+              feature.accessibleFeatureName,
+              feature.accessibleFeatureValue,
+            ];
+          }),
+        ),
+        relations: (node.accessibleRelations ?? []).map((relationId) => {
+          const relation = nodeOf(model, relationId, "AccessibleRelation");
+          return {
+            type: relation.accessibleRelationType,
+            target: relation.targetLocator,
+          };
+        }),
+        within: node.contextLocators ?? [],
+      };
     case "CustomLocator":
-      return { kind: "custom", node };
+      return {
+        kind: "custom",
+        id: node.id,
+        extensions: node.extensions,
+        within: node.contextLocators ?? [],
+      };
     default:
       return assertNever(node, "Unexpected locator");
   }
+}
+
+export type BindingDescriptor = Readonly<{
+  id: Id;
+  locators: readonly Id[];
+  expectedMatchCount?: number;
+}>;
+
+const projectBinding = (
+  node: Node<"ObservationBinding">,
+): BindingDescriptor => ({
+  id: node.id,
+  locators: node.locators,
+  ...(node.expectedMatchCount !== undefined && {
+    expectedMatchCount: node.expectedMatchCount,
+  }),
+});
+
+export const bindingOf = (model: Model, id: Id): BindingDescriptor =>
+  projectBinding(nodeOf(model, id, "ObservationBinding"));
+
+export function bindingsOf(
+  model: Model,
+  graphNode: Id,
+): readonly BindingDescriptor[] {
+  const surfaces = nodesOf(model, "Surface").filter(
+    (surface) => surface.graphNode === graphNode,
+  );
+  return nodesOf(model, "ObservationBinding")
+    .filter((binding) =>
+      surfaces.some((surface) => surface.id === binding.observeSurface),
+    )
+    .map(projectBinding);
+}
+
+export const memberStatesOf = (model: Model, collection: Id): readonly Id[] =>
+  nodeOf(model, collection, "StateCollection").memberState;
+
+export function memberBindingsOf(
+  model: Model,
+  state: Id,
+): readonly BindingDescriptor[] {
+  // MVP: one Surface identifies a member; its other controls are modeled by locators.
+  if (
+    nodesOf(model, "Surface").filter(({ graphNode }) => graphNode === state)
+      .length !== 1
+  )
+    throw new Error(`Unsupported: ${state} requires one member Surface`);
+  return bindingsOf(model, state);
+}
+
+export function memberLocatorsOf(
+  model: Model,
+  collection: Id,
+): ReadonlySet<Id> {
+  const result = new Set<Id>();
+  for (const state of memberStatesOf(model, collection))
+    for (const binding of bindingsOf(model, state))
+      for (const locator of binding.locators) result.add(locator);
+  return result;
 }
 
 export const isNodeOf = <T extends NodeType>(

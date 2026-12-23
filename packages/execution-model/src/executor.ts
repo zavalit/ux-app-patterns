@@ -27,16 +27,23 @@ export interface AccessibleQuery<Q = Query> {
   /** The object lies within one that each of these finds. */
   readonly within: readonly Q[];
 }
-export type CustomQuery = Readonly<{
-  kind: "custom";
-  locator: Id;
-  unique?: true;
-  extensions: Readonly<Record<string, unknown>>;
+export interface CustomQuery<Q = Query> {
+  readonly kind: "custom";
+  readonly locator: Id;
+  readonly unique?: true;
+  readonly extensions: Readonly<Record<string, unknown>>;
+  /** The object lies within one that each of these finds. */
+  readonly within: readonly Q[];
+}
+export type RefQuery = Readonly<{
+  kind: "ref";
+  ref: Ref;
+  hints?: readonly Query[];
 }>;
-export type RefQuery = Readonly<{ kind: "ref"; ref: Ref }>;
 /** What to look for, or an object that is already established. */
 export type Query = AccessibleQuery | CustomQuery | RefQuery;
-export type PortableQuery = AccessibleQuery<PortableQuery> | CustomQuery;
+export type PortableQuery =
+  AccessibleQuery<PortableQuery> | CustomQuery<PortableQuery>;
 
 export type Description = Readonly<{
   role?: string | undefined;

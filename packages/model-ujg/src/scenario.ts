@@ -28,14 +28,17 @@ function stepOf(model: Model, scenario: Id) {
 
 /** The collection at whose members every one of `conditions` can be observed. */
 function collectionFor(model: Model, step: Id, conditions: readonly Id[]): Id {
-  const collections = new Set(
-    conditions.map((id) => {
-      const descriptor = classifyCondition(model, id);
-      if (descriptor.kind !== "observable")
-        throw new Error(`Unsupported: ${id} of ${step} cannot be observed`);
-      return descriptor.collection;
-    }),
-  );
+  const collections = new Set<Id>();
+  for (const id of conditions) {
+    const descriptor = classifyCondition(model, id);
+    if (descriptor.kind !== "observable")
+      throw new Error(`Unsupported: ${id} of ${step} cannot be observed`);
+    if (descriptor.collections.length !== 1)
+      throw new Error(
+        `Unsupported: ${id} of ${step} does not scope to one collection`,
+      );
+    collections.add(descriptor.collections[0]!);
+  }
   const [collection] = collections;
   if (collection === undefined || collections.size > 1)
     throw new Error(

@@ -112,7 +112,6 @@ nodes:
             - id: urn:ux-app-patterns:file-manager:clear-search
               type: CompositionTransition
               toEntry: urn:ux-app-patterns:file-manager:entry-pending-contents
-              condition: urn:ux-app-patterns:file-manager:query-present
               command:
                 id: urn:ux-app-patterns:file-manager:cmd-clear-search
                 type: Command
@@ -130,7 +129,6 @@ nodes:
             type: Transition
             from: urn:ux-app-patterns:file-manager:folder-controls
             to: urn:ux-app-patterns:file-manager:folder-controls
-            condition: urn:ux-app-patterns:file-manager:selection-present
             effect: urn:ux-app-patterns:file-manager:selection-clear
             command:
               id: urn:ux-app-patterns:file-manager:cmd-clear-selection
@@ -187,7 +185,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:next-page
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
-                  condition: urn:ux-app-patterns:file-manager:next-page-available
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-next-page
                     type: Command
@@ -195,7 +192,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:previous-page
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
-                  condition: urn:ux-app-patterns:file-manager:previous-page-available
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-previous-page
                     type: Command
@@ -210,7 +206,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:move-selected
                   type: InvokingTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-move
-                  condition: urn:ux-app-patterns:file-manager:selection-present
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-move-selected
                     type: Command
@@ -218,7 +213,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:delete-selected
                   type: InvokingTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-delete
-                  condition: urn:ux-app-patterns:file-manager:selection-present
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-delete-selected
                     type: Command
@@ -237,7 +231,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:result-controls
                 to: urn:ux-app-patterns:file-manager:result-controls
-                condition: urn:ux-app-patterns:file-manager:files-visible
                 effect: urn:ux-app-patterns:file-manager:selection-page
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-select-many
@@ -314,7 +307,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:file
                 to: urn:ux-app-patterns:file-manager:file
-                condition: urn:ux-app-patterns:file-manager:unselected-file
                 effect: urn:ux-app-patterns:file-manager:selection-addition
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-select-file
@@ -324,7 +316,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:file
                 to: urn:ux-app-patterns:file-manager:file
-                condition: urn:ux-app-patterns:file-manager:selected-file
                 effect: urn:ux-app-patterns:file-manager:selection-removal
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-deselect-file
@@ -663,15 +654,3 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:current-search-completed
   type: Condition
   label: The latest search has completed; a superseded or abandoned search never satisfies this
-- id: urn:ux-app-patterns:file-manager:query-present
-  type: Condition
-  label: A search query is entered
-- id: urn:ux-app-patterns:file-manager:files-visible
-  type: Condition
-  label: The current page shows at least one file
-- id: urn:ux-app-patterns:file-manager:next-page-available
-  type: Condition
-  label: A following page exists
-- id: urn:ux-app-patterns:file-manager:previous-page-available
-  type: Condition
-  label: A preceding page exists

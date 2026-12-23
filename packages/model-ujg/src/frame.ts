@@ -5,10 +5,10 @@ import {
   collectionOf,
   defaultEntryOf,
   directionsOf,
+  entryStateOf,
   isExit,
   isMemberTransition,
   journeyOfEntry,
-  nodeOf,
   outgoingRelationshipsOf,
   topologyOf,
   type Direction,
@@ -139,7 +139,7 @@ export function entryFor(
   journey: Id,
   entry = defaultEntryOf(model, journey),
 ): Entry {
-  return { journey, entry, target: nodeOf(model, entry, "JourneyEntry").state };
+  return { journey, entry, target: entryStateOf(model, entry) };
 }
 function location(item: Occurrence) {
   return {

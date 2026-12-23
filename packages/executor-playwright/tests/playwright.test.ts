@@ -10,12 +10,18 @@ test("canonicalKey produces identical keys regardless of nested property order",
     role: "button",
     features: { pressed: "true", expanded: "false" },
     relations: [
-      { target: { kind: "custom", extensions: { b: 2, a: 1 } }, type: "owns" },
+      {
+        target: { kind: "custom", extensions: { b: 2, a: 1 }, within: [] },
+        type: "owns",
+      },
     ],
   };
   const second = {
     relations: [
-      { type: "owns", target: { extensions: { a: 1, b: 2 }, kind: "custom" } },
+      {
+        type: "owns",
+        target: { within: [], extensions: { a: 1, b: 2 }, kind: "custom" },
+      },
     ],
     features: { expanded: "false", pressed: "true" },
     role: "button",

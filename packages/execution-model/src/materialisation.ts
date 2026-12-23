@@ -78,6 +78,7 @@ function requirePerformable(plan: Materialisation) {
           for (const relation of q.relations) locate([relation.target]);
           break;
         case "custom":
+          if (q.within.length) locate(q.within);
           break;
         default:
           throw new Error("Not a portable locator");

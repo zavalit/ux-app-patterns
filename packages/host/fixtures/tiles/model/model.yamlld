@@ -95,6 +95,8 @@ nodes:
     locators:
       - id: urn:ux-app-patterns:tiles:locator-cmd-mark
         type: CustomLocator
+        contextLocators:
+          - urn:ux-app-patterns:tiles:locator-tile
         extensions:
           urn:ux-app-patterns:locator:css: "[data-mark=off]"
   - id: urn:ux-app-patterns:tiles:binding-cmd-open
@@ -104,6 +106,8 @@ nodes:
     locators:
       - id: urn:ux-app-patterns:tiles:locator-cmd-open
         type: CustomLocator
+        contextLocators:
+          - urn:ux-app-patterns:tiles:locator-tile
         extensions:
           urn:ux-app-patterns:locator:css: "[data-open]"
   - id: urn:ux-app-patterns:tiles:binding-cmd-return

@@ -46,7 +46,7 @@ export async function observe(
   }
   if (count === 0)
     for (const query of locators)
-      if (query.kind === "accessible")
+      if (query.kind !== "ref")
         for (const context of query.within)
           if (!(await view.find(context))?.length) return { kind: "unknown" };
   return (count === undefined ? found.length > 0 : count === found.length)
@@ -119,11 +119,22 @@ export async function portable(
 ): Promise<PortableQuery> {
   switch (query.kind) {
     case "ref": {
-      const [locator] = await address(view, query.ref);
-      return { ...locator!, unique: true };
+      const addressed = await address(view, query.ref).catch((error) => {
+        if (error instanceof NotPortable && query.hints?.length)
+          return address(view, query.ref, query.hints);
+        throw error;
+      });
+      if (addressed.length !== 1)
+        throw new NotPortable("A bound context has no single portable locator");
+      return { ...addressed[0]!, unique: true };
     }
     case "custom":
-      return query;
+      return {
+        ...query,
+        within: await Promise.all(
+          query.within.map((context) => portable(view, context)),
+        ),
+      };
     case "accessible":
       return {
         ...query,

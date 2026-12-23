@@ -53,14 +53,15 @@ import {
   aimOf,
   alone,
   arrive,
-  evaluate,
+  evaluateAndRecord,
   isShown,
   NotRecognized,
   recordAbsent,
   selectEntry,
-  shown,
   situationOf,
+  verifyStay,
   type Affordance,
+  type Checks,
   type Choice,
   type Context,
   type Outcome,
@@ -68,11 +69,12 @@ import {
 } from "./observe.ts";
 
 // An environment verifies a declared effect, independently of Graph recognition.
-export type EffectVerifier = (
-  reading: Reading,
-  frame: Frame,
-  at: Occurrence,
-) => Promise<Outcome>;
+export type EffectContext = Readonly<{
+  frame: Frame;
+  at: Occurrence;
+  evaluate(condition: Id, stay?: OccurrenceId): Promise<Outcome>;
+}>;
+export type EffectVerifier = (effect: EffectContext) => Promise<Outcome>;
 export type Experience = Readonly<{
   model: Model;
   session: Session;
@@ -143,13 +145,13 @@ export class Unrealized extends Error {
 // A read is retried as a whole; checks from a discarded read are discarded with it.
 function projected<T>(
   experience: Experience,
-  work: (reading: Reading) => Promise<T>,
+  work: (reading: Reading, checks: Checks | undefined) => Promise<T>,
 ) {
   return async (view: View) => {
-    const checks: Check[] | undefined = experience.materialising
+    const checks: Checks | undefined = experience.materialising
       ? []
       : undefined;
-    const value = await work({ model: experience.model, view, checks });
+    const value = await work({ model: experience.model, view }, checks);
     return { value, checks };
   };
 }
@@ -192,6 +194,7 @@ async function descendants(
   context: Context,
   fresh: () => OccurrenceId,
   choice?: Choice,
+  checks?: Checks,
 ): Promise<readonly Occurrence[]> {
   const { model } = reading;
   const children: Entry[] = [];
@@ -213,7 +216,16 @@ async function descendants(
   const items: Occurrence[] = [at];
   for (const child of children) {
     const wanted = selected && selected[0] === child ? choice : undefined;
-    const arrived = await arrive(reading, child, context, fresh, wanted);
+    const arrived = await arrive(
+      reading,
+      child,
+      context,
+      fresh,
+      wanted,
+      undefined,
+      undefined,
+      checks,
+    );
     items.push(
       ...(await descendants(
         reading,
@@ -222,6 +234,7 @@ async function descendants(
         arrived.context,
         fresh,
         wanted?.collection === child.target ? undefined : wanted,
+        checks,
       )),
     );
   }
@@ -257,12 +270,18 @@ async function establish(
   plan: Route,
   choice?: Choice,
   expectedMember?: Member,
+  checks?: Checks,
 ): Promise<Reached> {
   switch (plan.kind) {
     case "resume": {
       const successor = splice(frame, plan.remove, [], frame.next);
-      if (!(await isShown(reading, successor, plan.resume.id)))
-        throw new NotRecognized("The resumed State is not shown");
+      await verifyStay(
+        reading,
+        successor,
+        plan.resume.id,
+        checks,
+        "The resumed State",
+      );
       return { successor, at: plan.resume, outcome: "resumed" };
     }
     case "enter": {
@@ -270,7 +289,7 @@ async function establish(
       const current = remove && isStay(remove) ? remove : undefined;
       const context = into.invocation
         ? alone
-        : await situationOf(reading, frame, into.parent);
+        : await situationOf(reading, frame, into.parent, checks);
       let next = frame.next;
       const fresh = () => `o${next++}`;
       const arrival = await arrive(
@@ -281,6 +300,7 @@ async function establish(
         choice,
         current?.member,
         acceptsFor(plan.membership, current?.member, expectedMember),
+        checks,
       );
       const { at } = arrival;
       const childChoice =
@@ -303,6 +323,7 @@ async function establish(
         arrival.context,
         fresh,
         childChoice,
+        checks,
       );
       return {
         successor: splice(frame, remove, added, next),
@@ -327,7 +348,9 @@ export async function open(
   const reached = await recognizedView(
     experience.session,
     journey,
-    projected(experience, (reading) => establish(reading, empty, plan)),
+    projected(experience, (reading, checks) =>
+      establish(reading, empty, plan, undefined, undefined, checks),
+    ),
   );
   if (reached.checks) record?.(reached.checks);
   return reached.value.successor;
@@ -373,28 +396,16 @@ async function resultOf(reading: Reading, before: Frame, reached: Reached) {
 const choiceConditions = (choice?: Choice): readonly Condition[] =>
   (choice?.conditions ?? []).map((id) => ({ id, standing: "observed" }));
 
-async function evaluateGuard(
-  reading: Reading,
+function evaluateGuard(
+  model: Model,
   edge: Relationship,
-  context: Context,
   assuming?: readonly Id[],
-): Promise<readonly Condition[]> {
-  const guard = conditionOf(reading.model, edge);
+): readonly Condition[] {
+  const guard = conditionOf(model, edge);
   if (!guard) return [];
-  switch (guard.kind) {
-    case "observable": {
-      const observed = await evaluate(reading, guard.id, context);
-      if (observed === "holds") return [{ id: guard.id, standing: "observed" }];
-      throw new Refused(`${guard.id} does not hold`);
-    }
-    case "assumed": {
-      if (!assuming?.includes(guard.id))
-        throw new Refused(`${guard.id} cannot be observed and was not assumed`);
-      return [{ id: guard.id, standing: "assumed" }];
-    }
-    default:
-      return assertNever(guard, "Unexpected condition");
-  }
+  if (!assuming?.includes(guard))
+    throw new Refused(`${guard} cannot be observed and was not assumed`);
+  return [{ id: guard, standing: "assumed" }];
 }
 
 // Bind a single relationship to the live source, chosen command and permitted destination.
@@ -405,24 +416,18 @@ async function prepare(
   frame: Frame,
   intent: Take,
   plan: Route,
+  checks?: Checks,
 ) {
   const { model, session } = experience;
   const { relationship: edge, source, direction } = intent;
   const stay = stayOf(frame, source);
   const trigger = triggerOf(edge);
-  const guard = conditionOf(model, edge);
+  const materialising = Boolean(checks);
   const context =
-    trigger.kind !== "application" || guard?.kind === "observable"
-      ? await situationOf(reading, frame, source)
+    trigger.kind !== "application"
+      ? await verifyStay(reading, frame, source, checks, "The source")
       : alone;
-  if (trigger.kind !== "application" && !(await shown(reading, stay, context)))
-    throw new NotRecognized("The source is not shown");
-  const conditions = await evaluateGuard(
-    reading,
-    edge,
-    context,
-    intent.assuming,
-  );
+  const conditions = evaluateGuard(model, edge, intent.assuming);
   const namedSource = await namedStay(reading.view, stay);
 
   switch (trigger.kind) {
@@ -440,6 +445,7 @@ async function prepare(
         stay,
         member,
         direction,
+        materialising,
       );
       return {
         conditions,
@@ -455,13 +461,7 @@ async function prepare(
       const modality = experience.modality.select(session.modalities);
       if (!trigger.command)
         throw new Refused("No Command for the relationship");
-      const choices = await affordancesOf(
-        reading,
-        frame,
-        source,
-        trigger.command,
-        context,
-      );
+      const choices = await affordancesOf(reading, trigger.command, context);
       if (!choices.length)
         throw new NotRecognized(
           "No available Command affordance; revealing commands is not supported",
@@ -497,7 +497,7 @@ async function prepare(
           modality,
           actions: derivedFor(
             modality,
-            await aimOf(reading, picked, context),
+            await aimOf(reading, picked, context, materialising),
             interactionIntent,
           ),
         },
@@ -533,8 +533,15 @@ async function realizeResolve(
   const { value, checks } = await recognizedView(
     session,
     waiting.entry,
-    projected(experience, async (reading) => {
-      const reached = await establish(reading, frame, plan, intent.choice);
+    projected(experience, async (reading, checks) => {
+      const reached = await establish(
+        reading,
+        frame,
+        plan,
+        intent.choice,
+        undefined,
+        checks,
+      );
       return {
         successor: reached.successor,
         step: {
@@ -592,8 +599,15 @@ async function realizeTake(
   const { value: prepared, checks: before } = await recognizedView(
     session,
     source,
-    projected(experience, (reading) =>
-      prepare(experience, reading, frame, { ...intent, ...offer }, plan),
+    projected(experience, (reading, checks) =>
+      prepare(
+        experience,
+        reading,
+        frame,
+        { ...intent, ...offer },
+        plan,
+        checks,
+      ),
     ),
   );
 
@@ -609,13 +623,14 @@ async function realizeTake(
         before ? { session, steps } : undefined,
       );
   };
-  const see = async (reading: Reading) => {
+  const see = async (reading: Reading, checks: Checks | undefined) => {
     const reached = await establish(
       reading,
       frame,
       plan,
       intent.choice,
       prepared.expectedMember,
+      checks,
     );
     // A closed invocation must disappear. Ordinary co-present source States need not.
     if (plan.remove && reached.outcome !== "retained") {
@@ -623,21 +638,26 @@ async function realizeTake(
         if (item.invocation && isStay(item)) {
           if (await isShown(reading, frame, item.id))
             throw new NotRecognized(`Invocation ${item.vertex} is still shown`);
-          await recordAbsent(reading, item.vertex);
+          await recordAbsent(reading, checks, item.vertex);
         }
       }
     }
     const effect = effectOf(edge);
     const verifier = effect ? experience.effects?.[effect] : undefined;
-    const effectChecks: Check[] | undefined = reading.checks ? [] : undefined;
+    const effectChecks: Checks | undefined = checks ? [] : undefined;
     if (verifier) {
-      if (
-        (await verifier(
-          { ...reading, checks: effectChecks },
-          reached.successor,
-          reached.at,
-        )) !== "holds"
-      )
+      const outcome = await verifier({
+        frame: reached.successor,
+        at: reached.at,
+        evaluate: async (condition, stayId = reached.at.id) =>
+          evaluateAndRecord(
+            reading,
+            effectChecks,
+            condition,
+            await situationOf(reading, reached.successor, stayId, effectChecks),
+          ),
+      });
+      if (outcome !== "holds")
         throw new NotRecognized(`${effect} was not verified`);
       if (
         effectChecks &&

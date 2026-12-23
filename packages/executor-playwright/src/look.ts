@@ -103,8 +103,16 @@ export class Look implements View {
           Object.hasOwn(this.adapters, name),
         );
         if (key === undefined || more.length) return undefined;
-        return this.refsOf(
-          this.adapters[key]!(this.page, query.extensions[key]),
+        const [found, containers] = await Promise.all([
+          this.refsOf(this.adapters[key]!(this.page, query.extensions[key])),
+          Promise.all(query.within.map((context) => this.find(context))),
+        ]);
+        if (containers.some((refs) => !refs)) return undefined;
+        const constrained = await Promise.all(
+          containers.map((refs) => this.related(found, refs!, "within")),
+        );
+        return found.filter((ref) =>
+          constrained.every((group) => group.includes(ref)),
         );
       }
       case "accessible":

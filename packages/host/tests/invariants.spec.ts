@@ -415,7 +415,7 @@ test("tree navigation replaces only the browsed member and its descendants", asy
   let session: Session;
   const region = () =>
     session.read((view) =>
-      find({ model: fileManager, view }, files + "locator-folder", new Map()),
+      find({ model: fileManager, view }, files + "locator-folder"),
     );
   const steps = await leadFiles(
     async function* (now) {
@@ -657,10 +657,9 @@ test("portrait navigation opens and closes without replacing the browsed experie
   const panel = () =>
     session.read(async (view) => {
       const reading = { model: fileManager, view };
-      const scope = new Map();
       return Promise.all(
         ["locator-tree", "locator-used", "locator-current-folder-item"].map(
-          (id) => find(reading, files + id, scope),
+          (id) => find(reading, files + id),
         ),
       );
     });

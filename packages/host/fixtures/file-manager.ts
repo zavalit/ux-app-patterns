@@ -2,8 +2,6 @@
 // relationships. Names of files and folders are read from the application.
 import type { Client } from "@ux-app-patterns/execution-model";
 import {
-  evaluate,
-  situationOf,
   staysOf,
   type EffectVerifier,
   type Observed,
@@ -166,12 +164,8 @@ const moveAndRevisit: Script = async function* (now) {
 
 const verifySelection =
   (condition: string): EffectVerifier =>
-  async (reading, frame, at) =>
-    evaluate(
-      reading,
-      prefix + condition,
-      await situationOf(reading, frame, at.id),
-    );
+  ({ evaluate }) =>
+    evaluate(prefix + condition);
 
 export const fileEffects = {
   [prefix + "selection-addition"]: verifySelection("selected-file"),

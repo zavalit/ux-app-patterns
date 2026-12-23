@@ -6,17 +6,12 @@ export {
   type Model,
   type Node,
 } from "./model.ts";
-export {
-  evaluate,
-  find,
-  situationOf,
-  type Choice,
-  type Observed,
-} from "./observe.ts";
+export { find, type Choice, type Observed } from "./observe.ts";
 export {
   open,
   Refused,
   Unrealized,
+  type EffectContext,
   type EffectVerifier,
   type Resolve,
   type Step,
