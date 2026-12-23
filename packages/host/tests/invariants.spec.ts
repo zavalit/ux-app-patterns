@@ -1,14 +1,8 @@
 // What realization has to refuse, or must not claim.
 import { expect, test } from "@playwright/test";
 import { setTimeout as wait } from "node:timers/promises";
-import { tilesClient } from "../fixtures/tiles.ts";
-import type { Script } from "../fixtures/script.ts";
-import {
-  keyboard,
-  pointer,
-  tap,
-  type Session,
-} from "@ux-app-patterns/execution-model";
+import type { Session } from "@ux-app-patterns/execution-model";
+import type { PlaywrightInputMode } from "@ux-app-patterns/executor-playwright";
 import {
   find,
   Refused,
@@ -17,12 +11,13 @@ import {
   type Model,
   type Node,
   type Observed,
-  type Offer,
 } from "@ux-app-patterns/model-ujg";
+import type { Script } from "../fixtures/script.ts";
+import { tilesClient } from "../fixtures/tiles.ts";
 import {
   board,
-  files,
   fileManager,
+  files,
   inFiles,
   inTiles,
   lead,
@@ -95,7 +90,6 @@ test("a commit that the application refuses is an interaction without a destinat
 });
 
 test("a pending State is seen while the interaction still goes on, and never inferred from the results", async () => {
-  /** Completes an entry only when the search is long over. */
   const search = (mayLookMeanwhile: boolean) => {
     const lingering = (session: Session): Session => {
       let entered = Promise.resolve();
@@ -105,13 +99,14 @@ test("a pending State is seen while the interaction still goes on, and never inf
           if (!mayLookMeanwhile) await entered;
           return session.read(work);
         },
-        hand: (modality) => {
-          const hand = session.hand(modality);
-          return {
-            ...hand,
-            enter: (ref, value) =>
-              (entered = hand.enter(ref, value).then(() => wait(600))),
-          };
+        interact: (target, intent, record) => {
+          if (intent.kind === "mutate") {
+            entered = session
+              .interact(target, intent, record)
+              .then(() => wait(600));
+            return entered;
+          }
+          return session.interact(target, intent, record);
         },
       };
     };
@@ -127,27 +122,6 @@ test("a pending State is seen while the interaction still goes on, and never inf
   expect(await failureOf(search(false))).toBeInstanceOf(Unrealized);
 });
 
-/** Takes `relationship` from the first of three tiles that look the same, and says at which place it led to. */
-async function placeAfter(
-  relationship: string,
-  direction: Offer["direction"],
-  change: string,
-  model: Model = board,
-) {
-  let place: number | undefined;
-  const script: Script = async function* (now) {
-    now = yield inTiles.establish(now, "tiles", first);
-    now = yield inTiles.take(now, relationship, direction && { direction });
-    const members = await now.members(`${tiles}tiles`);
-    place = members.findIndex(({ isCurrent }) => isCurrent);
-    return "";
-  };
-  await lead(model, `${tiles}board`, tilesClient(change), script);
-  return place;
-}
-const placeAfterMark = (change: string, model?: Model) =>
-  placeAfter("mark", undefined, change, model);
-
 const boardWith = (...nodes: readonly object[]): Model => ({
   nodes: new Map(
     [...board.nodes.values(), ...(nodes as Node[])].map((node) => [
@@ -157,18 +131,19 @@ const boardWith = (...nodes: readonly object[]): Model => ({
   ),
 });
 
-test("a member is followed when indistinguishable ones are reordered", async () => {
-  expect(await placeAfterMark("")).toBe(0);
-  expect(await placeAfterMark("reorder")).toBe(2);
-});
-
-test("a neighbor stays the destination when pointing at it changes the order", async () => {
-  expect(await placeAfter("tiles-adjacent", "forward", "")).toBe(1);
-  expect(await placeAfter("tiles-adjacent", "forward", "evade")).toBe(2);
-});
-
-test("a replaced member is lost even when its rendered name is unchanged", async () => {
-  expect(await failureOf(placeAfterMark("replace"))).toBeInstanceOf(Unrealized);
+test("indistinguishable CustomLocator members are refused fail-closed without synthetic locators", async () => {
+  const failure = await failureOf(
+    lead(
+      board,
+      `${tiles}board`,
+      tilesClient("indistinguishable"),
+      async function* () {
+        return "";
+      },
+    ),
+  );
+  expect(failure).toBeInstanceOf(Refused);
+  expect(String(failure)).toContain("no unique portable locator");
 });
 
 test("a collection is entered again at the member that is established, without anyone choosing it", async () => {
@@ -184,7 +159,6 @@ test("a collection is entered again at the member that is established, without a
 });
 
 test("an empty collection does not qualify for a Condition of its members", async () => {
-  /** Searches for what no file is called, and enters the results with `choice`. */
   const enterEmpty = (choice?: Choice) =>
     leadFiles(async function* (now) {
       now = yield inFiles.take(now, "search", { value: "No such file" });
@@ -208,20 +182,18 @@ test("an empty collection does not qualify for a Condition of its members", asyn
   expect(String(failure)).toContain("qualifies");
 });
 
-/** Takes `relationship` from the first tile. */
 const takeFromTile = (
   relationship: string,
   change: string,
   model: Model = board,
 ) =>
   lead(model, `${tiles}board`, tilesClient(change), async function* (now) {
-    now = yield inTiles.establish(now, "tiles", first);
     yield inTiles.take(now, relationship);
     return "";
   });
 
 test("a State is established although the one before it is still shown", async () => {
-  const [, opened] = await takeFromTile("open", "beside");
+  const [opened] = await takeFromTile("open", "beside");
   expect(opened).toMatchObject({
     outcome: "entered",
     destination: { vertex: `${tiles}opened` },
@@ -229,7 +201,6 @@ test("a State is established although the one before it is still shown", async (
 });
 
 test("a destination that was shown before the interaction is not reached by it", async () => {
-  /** A tile invokes what is opened, instead of leading to it. */
   const invoking = [
     {
       ...board.nodes.get(`${tiles}tile`),
@@ -249,7 +220,6 @@ test("a destination that was shown before the interaction is not reached by it",
     },
     { id: "urn:entry", type: "JourneyEntry", state: `${tiles}opened` },
   ];
-  /** The application may take away what is opened, so that it may be there only briefly. */
   const taken = {
     id: "urn:taken",
     type: "ApplicationTransition",
@@ -266,7 +236,6 @@ test("a destination that was shown before the interaction is not reached by it",
   }
 });
 
-// A generated action is only taken when the command object is actually available and unambiguous.
 test("a hidden Details command is refused without a gesture", async () => {
   let gestures = 0;
   const failure = await failureOf(
@@ -280,15 +249,9 @@ test("a hidden Details command is refused without a gesture", async () => {
       },
       (session) => ({
         ...session,
-        hand: (modality) => ({
-          ...session.hand(modality),
-          pointAt: async () => {
-            gestures++;
-          },
-          activate: async () => {
-            gestures++;
-          },
-        }),
+        interact: async () => {
+          gestures++;
+        },
       }),
     ),
   );
@@ -320,15 +283,9 @@ test("an ambiguous generated command is refused before interaction", async () =>
       },
       (session) => ({
         ...session,
-        hand: (modality) => ({
-          ...session.hand(modality),
-          pointAt: async () => {
-            gestures++;
-          },
-          activate: async () => {
-            gestures++;
-          },
-        }),
+        interact: async () => {
+          gestures++;
+        },
       }),
     ),
   );
@@ -350,14 +307,13 @@ test("a generated folder choice fails if its invocation remains open", async () 
       },
       (session) => ({
         ...session,
-        hand: (modality) => {
-          const hand = session.hand(modality);
-          return {
-            ...hand,
-            activate: async (ref) => {
-              if (++activations === 1) await hand.activate(ref);
-            },
-          };
+        interact: async (target, intent, record) => {
+          if (intent.kind === "activate" && ++activations > 1) {
+            await record({ performed: { kind: "pointAt" } });
+            await record({ performed: { kind: "activate" } });
+            return;
+          }
+          return session.interact(target, intent, record);
         },
       }),
     ),
@@ -393,7 +349,6 @@ test("a child folder row reaches the collection member recognized by the destina
     });
     const returned = stayAt(now, files + "folder")!;
     expect(returned.id).not.toBe(original.id);
-    expect(returned.member?.ref).not.toBe(original.member?.ref);
     expect((await now.members(files + "folders"))[0]!.name).toBe(origin);
     return "";
   });
@@ -409,8 +364,6 @@ test("a child folder row reaches the collection member recognized by the destina
   });
 });
 
-// The folder's concrete object is the current breadcrumb item. The separately modeled
-// region remains the same DOM element even when another folder is opened.
 test("tree navigation replaces only the browsed member and its descendants", async () => {
   let session: Session;
   const region = () =>
@@ -431,8 +384,7 @@ test("tree navigation replaces only the browsed member and its descendants", asy
         "holds",
       );
       const original = now;
-      const originalRegion = await region();
-      expect(originalRegion).toHaveLength(1);
+      expect(await region()).toHaveLength(1);
       const folder = stayAt(now, files + "folder")!;
       const origin = (await now.members(files + "folders"))[0]!.name;
       let requested: string | undefined;
@@ -450,10 +402,10 @@ test("tree navigation replaces only the browsed member and its descendants", asy
       const reached = stayAt(now, files + "folder")!;
       expect(requested).toBeTruthy();
       expect((await now.members(files + "folders"))[0]!.name).toBe(requested);
-      expect(reached.member?.ref).not.toBe(folder.member?.ref);
+      expect(reached.member?.name).not.toBe(folder.member?.name);
       expect(reached.id).not.toBe(folder.id);
       expect(reached.slot).toBe(folder.slot);
-      expect(await region()).toEqual(originalRegion);
+      expect(await region()).toHaveLength(1);
       for (const vertex of ["browser", "folder-navigation"])
         expect(stayAt(now, files + vertex)).toEqual(
           stayAt(original, files + vertex),
@@ -489,7 +441,6 @@ test("tree navigation replaces only the browsed member and its descendants", asy
   expect(steps.at(-1)?.outcome).toBe("retained");
 });
 
-// A command and the destination it intends are chosen explicitly from modeled objects.
 test("a folder command cannot succeed at the previous folder; delayed navigation is awaited", async () => {
   for (const delay of [undefined, 180]) {
     let count = 0;
@@ -509,20 +460,16 @@ test("a folder command cannot succeed at the previous folder; delayed navigation
             pick: (members) => members.find(({ name }) => name === requested),
           },
         });
-        return ""; // The resolver does not verify the destination on behalf of the core.
+        return "";
       },
       (session) => ({
         ...session,
-        hand: (modality) => {
-          const hand = session.hand(modality);
-          return {
-            ...hand,
-            activate: async (ref) => {
-              count++;
-              if (delay !== undefined)
-                navigation = wait(delay).then(() => hand.activate(ref));
-            },
-          };
+        interact: async (target, intent, record) => {
+          count++;
+          if (delay !== undefined)
+            navigation = wait(delay).then(() =>
+              session.interact(target, intent, record),
+            );
         },
       }),
     );
@@ -552,15 +499,9 @@ test("a command selection alone is not a collection destination choice", async (
       },
       (session) => ({
         ...session,
-        hand: (modality) => ({
-          ...session.hand(modality),
-          pointAt: async () => {
-            gestures++;
-          },
-          activate: async () => {
-            gestures++;
-          },
-        }),
+        interact: async () => {
+          gestures++;
+        },
       }),
     ),
   );
@@ -592,34 +533,30 @@ test("a declared selection effect is verified before accepting the next Frame", 
   const failure = await failureOf(
     leadFiles(script, (session) => ({
       ...session,
-      hand: (modality) => ({
-        ...session.hand(modality),
-        activate: async () => {},
-      }),
+      interact: async () => {},
     })),
   );
   expect(failure).toBeInstanceOf(Unrealized);
   expect(String(failure)).toContain("selection-addition was not verified");
 });
 
-test("the same CustomLocator target can be activated by either modality, but a missing tab stop is refused", async () => {
+test("the same CustomLocator target can be activated by either inputMode, but a missing tab stop is refused", async () => {
   const script: Script = async function* (now) {
-    now = yield inTiles.establish(now, "tiles", first);
     yield inTiles.take(now, "open");
     return "opened";
   };
-  const run = (change: string, mode: string) =>
+  const run = (change: string, mode: PlaywrightInputMode) =>
     lead(board, `${tiles}board`, tilesClient(change), script, undefined, mode);
   for (const [change, mode] of [
-    ["keyboard", keyboard],
-    ["keyboard-defect", pointer],
+    ["keyboard", "keyboard"],
+    ["keyboard-defect", "default"],
   ] as const) {
     const steps = await run(change, mode);
     expect(steps.at(-1)?.destination).toMatchObject({
       vertex: `${tiles}opened`,
     });
   }
-  const failure = await failureOf(run("keyboard-defect", keyboard));
+  const failure = await failureOf(run("keyboard-defect", "keyboard"));
   expect(failure).toBeInstanceOf(Unrealized);
   expect(String(failure)).toContain(
     "not reachable by the generated keyboard route",
@@ -629,23 +566,22 @@ test("the same CustomLocator target can be activated by either modality, but a m
   expect(performed.every(({ kind }) => kind === "focusMove")).toBe(true);
 });
 
-test("tap reaches a touch-only CustomLocator target in a portrait phone; mouse is not a substitute", async () => {
+test("touch reaches a touch-only CustomLocator target in a portrait phone; mouse is not a substitute", async () => {
   const script: Script = async function* (now) {
-    now = yield inTiles.establish(now, "tiles", first);
     yield inTiles.take(now, "open");
     return "opened";
   };
-  const run = (change: string, mode: string) =>
+  const run = (change: string, mode: PlaywrightInputMode) =>
     lead(board, `${tiles}board`, tilesClient(change), script, undefined, mode);
-  const steps = await run("touch-only", tap);
+  const steps = await run("touch-only", "touch");
   expect(steps.at(-1)?.destination).toMatchObject({ vertex: `${tiles}opened` });
   expect(steps.at(-1)?.interaction?.performed.map(({ kind }) => kind)).toEqual([
     "tap",
   ]);
-  expect(await failureOf(run("touch-only", pointer))).toBeInstanceOf(
+  expect(await failureOf(run("touch-only", "default"))).toBeInstanceOf(
     Unrealized,
   );
-  const failure = await failureOf(run("mouse-only", tap));
+  const failure = await failureOf(run("mouse-only", "touch"));
   expect(failure).toBeInstanceOf(Unrealized);
   expect((failure as Unrealized).performed.map(({ kind }) => kind)).toEqual([
     "tap",
@@ -665,7 +601,7 @@ test("portrait navigation opens and closes without replacing the browsed experie
     });
   const script: Script = async function* (now) {
     expect(stayAt(now, files + "folder-navigation-collapsed")).toBeTruthy();
-    expect((await panel())?.map((refs) => refs?.length)).toEqual([0, 0, 1]);
+    expect((await panel())?.map((items) => items?.length)).toEqual([0, 0, 1]);
     expect(
       now.permitted.some(
         ({ relationship }) => relationship.id === files + "open-folder",
@@ -682,10 +618,10 @@ test("portrait navigation opens and closes without replacing the browsed experie
     const original = browsing(now);
     now = yield inFiles.take(now, "expand-navigation");
     expect(stayAt(now, files + "folder-navigation")).toBeTruthy();
-    expect((await panel())?.map((refs) => refs?.length)).toEqual([1, 1, 1]);
+    expect((await panel())?.map((items) => items?.length)).toEqual([1, 1, 1]);
     expect(browsing(now)).toEqual(original);
     now = yield inFiles.take(now, "collapse-navigation");
-    expect((await panel())?.map((refs) => refs?.length)).toEqual([0, 0, 1]);
+    expect((await panel())?.map((items) => items?.length)).toEqual([0, 0, 1]);
     expect(browsing(now)).toEqual(original);
     expect(
       await now.evaluate(
@@ -709,7 +645,7 @@ test("portrait navigation opens and closes without replacing the browsed experie
     },
     script,
     (opened) => (session = opened),
-    tap,
+    "touch",
   );
 });
 
@@ -724,15 +660,9 @@ test("desktop has no collapse affordance and does not perform an interaction", a
       },
       (session) => ({
         ...session,
-        hand: (modality) => ({
-          ...session.hand(modality),
-          activate: async () => {
-            gestures++;
-          },
-          pointAt: async () => {
-            gestures++;
-          },
-        }),
+        interact: async () => {
+          gestures++;
+        },
       }),
     ),
   );
@@ -744,7 +674,6 @@ test("desktop has no collapse affordance and does not perform an interaction", a
 test("an open child entry requires unique recognition, not entry order", async () => {
   const bindingId = files + "binding-navigation-collapsed";
   const binding = fileManager.nodes.get(bindingId)!;
-  // Make both entries match the visible desktop panel, or neither match.
   for (const ambiguous of [true, false]) {
     const nodes = new Map(fileManager.nodes);
     nodes.set(bindingId, {

@@ -1,21 +1,18 @@
-// All observation is local to one executor read. No listing or binding alias is persisted.
+// All observation is local to one executor read using authored/portable locators only.
 import {
-  address,
   holds,
   Missing,
-  NotPortable,
   observe,
-  project,
-  type Check,
   type Description,
-  type PortableQuery,
+  type Expectation,
+  type ExpectationQuery,
+  type Locator,
   type Predicate,
-  type Query,
-  type Ref,
   type View,
 } from "@ux-app-patterns/execution-model";
 import {
   entryFor,
+  locatorKey,
   presentationOf,
   sameMember,
   stayOf,
@@ -29,7 +26,6 @@ import {
 } from "./frame.ts";
 import {
   assertNever,
-  bindingOf,
   bindingsOf,
   classifyCondition,
   describeVertex,
@@ -44,14 +40,14 @@ import {
 } from "./model.ts";
 
 export class NotRecognized extends Missing {}
-export type Checks = Check[];
+export type Expectations = Expectation[];
 export type Reading = Readonly<{
   model: Model;
   view: View;
 }>;
 
 type Bound =
-  | Readonly<{ kind: "matched"; ref: Ref; hints: readonly Query[] }>
+  | Readonly<{ kind: "matched"; locator: Locator }>
   | Readonly<{ kind: "unmatched" }>;
 type Scope = ReadonlyMap<Id, Bound>;
 export type Context = Readonly<{
@@ -60,22 +56,19 @@ export type Context = Readonly<{
 }>;
 export const alone: Context = { scope: new Map(), collections: new Set() };
 
-// --- 1. Query & Predicate Compilation (Model + Scope -> Query / Predicate) ---
+// --- 1. Portable Locator & Predicate Compilation ---
 
-function compileQuery(
+function compileLocator(
   model: Model,
   locator: Id,
   scope: Scope,
-): Query | "unmatched" {
+): Locator | "unmatched" {
   const bound = scope.get(locator);
-  if (bound)
-    return bound.kind === "matched"
-      ? { kind: "ref", ref: bound.ref, hints: bound.hints }
-      : "unmatched";
+  if (bound) return bound.kind === "matched" ? bound.locator : "unmatched";
   const descriptor = locatorOf(model, locator);
-  const within: Query[] = [];
+  const within: Locator[] = [];
   for (const id of descriptor.within) {
-    const compiled = compileQuery(model, id, scope);
+    const compiled = compileLocator(model, id, scope);
     if (compiled === "unmatched") return "unmatched";
     within.push(compiled);
   }
@@ -88,9 +81,9 @@ function compileQuery(
         within,
       };
     case "accessible": {
-      const relations: { type: string; target: Query }[] = [];
+      const relations: { type: string; target: Locator }[] = [];
       for (const { type, target } of descriptor.relations) {
-        const compiled = compileQuery(model, target, scope);
+        const compiled = compileLocator(model, target, scope);
         if (compiled === "unmatched") return "unmatched";
         relations.push({ type, target: compiled });
       }
@@ -112,8 +105,8 @@ function compileQuery(
   }
 }
 
-function unboundQueryOf(model: Model, locator: Id): Query {
-  const compiled = compileQuery(model, locator, alone.scope);
+function unboundLocatorOf(model: Model, locator: Id): Locator {
+  const compiled = compileLocator(model, locator, alone.scope);
   if (compiled === "unmatched")
     throw new Error(`Unexpected unmatched unbound locator ${locator}`);
   return compiled;
@@ -125,25 +118,36 @@ function compilePredicate(
   scope: Scope,
   count?: number,
 ): Predicate | "unmatched" {
-  const queries: Query[] = [];
+  const compiled: Locator[] = [];
   for (const id of locators) {
-    const compiled = compileQuery(model, id, scope);
-    if (compiled === "unmatched") return "unmatched";
-    queries.push(compiled);
+    const next = compileLocator(model, id, scope);
+    if (next === "unmatched") return "unmatched";
+    compiled.push(next);
   }
   return {
-    locators: queries,
+    locators: compiled,
     ...(count !== undefined && { count }),
   };
 }
 
-/** The objects that `locator` finds; nothing when it cannot be evaluated. */
-export const find = ({ model, view }: Reading, locator: Id) =>
-  view.find(unboundQueryOf(model, locator));
+/** The objects that `locator` finds; undefined when it cannot be evaluated. */
+export async function find(
+  { model, view }: Reading,
+  locator: Id,
+): Promise<readonly Description[] | undefined> {
+  const result = await view.match({
+    locators: [unboundLocatorOf(model, locator)],
+  });
+  return result.kind === "matched" ? result.items : undefined;
+}
 
-// --- 2. Frame-Agnostic View Observation (View + Context -> Matches / Outcomes) ---
+// --- 2. View Observation & Portable Member Narrowing ---
 
-type Match = Readonly<{ binding: BindingDescriptor; refs: readonly Ref[] }>;
+type Match = Readonly<{
+  binding: BindingDescriptor;
+  locators: readonly Locator[];
+  items: readonly Description[];
+}>;
 export type Candidate = Readonly<{
   member: Member;
   bindings: readonly BindingDescriptor[];
@@ -159,12 +163,12 @@ export type Choice = Readonly<{
   conditions?: readonly Id[];
   pick?: (members: readonly Observed[]) => Observed | undefined;
 }>;
-export type Affordance = Description & Readonly<{ binding: Id; ref: Ref }>;
-export type Aim = Description &
-  Readonly<{ ref: Ref; target?: readonly PortableQuery[] | undefined }>;
+export type Affordance = Description &
+  Readonly<{ binding: Id; locators?: readonly Locator[] }>;
+export type Aim = Description & Readonly<{ locators: readonly Locator[] }>;
 export type Outcome = "holds" | "fails" | "unknown";
 
-async function match(
+async function matchBinding(
   reading: Reading,
   binding: BindingDescriptor,
   scope: Scope,
@@ -175,8 +179,10 @@ async function match(
     scope,
     binding.expectedMatchCount,
   );
-  if (compiled === "unmatched") return { kind: "unmatched" as const };
-  return observe(reading.view, compiled);
+  if (compiled === "unmatched")
+    return { kind: "unmatched" as const, locators: [] as readonly Locator[] };
+  const outcome = await observe(reading.view, compiled);
+  return { ...outcome, locators: compiled.locators };
 }
 
 async function evaluateBindings(
@@ -188,7 +194,7 @@ async function evaluateBindings(
   const result: Match[] = [];
   let supported = false;
   for (const binding of alternatives) {
-    const outcome = await match(reading, binding, scope);
+    const outcome = await matchBinding(reading, binding, scope);
     switch (outcome.kind) {
       case "unknown":
         break;
@@ -197,7 +203,11 @@ async function evaluateBindings(
         break;
       case "matched":
         supported = true;
-        result.push({ binding, refs: outcome.refs });
+        result.push({
+          binding,
+          locators: outcome.locators,
+          items: outcome.items,
+        });
         break;
       default:
         assertNever(outcome, "Unexpected observation");
@@ -229,31 +239,41 @@ const memberStateMatches = (reading: Reading, state: Id, scope: Scope) =>
     scope,
   );
 
-async function memberMatches(
-  reading: Reading,
-  collection: Id,
-  context: Context,
-): Promise<Map<Ref, Candidate>> {
-  const { model } = reading;
-  const found = new Map<Ref, Candidate>();
-  for (const state of memberStatesOf(model, collection)) {
-    for (const { binding, refs } of await memberStateMatches(
-      reading,
-      state,
-      context.scope,
-    )) {
-      for (const ref of refs) {
-        const previous = found.get(ref);
-        if (previous && previous.member.state !== state)
-          throw new Error(`One object represents two States of ${collection}`);
-        found.set(ref, {
-          member: { collection, state, ref },
-          bindings: [...(previous?.bindings ?? []), binding],
-        });
-      }
-    }
+/** Narrows an authored locator to uniquely identify one concrete rendered object without synthetic URNs. */
+async function narrowLocator(
+  view: View,
+  base: Locator,
+  item: Description,
+  totalMatches: number,
+): Promise<Locator | undefined> {
+  if (base.kind === "accessible" && item.name !== undefined) {
+    const named: Locator = { ...base, name: item.name, unique: true };
+    const check = await view.match({ locators: [named] });
+    return check.kind === "matched" && check.count === 1 ? named : undefined;
   }
-  return found;
+  if (totalMatches === 1) {
+    const unique: Locator = { ...base, unique: true };
+    const check = await view.match({ locators: [unique] });
+    return check.kind === "matched" && check.count === 1 ? unique : undefined;
+  }
+  return undefined;
+}
+
+async function narrowGroup(
+  view: View,
+  locators: readonly Locator[],
+  item: Description,
+  totalMatches: number,
+): Promise<readonly Locator[] | undefined> {
+  if (!locators.length) return undefined;
+  const narrowed: Locator[] = [];
+  for (const base of locators) {
+    const one = await narrowLocator(view, base, item, totalMatches);
+    if (one) narrowed.push(one);
+  }
+  if (!narrowed.length) return undefined;
+  const check = await view.match({ locators: narrowed });
+  return check.kind === "matched" && check.count === 1 ? narrowed : undefined;
 }
 
 export async function candidates(
@@ -261,10 +281,104 @@ export async function candidates(
   collection: Id,
   context: Context,
 ): Promise<readonly Candidate[]> {
-  const found = await memberMatches(reading, collection, context);
-  return (await reading.view.arrange([...found.keys()])).map((ref) =>
-    found.get(ref)!,
-  );
+  const { model, view } = reading;
+  const specs: {
+    state: Id;
+    binding: BindingDescriptor;
+    query: ExpectationQuery;
+  }[] = [];
+  for (const state of memberStatesOf(model, collection)) {
+    for (const binding of memberBindingsOf(model, state)) {
+      const compiled = compilePredicate(
+        model,
+        binding.locators,
+        context.scope,
+        binding.expectedMatchCount,
+      );
+      if (compiled !== "unmatched") {
+        specs.push({
+          state,
+          binding,
+          query: { locators: compiled.locators },
+        });
+      }
+    }
+  }
+  if (!specs.length) return [];
+
+  if (view.matchOrdered) {
+    const ordered = await view.matchOrdered(specs.map((spec) => spec.query));
+    if (ordered.kind === "unknown")
+      throw new Error(
+        `Unsupported: no binding of ${collection} can be evaluated`,
+      );
+    const groupCounts = new Map<number, number>();
+    for (const item of ordered.items) {
+      for (const group of item.groups)
+        groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1);
+    }
+    const result: Candidate[] = [];
+    for (const item of ordered.items) {
+      const matchedSpecs = item.groups.map((index) => specs[index]!);
+      const states = new Set(matchedSpecs.map((spec) => spec.state));
+      if (states.size > 1)
+        throw new Error(`One object represents two States of ${collection}`);
+      const primaryIndex = item.groups[0]!;
+      const primary = specs[primaryIndex]!;
+      const base = primary.query.locators[0]!;
+      const locator = await narrowLocator(
+        view,
+        base,
+        item.description,
+        groupCounts.get(primaryIndex) ?? 0,
+      );
+      if (!locator)
+        throw new NotRecognized(
+          `A concrete member of ${collection} has no unique portable locator`,
+        );
+      result.push({
+        member: {
+          collection,
+          state: primary.state,
+          locator,
+          ...(item.description.name !== undefined && {
+            name: item.description.name,
+          }),
+        },
+        bindings: matchedSpecs.map((spec) => spec.binding),
+      });
+    }
+    return result;
+  }
+
+  // Fallback when View does not provide matchOrdered (e.g. single-state test stubs).
+  const result: Candidate[] = [];
+  for (const spec of specs) {
+    const matched = await view.match(spec.query);
+    if (matched.kind !== "matched") continue;
+    for (const description of matched.items) {
+      const locator = await narrowLocator(
+        view,
+        spec.query.locators[0]!,
+        description,
+        matched.count,
+      );
+      if (!locator)
+        throw new NotRecognized(
+          `A concrete member of ${collection} has no unique portable locator`,
+        );
+      result.push({
+        member: {
+          collection,
+          state: spec.state,
+          locator,
+          ...(description.name !== undefined && { name: description.name }),
+        },
+        bindings: [spec.binding],
+      });
+    }
+  }
+  return result;
 }
 
 async function hasRecognizedMember(
@@ -272,7 +386,11 @@ async function hasRecognizedMember(
   collection: Id,
   context: Context,
 ): Promise<boolean> {
-  return (await memberMatches(reading, collection, context)).size > 0;
+  for (const state of memberStatesOf(reading.model, collection)) {
+    const found = await memberStateMatches(reading, state, context.scope);
+    if (found.some(({ items }) => items.length > 0)) return true;
+  }
+  return false;
 }
 
 async function assertExclusiveMember(
@@ -280,16 +398,20 @@ async function assertExclusiveMember(
   member: Member,
   scope: Scope,
 ): Promise<void> {
-  for (const state of memberStatesOf(reading.model, member.collection))
-    if (
-      state !== member.state &&
-      (await memberStateMatches(reading, state, scope)).some(({ refs }) =>
-        refs.includes(member.ref),
-      )
-    )
-      throw new Error(
-        `One object represents two States of ${member.collection}`,
-      );
+  for (const state of memberStatesOf(reading.model, member.collection)) {
+    if (state === member.state) continue;
+    for (const binding of memberBindingsOf(reading.model, state)) {
+      const compiled = compilePredicate(reading.model, binding.locators, scope);
+      if (compiled === "unmatched") continue;
+      const overlap = await reading.view.match({
+        locators: [...compiled.locators, member.locator],
+      });
+      if (overlap.kind === "matched" && overlap.count > 0)
+        throw new Error(
+          `One object represents two States of ${member.collection}`,
+        );
+    }
+  }
 }
 
 export function extend(
@@ -302,14 +424,8 @@ export function extend(
   for (const locator of memberLocatorsOf(model, member.collection))
     scope.set(locator, { kind: "unmatched" });
   for (const binding of bindings)
-    for (const locator of binding.locators) {
-      const hint = compileQuery(model, locator, context.scope);
-      scope.set(locator, {
-        kind: "matched",
-        ref: member.ref,
-        hints: hint === "unmatched" ? [] : [hint],
-      });
-    }
+    for (const locator of binding.locators)
+      scope.set(locator, { kind: "matched", locator: member.locator });
   return {
     scope,
     collections: new Set([...context.collections, member.collection]),
@@ -329,20 +445,19 @@ async function evaluateCondition(
   const descriptor = classifyCondition(reading.model, condition);
   if (descriptor.kind !== "observable") return { kind: "unknown" };
   if (
-    descriptor.collections.some(
-      (collection) => !context.collections.has(collection),
-    )
+    descriptor.collection !== undefined &&
+    !context.collections.has(descriptor.collection)
   )
     return { kind: "unknown" };
   let unknown = false;
   const predicates: Predicate[] = [];
   for (const locator of descriptor.locators) {
-    const query = compileQuery(reading.model, locator, context.scope);
-    if (query === "unmatched") return { kind: "fails" };
-    const refs = await reading.view.find(query);
-    if (!refs) unknown = true;
-    else if (!refs.length) return { kind: "fails" };
-    else predicates.push({ locators: [query] });
+    const compiled = compileLocator(reading.model, locator, context.scope);
+    if (compiled === "unmatched") return { kind: "fails" };
+    const matched = await reading.view.match({ locators: [compiled] });
+    if (matched.kind === "unknown") unknown = true;
+    else if (matched.count === 0) return { kind: "fails" };
+    else predicates.push({ locators: [compiled] });
   }
   return unknown ? { kind: "unknown" } : { kind: "holds", predicates };
 }
@@ -360,8 +475,15 @@ export async function describeMember(
   member: Member,
   current?: Member,
 ): Promise<Observed> {
+  const matched = await reading.view.match({ locators: [member.locator] });
+  const description =
+    matched.kind === "matched" && matched.items[0]
+      ? matched.items[0]
+      : member.name !== undefined
+        ? { name: member.name }
+        : {};
   return {
-    ...(await reading.view.describe(member.ref)),
+    ...description,
     member,
     state: member.state,
     isCurrent: sameMember(member, current),
@@ -380,7 +502,7 @@ export async function observeMembers(
   );
 }
 
-// --- 3. Portable Check Projection & Frame-Situated Recognition ---
+// --- 3. Expectation Recording & Frame-Situated Recognition ---
 
 function matchedPredicateOf(
   model: Model,
@@ -394,87 +516,46 @@ function matchedPredicateOf(
     binding.expectedMatchCount,
   );
   if (compiled === "unmatched")
-    throw new Error(`Cannot project an unmatched binding ${binding.id}`);
+    throw new Error(`Cannot record an unmatched binding ${binding.id}`);
   return compiled;
 }
 
 async function record(
   reading: Reading,
-  checks: Checks | undefined,
+  expectations: Expectations | undefined,
   subject: Id,
   predicate: Predicate,
   absent?: true,
 ) {
-  if (!checks) return;
-  const check = await project(reading.view, subject, predicate, absent);
-  // Positive predicates have already succeeded in the same consistent read.
-  // Projection checks any bound context for uniqueness; do not observe the destination twice.
-  if (absent && !(await holds(reading.view, check)))
-    throw new NotPortable(
+  if (!expectations) return;
+  const expectation: Expectation = {
+    subject,
+    ...predicate,
+    ...(absent && { absent }),
+  };
+  if (absent && !(await holds(reading.view, expectation)))
+    throw new NotRecognized(
       `${subject} cannot be checked with portable locators`,
     );
-  checks.push(check);
-}
-
-export async function targetOf(
-  reading: Reading,
-  binding: Id,
-  context: Context,
-  ref: Ref,
-  materialising = false,
-): Promise<readonly PortableQuery[] | undefined> {
-  if (!materialising) return undefined;
-  const { model } = reading;
-  const { locators } = bindingOf(model, binding);
-  const hints: Query[] = [];
-  for (const id of locators) {
-    const compiled = compileQuery(model, id, context.scope);
-    if (compiled !== "unmatched") hints.push(compiled);
-  }
-  return address(reading.view, ref, hints);
-}
-
-export async function aimOf(
-  reading: Reading,
-  affordance: Affordance,
-  context: Context,
-  materialising = false,
-): Promise<Aim> {
-  return {
-    ...affordance,
-    target: await targetOf(
-      reading,
-      affordance.binding,
-      context,
-      affordance.ref,
-      materialising,
-    ),
-  };
+  expectations.push(expectation);
 }
 
 async function recordMember(
   reading: Reading,
-  checks: Checks | undefined,
+  expectations: Expectations | undefined,
   candidate: Candidate,
   context: Context,
 ) {
-  if (!checks) return;
+  if (!expectations) return;
   const binding = candidate.bindings[0]!;
-  const locators = await targetOf(
-    reading,
-    binding.id,
-    context,
-    candidate.member.ref,
-    true,
-  );
-  await record(reading, checks, candidate.member.state, {
-    locators: locators!,
+  await record(reading, expectations, candidate.member.state, {
+    locators: [candidate.member.locator],
     count: 1,
   });
   if (binding.expectedMatchCount !== undefined)
     await record(
       reading,
-      checks,
+      expectations,
       binding.id,
       matchedPredicateOf(reading.model, binding, context.scope),
     );
@@ -482,14 +563,14 @@ async function recordMember(
 
 export async function recordAbsent(
   reading: Reading,
-  checks: Checks | undefined,
+  expectations: Expectations | undefined,
   vertex: Id,
 ) {
-  if (!checks) return;
+  if (!expectations) return;
   for (const binding of bindingsOf(reading.model, vertex))
     await record(
       reading,
-      checks,
+      expectations,
       vertex,
       matchedPredicateOf(reading.model, binding, alone.scope),
       true,
@@ -498,14 +579,14 @@ export async function recordAbsent(
 
 export async function evaluateAndRecord(
   reading: Reading,
-  checks: Checks | undefined,
+  expectations: Expectations | undefined,
   condition: Id,
   context: Context,
 ): Promise<Outcome> {
   const result = await evaluateCondition(reading, condition, context);
-  if (result.kind === "holds" && checks)
+  if (result.kind === "holds" && expectations)
     for (const predicate of result.predicates)
-      await record(reading, checks, condition, predicate);
+      await record(reading, expectations, condition, predicate);
   return result.kind;
 }
 
@@ -516,7 +597,7 @@ export async function choose(
   found: readonly Candidate[],
   current?: Member,
   choice?: Choice,
-  checks?: Checks,
+  expectations?: Expectations,
 ): Promise<Candidate | undefined> {
   if (choice?.collection !== collection)
     return (
@@ -555,10 +636,10 @@ export async function choose(
     : (offered.find((item) => item.isCurrent) ?? offered[0]);
   const chosen = eligible.find(({ observed }) => observed === selected);
   if (!chosen) throw new NotRecognized(`No member of ${collection} qualifies`);
-  if (checks)
+  if (expectations)
     for (const { condition, predicates } of chosen.evidence)
       for (const predicate of predicates)
-        await record(reading, checks, condition, predicate);
+        await record(reading, expectations, condition, predicate);
   return chosen.candidate;
 }
 
@@ -583,7 +664,6 @@ async function isTargetRecognized(
   }
 }
 
-// An open child entry is selected by recognition, not entry order or the input modality.
 export async function selectEntry(
   reading: Reading,
   journey: Id,
@@ -617,28 +697,34 @@ export async function situationOf(
   reading: Reading,
   frame: Frame,
   id?: OccurrenceId,
-  checks?: Checks,
+  expectations?: Expectations,
 ): Promise<Context> {
   let context = alone;
   for (const stay of id ? presentationOf(frame, id) : []) {
     const { member } = stay;
     if (!member) continue;
-    // A current member is a concrete object, not another selection from the collection.
-    // Check its own bindings, without assembling or sorting a listing.
-    const found = await memberStateMatches(
-      reading,
-      member.state,
-      context.scope,
-    );
-    const matching = found.filter(({ refs }) => refs.includes(member.ref));
-    await assertExclusiveMember(reading, member, context.scope);
-    if (!matching.length)
+    const matched = await reading.view.match({ locators: [member.locator] });
+    if (matched.kind !== "matched" || matched.count !== 1)
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
-    const candidate: Candidate = {
-      member,
-      bindings: matching.map(({ binding }) => binding),
-    };
-    await recordMember(reading, checks, candidate, context);
+    await assertExclusiveMember(reading, member, context.scope);
+    const matchingBindings: BindingDescriptor[] = [];
+    for (const binding of memberBindingsOf(reading.model, member.state)) {
+      const compiled = compilePredicate(
+        reading.model,
+        binding.locators,
+        context.scope,
+      );
+      if (compiled === "unmatched") continue;
+      const hit = await reading.view.match({
+        locators: [...compiled.locators, member.locator],
+      });
+      if (hit.kind === "matched" && hit.count === 1)
+        matchingBindings.push(binding);
+    }
+    if (!matchingBindings.length)
+      throw new NotRecognized(`The member at ${id} is no longer recognized`);
+    const candidate: Candidate = { member, bindings: matchingBindings };
+    await recordMember(reading, expectations, candidate, context);
     context = extend(reading.model, context, candidate);
   }
   return context;
@@ -648,17 +734,17 @@ export async function verifyStay(
   reading: Reading,
   frame: Frame,
   id: OccurrenceId,
-  checks?: Checks,
+  expectations?: Expectations,
   label = id,
 ): Promise<Context> {
-  const context = await situationOf(reading, frame, id, checks);
+  const context = await situationOf(reading, frame, id, expectations);
   const stay = stayOf(frame, id);
   if (stay.member) return context;
   const [recognized] = await matches(reading, stay.vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${label} is not shown`);
   await record(
     reading,
-    checks,
+    expectations,
     stay.vertex,
     matchedPredicateOf(reading.model, recognized.binding, context.scope),
   );
@@ -687,13 +773,8 @@ export async function describeStay(
   const { scope } = await situationOf(reading, frame, id);
   const found = await matches(reading, stayOf(frame, id).vertex, scope);
   if (!found.length) throw new NotRecognized(`${id} is not shown`);
-  return Promise.all(
-    found.flatMap(({ binding, refs }) =>
-      refs.map(async (ref) => ({
-        binding: binding.id,
-        ...(await reading.view.describe(ref)),
-      })),
-    ),
+  return found.flatMap(({ binding, items }) =>
+    items.map((description) => ({ binding: binding.id, ...description })),
   );
 }
 
@@ -703,7 +784,6 @@ export async function adjacentTarget(
   stay: Stay,
   member: Member,
   direction: Direction,
-  materialising = false,
 ): Promise<Readonly<{ member: Member; aim: Aim }>> {
   const parentContext = await situationOf(
     reading,
@@ -715,18 +795,16 @@ export async function adjacentTarget(
   const target = members[index + (direction === "forward" ? 1 : -1)];
   if (index < 0 || !target)
     throw new NotRecognized("There is no adjacent member");
+  const matched = await reading.view.match({
+    locators: [target.member.locator],
+  });
+  const description =
+    matched.kind === "matched" ? (matched.items[0] ?? {}) : {};
   return {
     member: target.member,
     aim: {
-      ref: target.member.ref,
-      ...(await reading.view.describe(target.member.ref)),
-      target: await targetOf(
-        reading,
-        target.bindings[0]!.id,
-        parentContext,
-        target.member.ref,
-        materialising,
-      ),
+      ...description,
+      locators: [target.member.locator],
     },
   };
 }
@@ -736,23 +814,34 @@ export async function affordancesOf(
   command: Id,
   context: Context,
 ): Promise<readonly Affordance[]> {
-  const result = new Map<Ref, Affordance>();
-  for (const { binding, refs } of await matches(
+  const byKey = new Map<string, Affordance>();
+  const unaddressable: Affordance[] = [];
+  for (const { binding, locators, items } of await matches(
     reading,
     command,
     context.scope,
   )) {
-    for (const ref of refs)
-      result.set(ref, {
-        ref,
-        binding: binding.id,
-        ...(await reading.view.describe(ref)),
-      });
+    for (const item of items) {
+      const narrowed = await narrowGroup(
+        reading.view,
+        locators,
+        item,
+        items.length,
+      );
+      if (narrowed) {
+        byKey.set(locatorKey(narrowed), {
+          binding: binding.id,
+          locators: narrowed,
+          ...item,
+        });
+      } else {
+        unaddressable.push({ binding: binding.id, ...item });
+      }
+    }
   }
-  return [...result.values()];
+  return [...byKey.values(), ...unaddressable];
 }
 
-// Recognize just this entry, using the same scoped locators as member selection everywhere else.
 export async function arrive(
   reading: Reading,
   entry: Entry,
@@ -761,7 +850,7 @@ export async function arrive(
   choice?: Choice,
   current?: Member,
   accepts?: (member: Member) => boolean,
-  checks?: Checks,
+  expectations?: Expectations,
 ): Promise<{ at: Occurrence; context: Context }> {
   const { model } = reading;
   const { target, entry: journeyEntry, ...location } = entry;
@@ -779,10 +868,10 @@ export async function arrive(
       found,
       current,
       choice,
-      checks,
+      expectations,
     );
     if (selected) {
-      await recordMember(reading, checks, selected, context);
+      await recordMember(reading, expectations, selected, context);
       return {
         at: {
           kind: "stay",
@@ -796,9 +885,13 @@ export async function arrive(
     if (found.length && !current && !accepts && journeyEntry) {
       await record(
         reading,
-        checks,
+        expectations,
         target,
-        matchedPredicateOf(model, found[0]!.bindings[0]!, context.scope),
+        matchedPredicateOf(
+          reading.model,
+          found[0]!.bindings[0]!,
+          context.scope,
+        ),
       );
       return {
         at: {
@@ -810,19 +903,17 @@ export async function arrive(
         context,
       };
     }
-    if (found.length || accepts || !descriptor.emptyState)
-      throw new NotRecognized(
-        `${target} does not show a unique permitted destination`,
-      );
+    if (!descriptor.emptyState || current || choice || accepts)
+      throw new NotRecognized(`No member of ${target} is recognized`);
     vertex = descriptor.emptyState;
   }
   const [recognized] = await matches(reading, vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${vertex} is not recognized`);
   await record(
     reading,
-    checks,
+    expectations,
     vertex,
-    matchedPredicateOf(model, recognized.binding, context.scope),
+    matchedPredicateOf(reading.model, recognized.binding, context.scope),
   );
   return { at: { kind: "stay", ...at, vertex }, context };
 }

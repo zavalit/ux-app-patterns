@@ -1,5 +1,6 @@
-// Resolves a UJG Scenario from its own declarations. It supports one Step whose Conditions can be observed at the
-// members of one collection, and says so of every other Scenario.
+// Resolves a UJG Scenario from its own declarations. Exported as a normal ResolverPlugin.
+import type { ResolverPlugin } from "@ux-app-patterns/execution-model";
+import { defineUjgResolverPlugin } from "./binding.ts";
 import { presentationOf, staysOf } from "./frame.ts";
 import {
   classifyCondition,
@@ -33,11 +34,11 @@ function collectionFor(model: Model, step: Id, conditions: readonly Id[]): Id {
     const descriptor = classifyCondition(model, id);
     if (descriptor.kind !== "observable")
       throw new Error(`Unsupported: ${id} of ${step} cannot be observed`);
-    if (descriptor.collections.length !== 1)
+    if (descriptor.collection === undefined)
       throw new Error(
         `Unsupported: ${id} of ${step} does not scope to one collection`,
       );
-    collections.add(descriptor.collections[0]!);
+    collections.add(descriptor.collection);
   }
   const [collection] = collections;
   if (collection === undefined || collections.size > 1)
@@ -90,3 +91,16 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
     },
   };
 }
+
+export const scenarioResolverPlugin: ResolverPlugin<Model> =
+  defineUjgResolverPlugin((model, options) => {
+    const { scenario, ...unknown } = options;
+    const [extra] = Object.keys(unknown);
+    if (extra !== undefined)
+      throw new Error(`Unknown scenario resolver option ${extra}`);
+    if (typeof scenario !== "string" || !scenario)
+      throw new Error("scenario resolver requires a scenario option");
+    return scenarioResolver(model, scenario);
+  });
+
+export default scenarioResolverPlugin;

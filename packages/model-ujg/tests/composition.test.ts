@@ -1,4 +1,4 @@
-// What is refused before anything is opened.
+// What is refused before anything is opened, and normative UJG model projections.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -6,13 +6,15 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  keyboard,
-  pointer,
-  tap,
-  type Ref,
-} from "@ux-app-patterns/execution-model";
-import { derivedFor } from "../src/interact.ts";
-import { loadModel, type Node } from "../src/model.ts";
+  classifyCondition,
+  exitTransitionsOf,
+  invokingTransitionsOf,
+  journeyOfEntry,
+  loadModel,
+  topologyOf,
+  type Node,
+} from "../src/model.ts";
+import { affordancesOf, alone } from "../src/observe.ts";
 import { scenarioResolver } from "../src/scenario.ts";
 
 const files = "urn:ux-app-patterns:file-manager:";
@@ -41,6 +43,47 @@ test("a Scenario that cannot be resolved is unsupported, never approximated", ()
     );
 });
 
+test("ObservableCondition reads its normative collection directly", () => {
+  assert.deepEqual(classifyCondition(fileManager, `${files}selected-file`), {
+    kind: "observable",
+    id: `${files}selected-file`,
+    locators: [`${files}locator-selected-file`],
+    collection: `${files}folder-contents`,
+  });
+  assert.deepEqual(classifyCondition(fileManager, `${files}unselected-file`), {
+    kind: "observable",
+    id: `${files}unselected-file`,
+    locators: [`${files}locator-cmd-select-file`],
+    collection: `${files}folder-contents`,
+  });
+  assert.deepEqual(
+    classifyCondition(fileManager, `${files}selection-present`),
+    {
+      kind: "observable",
+      id: `${files}selection-present`,
+      locators: [`${files}locator-selection-present`],
+    },
+  );
+});
+
+test("topology helpers expose InvokingTransitions and invoked exit transitions", () => {
+  const invocations = invokingTransitionsOf(fileManager, `${files}drive`);
+  const ids = invocations.map((edge) => edge.id);
+  assert.ok(ids.includes(`${files}move-selected`));
+  assert.ok(ids.includes(`${files}invoke-folder-chooser`));
+  assert.ok(ids.includes(`${files}invoke-details`));
+
+  const move = invocations.find((edge) => edge.id === `${files}move-selected`)!;
+  const topology = topologyOf(move);
+  assert.equal(topology.kind, "invoke");
+  assert.ok(topology.toEntry);
+  const invokedJourney = journeyOfEntry(fileManager, topology.toEntry);
+  const exits = exitTransitionsOf(fileManager, invokedJourney).map(
+    (edge) => edge.id,
+  );
+  assert.ok(exits.includes(`${files}cancel-move`));
+});
+
 test("authored canonical and fallback materialisations are explicitly deferred", () => {
   const directory = mkdtempSync(join(tmpdir(), "model-ujg-"));
   try {
@@ -66,36 +109,6 @@ test("authored canonical and fallback materialisations are explicitly deferred",
   }
 });
 
-test("pointer generation is not substituted for an unsupported modality", () => {
-  const aim = { ref: "one" as Ref };
-  assert.deepEqual(derivedFor(pointer, aim, { kind: "activate" }), [
-    { kind: "pointAt", aim },
-    { kind: "activate", aim },
-  ]);
-  assert.deepEqual(
-    derivedFor(keyboard, aim, { kind: "mutate", value: "query" }),
-    [
-      { kind: "focusMove", aim },
-      { kind: "mutate", aim, value: "query" },
-    ],
-  );
-  assert.deepEqual(derivedFor(tap, aim, { kind: "mutate", value: "query" }), [
-    { kind: "tap", aim },
-    { kind: "mutate", aim, value: "query" },
-  ]);
-  assert.deepEqual(derivedFor(tap, aim, { kind: "activate" }), [
-    { kind: "tap", aim },
-  ]);
-  assert.throws(
-    () => derivedFor(tap, aim, { kind: "reach" }),
-    /touch adjacency/,
-  );
-  assert.throws(
-    () => derivedFor("urn:other-modality", aim, { kind: "activate" }),
-    /no generated materialisation/,
-  );
-});
-
 test("the pinned vocabulary no longer accepts SurfaceInstanceResolver", () => {
   const directory = mkdtempSync(join(tmpdir(), "model-ujg-"));
   try {
@@ -114,4 +127,26 @@ test("the pinned vocabulary no longer accepts SurfaceInstanceResolver", () => {
   } finally {
     rmSync(directory, { recursive: true });
   }
+});
+
+test("affordancesOf preserves indistinguishable unnamed controls so ambiguity is never misreported as absence", async () => {
+  const found = await affordancesOf(
+    {
+      model: fileManager,
+      view: {
+        async match() {
+          return {
+            kind: "matched",
+            count: 2,
+            items: [{ role: "button" }, { role: "button" }],
+          };
+        },
+      },
+    },
+    `${files}cmd-open-folder`,
+    alone,
+  );
+  assert.equal(found.length, 2);
+  assert.equal(found[0]!.locators, undefined);
+  assert.equal(found[1]!.locators, undefined);
 });

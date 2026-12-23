@@ -1,32 +1,94 @@
-// An observation is a predicate over a rendered interface, not a semantic state or a record of past evidence.
+// Pure portable locator predicates over a black-box View. No runtime Refs or synthetic locators.
 import { assertNever, type Id } from "./core.ts";
-import type { Query, PortableQuery, Ref, View } from "./executor.ts";
 
-export type Predicate<Q = Query> = Readonly<{
-  locators: readonly Q[];
-  count?: number;
-  inside?: readonly Q[];
+export interface AccessibleLocator {
+  readonly kind: "accessible";
+  readonly locator: Id;
+  /** A bound context must still name exactly one object in a fresh session. */
+  readonly unique?: true;
+  readonly role?: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly features: Readonly<Record<string, string>>;
+  readonly relations: readonly Readonly<{ type: string; target: Locator }>[];
+  /** The object lies within one that each of these finds. */
+  readonly within: readonly Locator[];
+}
+
+export interface CustomLocator {
+  readonly kind: "custom";
+  readonly locator: Id;
+  readonly unique?: true;
+  readonly extensions: Readonly<Record<string, unknown>>;
+  /** The object lies within one that each of these finds. */
+  readonly within: readonly Locator[];
+}
+
+/** Authored/portable locator. Every locator in execution-model is portable JSON data. */
+export type Locator = AccessibleLocator | CustomLocator;
+
+export type Description = Readonly<{
+  role?: string | undefined;
+  name?: string | undefined;
 }>;
-export type Check = Predicate<PortableQuery> &
+
+export type ExpectationQuery = Readonly<{
+  locators: readonly Locator[];
+  inside?: readonly Locator[];
+}>;
+
+export type MatchResult =
+  | Readonly<{
+      kind: "matched";
+      count: number;
+      items: readonly Description[];
+    }>
+  | Readonly<{ kind: "unknown" }>;
+
+/** One matched item across a multi-query ordered read, tagged with every matching group index. */
+export type OrderedItem = Readonly<{
+  groups: readonly number[];
+  description: Description;
+}>;
+
+export type OrderedMatchResult =
+  | Readonly<{ kind: "matched"; items: readonly OrderedItem[] }>
+  | Readonly<{ kind: "unknown" }>;
+
+/** One consistent, black-box look at the interface using portable locators only. */
+export interface View {
+  /**
+   * Evaluates the intersection of `query.locators` (optionally constrained to lie
+   * inside `query.inside`), returning presentation-ordered descriptions or `unknown`
+   * when any locator or required scope cannot be evaluated.
+   */
+  match(query: ExpectationQuery): Promise<MatchResult>;
+  /**
+   * Evaluates multiple queries in one consistent look and returns every distinct matched
+   * object in presentation order with the indices of every query group that matched it.
+   */
+  matchOrdered?(
+    queries: readonly ExpectationQuery[],
+  ): Promise<OrderedMatchResult>;
+}
+
+export type Predicate = Readonly<{
+  locators: readonly Locator[];
+  count?: number;
+  inside?: readonly Locator[];
+}>;
+
+/** Portable locator predicate asserting that an opening, before, after, or effect expectation holds. */
+export type Expectation = Predicate &
   Readonly<{
     subject: Id;
     absent?: true;
   }>;
 
 export type Observation =
-  | Readonly<{ kind: "matched"; refs: readonly Ref[] }>
+  | Readonly<{ kind: "matched"; count: number; items: readonly Description[] }>
   | Readonly<{ kind: "unmatched" }>
   | Readonly<{ kind: "unknown" }>;
-
-export async function intersection(view: View, queries: readonly Query[]) {
-  let found: readonly Ref[] | undefined;
-  for (const query of queries) {
-    const refs = await view.find(query);
-    if (!refs) return undefined;
-    found = found ? found.filter((ref) => refs.includes(ref)) : refs;
-  }
-  return found ?? [];
-}
 
 /** Unknown is distinct from absence, including when a required scope is missing. */
 export async function observe(
@@ -34,142 +96,56 @@ export async function observe(
   predicate: Predicate,
 ): Promise<Observation> {
   const { locators, count, inside } = predicate;
-  let found = await intersection(view, locators);
-  if (!found) return { kind: "unknown" };
-  if (inside) {
-    const roots = await Promise.all(inside.map((root) => view.find(root)));
-    if (roots.some((refs) => !refs?.length)) return { kind: "unknown" };
-    found = await view.inside(
-      found,
-      roots.flatMap((refs) => refs ?? []),
-    );
+  if (count === 0) {
+    for (const locator of locators) {
+      for (const context of locator.within) {
+        const scope = await view.match({ locators: [context] });
+        if (scope.kind !== "matched" || scope.count === 0)
+          return { kind: "unknown" };
+      }
+    }
   }
-  if (count === 0)
-    for (const query of locators)
-      if (query.kind !== "ref")
-        for (const context of query.within)
-          if (!(await view.find(context))?.length) return { kind: "unknown" };
-  return (count === undefined ? found.length > 0 : count === found.length)
-    ? { kind: "matched", refs: found }
-    : { kind: "unmatched" };
+  const result = await view.match({
+    locators,
+    ...(inside !== undefined && { inside }),
+  });
+  switch (result.kind) {
+    case "unknown":
+      return { kind: "unknown" };
+    case "matched": {
+      const ok =
+        count === undefined ? result.count > 0 : count === result.count;
+      return ok
+        ? { kind: "matched", count: result.count, items: result.items }
+        : { kind: "unmatched" };
+    }
+    default:
+      return assertNever(result, "Unexpected match result");
+  }
 }
 
-export async function holds(view: View, check: Check): Promise<boolean> {
-  const result = await observe(view, check);
+export async function holds(
+  view: View,
+  expectation: Expectation,
+): Promise<boolean> {
+  const result = await observe(view, expectation);
   switch (result.kind) {
     case "unknown":
       return false;
     case "matched":
-      return !check.absent;
+      return !expectation.absent;
     case "unmatched":
-      return Boolean(check.absent);
+      return Boolean(expectation.absent);
     default:
       return assertNever(result, "Unexpected observation");
   }
 }
 
-export class NotPortable extends Error {
-  override name = "NotPortable";
-}
-
-/** A concrete locator constrains a fresh lookup. It never asserts the identity of a replacement element. */
-export async function address(
+export async function holdsAll(
   view: View,
-  ref: Ref,
-  hints: readonly Query[] = [],
-): Promise<readonly PortableQuery[]> {
-  const locators = await Promise.all(
-    hints.map((query) => portable(view, query)),
-  );
-  const identifies = async (queries: readonly PortableQuery[]) => {
-    const found = await intersection(view, queries);
-    return found?.length === 1 && found[0] === ref;
-  };
-  const unique = locators.length > 0 && (await identifies(locators));
-  if (
-    unique &&
-    locators.some(
-      (query) => query.kind === "custom" || query.name !== undefined,
-    )
-  )
-    return locators;
-  const { role, name } = await view.describe(ref);
-  // A member may be the only row now but not the same row in a fresh experience.
-  // Keep the observed address, even when the broad authored locator suffices today.
-  if (unique && name === undefined) return locators;
-  if (role) {
-    const concrete: PortableQuery = {
-      kind: "accessible",
-      locator: "urn:derived:accessible-object",
-      role,
-      ...(name !== undefined && { name }),
-      features: {},
-      relations: [],
-      within: [],
-    };
-    const narrowed = [...locators, concrete];
-    if (await identifies(narrowed)) return narrowed;
-  }
-  throw new NotPortable("A concrete object has no unique portable locator");
-}
-
-export async function portable(
-  view: View,
-  query: Query,
-): Promise<PortableQuery> {
-  switch (query.kind) {
-    case "ref": {
-      const addressed = await address(view, query.ref).catch((error) => {
-        if (error instanceof NotPortable && query.hints?.length)
-          return address(view, query.ref, query.hints);
-        throw error;
-      });
-      if (addressed.length !== 1)
-        throw new NotPortable("A bound context has no single portable locator");
-      return { ...addressed[0]!, unique: true };
-    }
-    case "custom":
-      return {
-        ...query,
-        within: await Promise.all(
-          query.within.map((context) => portable(view, context)),
-        ),
-      };
-    case "accessible":
-      return {
-        ...query,
-        within: await Promise.all(
-          query.within.map((context) => portable(view, context)),
-        ),
-        relations: await Promise.all(
-          query.relations.map(async ({ type, target }) => ({
-            type,
-            target: await portable(view, target),
-          })),
-        ),
-      };
-    default:
-      return assertNever(query, "Unexpected query");
-  }
-}
-
-export async function project(
-  view: View,
-  subject: Id,
-  predicate: Predicate,
-  absent?: true,
-): Promise<Check> {
-  return {
-    subject,
-    locators: await Promise.all(
-      predicate.locators.map((query) => portable(view, query)),
-    ),
-    ...(predicate.count !== undefined && { count: predicate.count }),
-    ...(predicate.inside && {
-      inside: await Promise.all(
-        predicate.inside.map((query) => portable(view, query)),
-      ),
-    }),
-    ...(absent && { absent }),
-  };
+  expectations: readonly Expectation[],
+): Promise<boolean> {
+  for (const expectation of expectations)
+    if (!(await holds(view, expectation))) return false;
+  return true;
 }

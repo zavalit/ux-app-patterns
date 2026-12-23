@@ -1,66 +1,53 @@
-// Reads a suite configuration and composes the components it names. Configuration selects; it says nothing about
-// transitions, members or Conditions.
+// Reads a suite configuration and composes plugins purely by Contract.id.
+// Zero dependency on model-ujg, executor-playwright, or any concern package.
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
-import {
-  executeMaterialisation,
-  type Check,
-  type Client,
-  type Executor,
-  type Id,
-  type Materialisation,
-  type ModalitySelector,
-  type RelationshipMaterialisation,
+import type {
+  BoundCheck,
+  BoundExecutorCheck,
+  CanonicalMaterialiserPlugin,
+  CheckProviderPlugin,
+  Client,
+  ClientPlugin,
+  ExecutionStep,
+  ExecutorPlugin,
+  FallbackMaterialiserPlugin,
+  Id,
+  Materialisation,
+  MaterialisationResult,
+  ModelPlugin,
+  ObserverPlugin,
+  Plugin,
+  ResolverPlugin,
+  Settings,
 } from "@ux-app-patterns/execution-model";
 import {
-  defaultEntryOf,
-  loadModel,
-  open,
-  resolve,
-  scenarioResolver,
-  type EffectVerifier,
-  type Model,
-  type Resolver,
-  type Step,
-} from "@ux-app-patterns/model-ujg";
+  continuationGate,
+  executeMaterialisation,
+} from "@ux-app-patterns/runner";
 import { parse } from "yaml";
 
-type Settings = Readonly<Record<string, unknown>>;
-type Component = Readonly<{ use: string; options: Settings }>;
-type Factory<T, D extends unknown[] = []> = (
-  options: Settings,
-  ...given: D
-) => T;
+/** Direct in-place plugin lookup table keyed by `use:` specifier. */
+export type Registry = Readonly<Record<string, Plugin>>;
 
-/** Creates a resolver for one run from the settings beside its name. */
-export type ResolverFactory = (model: Model, settings: Settings) => Resolver;
-/** What an extension adds to the model binding. */
-export type ModelExtension = Readonly<{
-  resolvers: Readonly<Record<string, ResolverFactory>>;
-  effects?: Readonly<Record<Id, EffectVerifier>>;
-}>;
+type PluginOf<K extends Plugin["kind"]> = Extract<Plugin, { kind: K }>;
 
-/** The components that `use` can name. */
-export type Registry = Readonly<{
-  extensions: Readonly<Record<string, Factory<ModelExtension>>>;
-  executors: Readonly<Record<string, Factory<Executor, [Client]>>>;
-  clients: Readonly<Record<string, Factory<Client>>>;
-  modalitySelectors: Readonly<Record<string, Factory<ModalitySelector>>>;
-}>;
-
-function lookUp<T>(
-  known: Readonly<Record<string, T>>,
-  name: string,
-  kind: string,
-) {
-  if (!Object.hasOwn(known, name))
+function lookUp<K extends Plugin["kind"]>(
+  registry: Registry,
+  use: string,
+  expectedKind: K,
+): PluginOf<K> {
+  if (!Object.hasOwn(registry, use))
     throw new Error(
-      `There is no ${kind} ${name}; there is ${Object.keys(known).join(", ") || "none"}`,
+      `There is no ${expectedKind} ${use}; available: ${Object.keys(registry).join(", ") || "none"}`,
     );
-  return known[name]!;
+  const plugin = registry[use]!;
+  if (plugin.kind !== expectedKind)
+    throw new Error(`${use} is a ${plugin.kind}, expected ${expectedKind}`);
+  return plugin as PluginOf<K>;
 }
 
-/** Reads one mapping. Every key has to be asked for, so that a misspelled one is an error. */
+/** Reads one YAML mapping. Every key must be consumed so misspelled keys fail closed. */
 class Section {
   private readonly rest: Map<string, unknown>;
   private readonly label: string;
@@ -71,20 +58,28 @@ class Section {
     this.rest = new Map(Object.entries(value));
     this.label = label;
   }
+
+  has(key: string): boolean {
+    return this.rest.has(key);
+  }
+
   take(key: string): unknown {
     const value = this.rest.get(key);
     this.rest.delete(key);
     return value;
   }
+
   text(key: string): string {
     const value = this.take(key);
     if (typeof value !== "string" || !value)
       throw new Error(`${this.label}.${key} must be a text`);
     return value;
   }
+
   section(key: string): Section {
     return new Section(this.take(key) ?? {}, `${this.label}.${key}`);
   }
+
   list(key: string): Section[] {
     const value = this.take(key) ?? [];
     if (!Array.isArray(value))
@@ -93,22 +88,25 @@ class Section {
       (item, at) => new Section(item, `${this.label}.${key}[${at}]`),
     );
   }
-  /** Every remaining key, each a mapping. */
+
   sections(): [string, Section][] {
     const names = [...this.rest.keys()];
     return names.map((name) => [name, this.section(name)]);
   }
+
   remaining(): Settings {
     const settings = Object.fromEntries(this.rest);
     this.rest.clear();
     return settings;
   }
-  component(): Component {
+
+  component(): Readonly<{ use: string; options: Settings }> {
     return {
       use: this.text("use"),
       options: this.section("options").remaining(),
     };
   }
+
   end(): void {
     const [unknown] = this.rest.keys();
     if (unknown !== undefined)
@@ -116,7 +114,20 @@ class Section {
   }
 }
 
-/** Replaces `${NAME}` and `${NAME:-default}` by the environment. */
+/** Parses either a bare specifier string or `{ use, options? }`. */
+function parseComponentRef(
+  value: unknown,
+  label: string,
+): Readonly<{ use: string; options: Settings }> {
+  if (typeof value === "string" && value.length > 0)
+    return { use: value, options: {} };
+  const section = new Section(value, label);
+  const component = section.component();
+  section.end();
+  return component;
+}
+
+/** Replaces `${NAME}` and `${NAME:-default}` from the environment. */
 const interpolate = (text: string) =>
   text.replace(
     /\$\{(\w+)(?::-([^}]*))?\}/g,
@@ -127,21 +138,81 @@ const interpolate = (text: string) =>
     },
   );
 
+type ConfiguredExecutor = Readonly<{
+  name: string;
+  plugin: ExecutorPlugin;
+  inputMode: Id;
+  options: Settings;
+  client: Client;
+  checks: Readonly<Record<string, BoundExecutorCheck>>;
+}>;
+
 export type Run = Readonly<{
   test: string;
   journey: string;
-  inputMode: string;
-  /** Leads the experience in a session of its own, and gives the reason why it is complete. */
-  execute(record: (step: Step) => void | Promise<void>): Promise<string>;
+  caseId?: string;
+  executor: string;
+  inputMode: Id;
+  execute(
+    record: (step: ExecutionStep) => void | Promise<void>,
+  ): Promise<string>;
   materialise(
-    record?: (step: Step) => void | Promise<void>,
+    record?: (step: ExecutionStep) => void | Promise<void>,
   ): Promise<Materialisation>;
-  verify(
-    materialisation: Materialisation,
-  ): ReturnType<typeof executeMaterialisation>;
+  verify(materialisation: Materialisation): Promise<MaterialisationResult>;
 }>;
 
-/** Everything `file` configures, composed from `registry`. A wrong configuration fails before anything is opened. */
+function parseExecutor(
+  name: string,
+  section: Section,
+  registry: Registry,
+): ConfiguredExecutor {
+  const { use, options } = section.component();
+  const plugin: ExecutorPlugin = lookUp(registry, use, "executor");
+  const inputMode = section.text("inputMode");
+  if (!plugin.supportedInputModes.includes(inputMode))
+    throw new Error(
+      `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${plugin.supportedInputModes.join(", ")}`,
+    );
+
+  const clientSection = section.section("client");
+  const { use: clientUse, options: clientOptions } = clientSection.component();
+  clientSection.end();
+  const clientPlugin: ClientPlugin = lookUp(registry, clientUse, "client");
+  const client = clientPlugin.create(clientOptions);
+
+  const checks: Record<string, BoundExecutorCheck> = {};
+  if (section.has("checks")) {
+    for (const [checkId, checkSection] of section
+      .section("checks")
+      .sections()) {
+      const observerUse = checkSection.text("observer");
+      const observerOptions = checkSection.section("options").remaining();
+      checkSection.end();
+      const observer: ObserverPlugin = lookUp(
+        registry,
+        observerUse,
+        "observer",
+      );
+      if (observer.platformContract.id !== plugin.platformContract.id)
+        throw new Error(
+          `Executor ${name}.checks.${checkId}: observer ${observerUse} targets ${observer.platformContract.id}, incompatible with ${plugin.platformContract.id}`,
+        );
+      if (
+        observer.requiredInputModes &&
+        !observer.requiredInputModes.includes(inputMode)
+      )
+        throw new Error(
+          `Executor ${name}.checks.${checkId}: observer ${observerUse} requires inputMode ${observer.requiredInputModes.join(" or ")}, got ${inputMode}`,
+        );
+      checks[checkId] = { id: checkId, observer, options: observerOptions };
+    }
+  }
+  section.end();
+  return { name, plugin, inputMode, options, client, checks };
+}
+
+/** Everything `file` configures, composed and preflight-checked before opening any session. */
 export function loadSuite(file: string, registry: Registry): readonly Run[] {
   const suite = new Section(
     parse(interpolate(readFileSync(file, "utf8"))),
@@ -149,151 +220,197 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
   );
   if (suite.text("kind") !== "suite") throw new Error(`${file} is not a suite`);
 
-  const binding = suite.section("model");
-  if (binding.text("use") !== "model-ujg")
-    throw new Error("The model has to use model-ujg");
-  const extensions = Object.fromEntries(
-    binding.list("extensions").map((item) => {
-      const id = item.text("id");
-      const { use, options } = item.component();
-      item.end();
-      return [id, lookUp(registry.extensions, use, "model extension")(options)];
-    }),
-  );
-  binding.end();
-  const effects: Record<Id, EffectVerifier> = {};
-  for (const extension of Object.values(extensions))
-    for (const [id, verifier] of Object.entries(extension.effects ?? {})) {
-      if (Object.hasOwn(effects, id))
-        throw new Error(`Two verifiers for ${id}`);
-      effects[id] = verifier;
-    }
+  const modelSection = suite.section("model");
+  const { use: modelUse, options: modelOptions } = modelSection.component();
+  modelSection.end();
+  const modelPlugin: ModelPlugin = lookUp(registry, modelUse, "model");
+  const modelBinding = modelPlugin.create(modelOptions);
 
   const executors = Object.fromEntries(
     suite
       .section("executors")
       .sections()
-      .map(([name, item]) => {
-        const { use, options } = item.component();
-        const of = item.section("client");
-        const { use: client, options: given } = of.component();
-        of.end();
-        item.end();
-        return [
-          name,
-          lookUp(
-            registry.executors,
-            use,
-            "executor",
-          )(options, lookUp(registry.clients, client, "client")(given)),
-        ];
-      }),
-  );
-  const selectors = Object.fromEntries(
-    suite
-      .section("modalitySelectors")
-      .sections()
-      .map(([name, item]) => {
-        const { use, options } = item.component();
-        item.end();
-        return [
-          name,
-          lookUp(registry.modalitySelectors, use, "modality selector")(options),
-        ];
-      }),
+      .map(([name, item]) => [name, parseExecutor(name, item, registry)]),
   );
 
-  const resolverFrom = (item: Section, model: Model) => {
-    const [name = "", ...rest] = item.text("use").split("/");
-    if (!rest.length && name === "scenario") {
-      const scenario = item.text("scenario");
-      item.end();
-      return () => scenarioResolver(model, scenario);
-    }
-    const { resolvers } = lookUp(extensions, name, "model extension");
-    const create = lookUp(resolvers, rest.join("/"), "resolver");
-    const settings = item.remaining();
-    return () => create(model, settings);
-  };
+  const runs: Run[] = [];
+  for (const [test, testSection] of suite.section("tests").sections()) {
+    const journeys = testSection.list("journeys");
+    if (!journeys.length)
+      throw new Error(`Test ${test} needs at least one journey`);
+    const seenJourneys = new Set<string>();
 
-  const runs = suite
-    .section("tests")
-    .sections()
-    .flatMap(([test, item]) => {
-      const modes = item.list("inputModes").map((mode) => ({
-        id: mode.text("id"),
-        assigned: mode.section("journeys").remaining(),
-      }));
-      const journeys = item.list("journeys").map((journey) => {
-        const model = loadModel(
-          resolvePath(dirname(file), journey.text("source")),
+    for (const journeySection of journeys) {
+      const journeyId = journeySection.text("id");
+      if (seenJourneys.has(journeyId))
+        throw new Error(`Duplicate journey ${journeyId} in test ${test}`);
+      seenJourneys.add(journeyId);
+
+      const source = resolvePath(dirname(file), journeySection.text("source"));
+      const select: Id = journeySection.text("select");
+      const executorName = journeySection.text("executor");
+      const configuredExecutor = executors[executorName];
+      if (!configuredExecutor)
+        throw new Error(
+          `Unknown executor ${executorName} for journey ${journeyId}`,
         );
-        const select: Id = journey.text("select");
-        const composed = {
-          id: journey.text("id"),
-          model,
-          select,
-          entry: defaultEntryOf(model, select),
-          executor: lookUp(executors, journey.text("executor"), "executor"),
-          createResolver: resolverFrom(journey.section("resolver"), model),
-        };
-        composed.createResolver();
-        journey.end();
-        return composed;
-      });
-      item.end();
-      return modes.flatMap(({ id: inputMode, assigned }) =>
-        journeys.map((journey): Run => {
-          const modality = lookUp(
-            selectors,
-            String(lookUp(assigned, journey.id, "input mode for the journey")),
-            "modality selector",
-          );
-          const { model, select, entry, executor, createResolver } = journey;
-          return {
-            test,
-            journey: journey.id,
-            inputMode,
-            execute: (record) =>
-              executor.withSession(entry, async (session) => {
-                const experience = { model, session, modality, effects };
-                const frame = await open(experience, select);
-                return resolve(experience, createResolver(), frame, record);
-              }),
-            materialise: (record) =>
-              executor.withSession(entry, async (session) => {
-                const experience = {
-                  model,
-                  session,
-                  modality,
-                  effects,
-                  materialising: true as const,
-                };
-                let opening: readonly Check[] = [];
-                const frame = await open(experience, select, (checks) => {
-                  opening = checks;
-                });
-                const relationships: RelationshipMaterialisation[] = [];
-                await resolve(
-                  experience,
-                  createResolver(),
-                  frame,
-                  async (step) => {
-                    relationships.push(step.materialisation!);
-                    await record?.(step);
-                  },
-                );
-                return { version: 2, entry, opening, relationships };
-              }),
-            verify: (materialisation) => {
-              if (materialisation.entry !== entry)
-                throw new Error("Materialisation has a different entry");
-              return executeMaterialisation(executor, materialisation);
-            },
-          };
-        }),
+
+      const resolverSection = journeySection.section("resolver");
+      const { use: resolverUse, options: resolverOptions } =
+        resolverSection.component();
+      resolverSection.end();
+      const resolverPlugin: ResolverPlugin = lookUp(
+        registry,
+        resolverUse,
+        "resolver",
       );
-    });
+      if (resolverPlugin.modelContract.id !== modelBinding.modelContract.id)
+        throw new Error(
+          `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
+        );
+
+      let canonical:
+        | Readonly<{ plugin: CanonicalMaterialiserPlugin; options: Settings }>
+        | undefined;
+      let fallback:
+        | Readonly<{ plugin: FallbackMaterialiserPlugin; options: Settings }>
+        | undefined;
+      if (journeySection.has("materialisation")) {
+        const matSection = journeySection.section("materialisation");
+        if (matSection.has("canonical")) {
+          const ref = parseComponentRef(
+            matSection.take("canonical"),
+            `tests.${test}.${journeyId}.materialisation.canonical`,
+          );
+          const plugin: CanonicalMaterialiserPlugin = lookUp(
+            registry,
+            ref.use,
+            "canonical-materialiser",
+          );
+          if (
+            plugin.platformContract.id !==
+            configuredExecutor.plugin.platformContract.id
+          )
+            throw new Error(
+              `Journey ${journeyId}: canonical ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
+            );
+          if (
+            plugin.requiredInputModes &&
+            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+          )
+            throw new Error(
+              `Journey ${journeyId}: canonical ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+            );
+          canonical = { plugin, options: ref.options };
+        }
+        if (matSection.has("fallback")) {
+          const ref = parseComponentRef(
+            matSection.take("fallback"),
+            `tests.${test}.${journeyId}.materialisation.fallback`,
+          );
+          const plugin: FallbackMaterialiserPlugin = lookUp(
+            registry,
+            ref.use,
+            "fallback-materialiser",
+          );
+          if (
+            plugin.platformContract.id !==
+            configuredExecutor.plugin.platformContract.id
+          )
+            throw new Error(
+              `Journey ${journeyId}: fallback ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
+            );
+          if (
+            plugin.requiredInputModes &&
+            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+          )
+            throw new Error(
+              `Journey ${journeyId}: fallback ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+            );
+          fallback = { plugin, options: ref.options };
+        }
+        matSection.end();
+      }
+
+      const boundChecks: BoundCheck[] = [];
+      const executorChecks: BoundExecutorCheck[] = [];
+      if (journeySection.has("checks")) {
+        const seenCheckIds = new Set<string>();
+        for (const checkSection of journeySection.list("checks")) {
+          const checkId = checkSection.text("id");
+          if (seenCheckIds.has(checkId))
+            throw new Error(
+              `Duplicate check ${checkId} on journey ${journeyId}`,
+            );
+          seenCheckIds.add(checkId);
+          const { use: checkUse, options: checkOptions } =
+            checkSection.component();
+          checkSection.end();
+          const checkPlugin: CheckProviderPlugin = lookUp(
+            registry,
+            checkUse,
+            "check-provider",
+          );
+          if (checkPlugin.modelContract.id !== modelBinding.modelContract.id)
+            throw new Error(
+              `Journey ${journeyId}.checks.${checkId}: provider ${checkUse} targets ${checkPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
+            );
+          const boundObserver = configuredExecutor.checks[checkId];
+          if (!boundObserver)
+            throw new Error(
+              `Journey ${journeyId} declares check ${checkId}, but executor ${executorName} binds no observer for it`,
+            );
+          if (boundObserver.observer.checkKind !== checkPlugin.checkKind)
+            throw new Error(
+              `Journey ${journeyId}.checks.${checkId}: provider kind ${checkPlugin.checkKind} does not match observer kind ${boundObserver.observer.checkKind}`,
+            );
+          boundChecks.push({
+            id: checkId,
+            plugin: checkPlugin,
+            options: checkOptions,
+          });
+          executorChecks.push(boundObserver);
+        }
+      }
+
+      journeySection.end();
+
+      const executor = configuredExecutor.plugin.create({
+        inputMode: configuredExecutor.inputMode,
+        options: configuredExecutor.options,
+        client: configuredExecutor.client,
+        checks: executorChecks,
+        ...(canonical ? { canonical } : {}),
+        ...(fallback ? { fallback } : {}),
+      });
+
+      const prepared = modelBinding.prepare({
+        source,
+        select,
+        resolver: { plugin: resolverPlugin, options: resolverOptions },
+        checks: boundChecks,
+        continuation: continuationGate,
+      });
+
+      for (const item of prepared) {
+        runs.push({
+          test,
+          journey: journeyId,
+          ...(item.caseId !== undefined && { caseId: item.caseId }),
+          executor: executorName,
+          inputMode: configuredExecutor.inputMode,
+          execute: (record) => item.execute(executor, record),
+          materialise: (record) => item.materialise(executor, record),
+          verify: (materialisation) => {
+            if (materialisation.entry !== item.entry)
+              throw new Error("Materialisation has a different entry");
+            return executeMaterialisation(executor, materialisation);
+          },
+        });
+      }
+    }
+    testSection.end();
+  }
   suite.end();
   return runs;
 }

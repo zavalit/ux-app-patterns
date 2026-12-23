@@ -14,7 +14,8 @@
     "demo:materialisation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/host demo --materialise",
     "demo:propagation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/host demo",
     "verify": "pnpm check && pnpm test && pnpm build && pnpm build-storybook && pnpm test:e2e && pnpm models:validate",
-    "models:validate": ".venv/bin/python scripts/validate_models.py"
+    "models:validate": ".venv/bin/python scripts/validate_models.py",
+    "models:topology": "node scripts/topology.mjs"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

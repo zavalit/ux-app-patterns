@@ -20,11 +20,6 @@ test("raw model node storage is accessed only inside model.ts", () => {
   assert.deepEqual(leaks, []);
 });
 
-test("interaction derivation stays independent of graph frame routing", () => {
-  const source = readFileSync(path.join(srcDir, "interact.ts"), "utf8");
-  assert.equal(/from\s+["']\.\/frame\.ts["']/.test(source), false);
-});
-
 test("orchestration does not reach into observation scope internals", () => {
   for (const name of ["realize.ts", "resolve.ts"]) {
     const source = readFileSync(path.join(srcDir, name), "utf8");
@@ -54,4 +49,20 @@ test("package barrel keeps internal observation context and situation plumbing p
     false,
     "index.ts leaks internal observation state",
   );
+});
+
+test("model-ujg has zero platform modality, gesture, focus, or synthetic locator coupling", () => {
+  const forbidden = [
+    /\b(?:pointer|keyboard|tap|pointAt|focusMove|moveFocus|focusStep|focused|moveKind)\b/,
+    /urn:derived:accessible-object/,
+  ];
+  const violations: string[] = [];
+  for (const name of files) {
+    const source = readFileSync(path.join(srcDir, name), "utf8");
+    for (const pattern of forbidden) {
+      if (pattern.test(source))
+        violations.push(`${name} matches forbidden ${pattern}`);
+    }
+  }
+  assert.deepEqual(violations, []);
 });

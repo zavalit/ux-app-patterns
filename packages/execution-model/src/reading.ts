@@ -1,7 +1,9 @@
-import type { Session, View } from "./executor.ts";
+import type { Session } from "./executor.ts";
+import type { View } from "./observation.ts";
 
 export class Missing extends Error {}
-/** Recognition can be retried, input cannot. Shared by discovery and execution. */
+
+/** Recognition can be retried, input cannot. Shared by discovery and replay. */
 export async function awaitRead<T>(
   session: Session,
   read: (view: View) => Promise<T>,

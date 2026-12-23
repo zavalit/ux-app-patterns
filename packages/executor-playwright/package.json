@@ -8,7 +8,8 @@
     "test": "node --test tests/*.test.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts"
   },
   "dependencies": {
     "@playwright/test": "1.64.1",

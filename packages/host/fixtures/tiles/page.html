@@ -43,7 +43,7 @@
       }
       return element;
     };
-    const tiles = (change === "single" ? [1] : [1, 2, 3]).map(tile);
+    const tiles = (change === "indistinguishable" ? [1, 2, 3] : [1]).map(tile);
     const opened = document.createElement("div");
     opened.dataset.opened = "";
     opened.innerHTML = "<i data-return></i>";

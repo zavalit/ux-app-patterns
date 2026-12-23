@@ -1,67 +1,240 @@
-// An executor for the web that uses Playwright. It interprets locators, owns the elements they find and moves a pointer.
+// Black-box Web executor backed by Playwright: never injects scripts or globals into the page.
+// Each executor instance binds exactly one composite inputMode (default, keyboard, or touch).
 import { chromium } from "@playwright/test";
-import {
-  keyboard,
-  pointer,
-  tap,
-  type Client,
-  type Executor,
+import type {
+  CheckResult,
+  Client,
+  DeclaredCheck,
+  Executor,
+  ExecutorPlugin,
+  Id,
 } from "@ux-app-patterns/execution-model";
-import { install, isInterrupted, readOnce } from "./dom-registry.ts";
-import { pointerOn, touchOn } from "./hands.ts";
-import { keyboardOn } from "./keyboard.ts";
-import { Look, type LocatorAdapters } from "./look.ts";
+import { ActivationTracker } from "./activation.ts";
+import { withObservedAttempt } from "./attempt.ts";
+import {
+  playwrightContract,
+  type PlaywrightCanonicalMaterialiser,
+  type PlaywrightFallbackMaterialiser,
+  type PlaywrightObserver,
+  type PlaywrightPlatform,
+} from "./contract.ts";
+import { defaultInputMode } from "./input-modes/default.ts";
+import { keyboardInputMode } from "./input-modes/keyboard.ts";
+import { touchInputMode } from "./input-modes/touch.ts";
+import type {
+  DriverContext,
+  InputModeDriver,
+  MaterialisationContext,
+} from "./input-modes/types.ts";
+import { Look, readOnce, type LocatorAdapters } from "./locators.ts";
+import { PlaywrightRecognition } from "./recognition.ts";
+
+export type PlaywrightInputMode = "default" | "keyboard" | "touch";
+
+export type BoundPlaywrightObserver = Readonly<{
+  checkKind: string;
+  observer: PlaywrightObserver;
+}>;
 
 export type PlaywrightOptions = Readonly<{
+  inputMode?: PlaywrightInputMode;
   headless?: boolean;
   timeoutMs?: number;
   phone?: "portrait" | "landscape";
+  observers?: Readonly<Record<string, BoundPlaywrightObserver>>;
+  canonical?: PlaywrightCanonicalMaterialiser;
+  fallback?: PlaywrightFallbackMaterialiser;
 }>;
 
+const drivers: Readonly<Record<PlaywrightInputMode, InputModeDriver>> = {
+  default: defaultInputMode,
+  keyboard: keyboardInputMode,
+  touch: touchInputMode,
+};
+
+export const supportedPlaywrightInputModes: readonly PlaywrightInputMode[] = [
+  "default",
+  "keyboard",
+  "touch",
+];
+
+function driverFor(inputMode: Id): InputModeDriver {
+  if (!Object.hasOwn(drivers, inputMode))
+    throw new Error(
+      `Unsupported Playwright inputMode ${inputMode}; supported: ${supportedPlaywrightInputModes.join(", ")}`,
+    );
+  return drivers[inputMode as PlaywrightInputMode];
+}
+
 export const playwrightExecutor = (
-  { headless = true, timeoutMs = 5000, phone }: PlaywrightOptions,
+  {
+    inputMode = "default",
+    headless = true,
+    timeoutMs = 5000,
+    phone,
+    observers = {},
+    canonical,
+    fallback,
+  }: PlaywrightOptions,
   client: Client,
   adapters: LocatorAdapters = {},
-): Executor => ({
-  async withSession(entry, work) {
-    const browser = await chromium.launch({ headless });
-    try {
-      const page = await browser.newPage(
-        phone
-          ? {
-              hasTouch: true,
-              isMobile: true,
-              viewport:
-                phone === "portrait"
-                  ? { width: 390, height: 844 }
-                  : { width: 844, height: 390 },
-              deviceScaleFactor: 2,
-            }
-          : {},
-      );
+): Executor => {
+  const driver = driverFor(inputMode);
+  if (fallback && !canonical)
+    throw new Error(
+      "Playwright fallback materialiser requires a canonical materialiser",
+    );
+  if ((canonical || fallback) && !driver.supportsMaterialisers)
+    throw new Error(
+      `Playwright inputMode ${driver.id} does not support canonical/fallback materialisers`,
+    );
+  const boundChecks = Object.fromEntries(
+    Object.entries(observers).map(([id, entry]) => [id, entry.checkKind]),
+  );
+  return {
+    inputMode: driver.id,
+    boundChecks,
+    async withSession(entry, work, sessionOptions) {
+      const browser = await chromium.launch({ headless });
+      const tracker = new ActivationTracker(sessionOptions?.trackTargets);
+      let recognition: PlaywrightRecognition | undefined;
+      try {
+        const page = await browser.newPage(
+          phone
+            ? {
+                hasTouch: true,
+                isMobile: true,
+                viewport:
+                  phone === "portrait"
+                    ? { width: 390, height: 844 }
+                    : { width: 844, height: 390 },
+                deviceScaleFactor: 2,
+              }
+            : {},
+        );
+        await page.goto(client.urlOf(entry));
+        let materialisation: MaterialisationContext | undefined;
+        if (canonical) {
+          recognition = new PlaywrightRecognition(page, adapters);
+          materialisation = {
+            canonical,
+            ...(fallback ? { fallback } : {}),
+            recognition,
+            state: { lastEnd: { kind: "entry" } },
+          };
+        }
+        const context: DriverContext = {
+          page,
+          timeoutMs,
+          adapters,
+          tracker,
+          ...(materialisation ? { materialisation } : {}),
+        };
+        const platform: PlaywrightPlatform = {
+          inputMode: driver.id,
+          compareRecordedTarget: (stepIndex, selector) =>
+            tracker.compareRecordedTarget(page, stepIndex, selector),
+        };
+        const hasObservers = Object.keys(observers).length > 0;
+        const mat = materialisation;
+        const derive = driver.derive;
+        const recover = driver.recover;
+        return await work({
+          inputMode: driver.id,
+          timeoutMs,
+          read: (read) => readOnce(page, () => read(new Look(page, adapters))),
+          interact: (target, intent, record) =>
+            driver.interact(context, target, intent, record),
+          ...(mat && derive
+            ? {
+                derive: (target, intent) =>
+                  derive(context, mat, target, intent),
+              }
+            : {}),
+          ...(mat?.fallback && recover
+            ? {
+                recover: (target, intent) =>
+                  recover(context, mat, target, intent),
+              }
+            : {}),
+          replay: (steps, stepIndex, record) =>
+            withObservedAttempt(page, (attempt) =>
+              driver.replay(context, steps, stepIndex, attempt, record),
+            ),
+          ...(hasObservers
+            ? {
+                verifyCheck: (check: DeclaredCheck): Promise<CheckResult> => {
+                  const bound = observers[check.binding];
+                  if (!bound)
+                    throw new Error(
+                      `No Playwright observer bound for check ${check.binding}`,
+                    );
+                  if (bound.checkKind !== check.kind)
+                    throw new Error(
+                      `Playwright observer for ${check.binding} expects ${bound.checkKind}, got ${check.kind}`,
+                    );
+                  return bound.observer.verify(check, platform);
+                },
+              }
+            : {}),
+        });
+      } finally {
+        await recognition?.dispose();
+        await tracker.dispose();
+        await browser.close();
+      }
+    },
+  };
+};
 
-      await page.addInitScript(install);
-      await page.goto(client.urlOf(entry));
-      return await work({
-        modalities: phone ? [tap, keyboard] : [pointer, keyboard],
-        timeoutMs,
-        async read(read) {
-          try {
-            return await readOnce(page, () => read(new Look(page, adapters)));
-          } catch (error) {
-            if (isInterrupted(error)) return undefined;
-            throw error;
-          }
+export function createPlaywrightExecutorPlugin(
+  adapters: LocatorAdapters = {},
+): ExecutorPlugin<PlaywrightPlatform> {
+  return {
+    kind: "executor",
+    platformContract: playwrightContract,
+    supportedInputModes: supportedPlaywrightInputModes,
+    create({ inputMode, options, client, checks, canonical, fallback }) {
+      const headless = options.headless !== false;
+      const phone = options.phone;
+      if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
+        throw new Error("phone must be portrait or landscape");
+      const timeoutMs =
+        typeof options.timeoutMs === "number" ? options.timeoutMs : 5000;
+      const observers = Object.fromEntries(
+        checks.map(({ id, observer, options: observerOptions }) => [
+          id,
+          {
+            checkKind: observer.checkKind,
+            observer: observer.create(observerOptions) as PlaywrightObserver,
+          },
+        ]),
+      );
+      const createdCanonical = canonical
+        ? (canonical.plugin.create(
+            canonical.options,
+          ) as PlaywrightCanonicalMaterialiser)
+        : undefined;
+      const createdFallback = fallback
+        ? (fallback.plugin.create(
+            fallback.options,
+          ) as PlaywrightFallbackMaterialiser)
+        : undefined;
+      return playwrightExecutor(
+        {
+          inputMode: driverFor(inputMode).id as PlaywrightInputMode,
+          headless,
+          timeoutMs,
+          ...(phone ? { phone } : {}),
+          observers,
+          ...(createdCanonical ? { canonical: createdCanonical } : {}),
+          ...(createdFallback ? { fallback: createdFallback } : {}),
         },
-        hand(modality) {
-          if (phone && modality === tap) return touchOn(page, timeoutMs);
-          if (!phone && modality === pointer) return pointerOn(page, timeoutMs);
-          if (modality === keyboard) return keyboardOn(page, timeoutMs);
-          throw new Error(`Unsupported: the modality ${modality}`);
-        },
-      });
-    } finally {
-      await browser.close();
-    }
-  },
-});
+        client,
+        adapters,
+      );
+    },
+  };
+}
+
+export const playwrightExecutorPlugin = createPlaywrightExecutorPlugin();

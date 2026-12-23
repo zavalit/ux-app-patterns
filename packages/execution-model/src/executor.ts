@@ -1,146 +1,134 @@
-// The contract between the semantic layer and what operates a rendered interface. An executor interprets locators, owns
-// the objects they find and acts on them. It is told nothing about States, relationships or an application.
+// Generic execution seam: zero platform UX concepts, zero modality constants, zero UJG.
+import type { CheckResult, DeclaredCheck } from "./checks.ts";
 import type { Id } from "./core.ts";
+import type { Description, Locator, View } from "./observation.ts";
 
-export const keyboard =
-  "https://ujg.specs.openuji.org/ed/ns/observability#keyboard";
+export type InteractionIntent =
+  | Readonly<{ kind: "reach" }>
+  | Readonly<{ kind: "activate" }>
+  | Readonly<{ kind: "mutate"; value: string }>;
 
-/** Concrete touch profile of the standard UJG pointer modality, not a UJG vocabulary term. */
-export const tap = "urn:ux-app-patterns:input-mode:tap";
+export type InteractionTarget = Description &
+  Readonly<{
+    locators: readonly Locator[];
+    /** Step index when the executor tracks out-of-band check targets during live runs. */
+    stepIndex?: number;
+  }>;
 
-export const pointer =
-  "https://ujg.specs.openuji.org/ed/ns/observability#pointer";
+/** Modality-owned description of one physical action performed, for traces and diagnostics. */
+export type PerformedAction = Description &
+  Readonly<{
+    kind: string;
+    value?: string;
+    detail?: string;
+  }>;
 
-/** Refers to one rendered object. Only the executor that issued it can say what it stands for, and whether it still does. */
-export type Ref = string & { readonly __ref: unique symbol };
-
-export interface AccessibleQuery<Q = Query> {
-  readonly kind: "accessible";
-  readonly locator: Id;
-  /** A bound context must still name exactly one object in a fresh session. */
-  readonly unique?: true;
-  readonly role?: string;
-  readonly name?: string;
-  readonly description?: string;
-  readonly features: Readonly<Record<string, string>>;
-  readonly relations: readonly Readonly<{ type: string; target: Q }>[];
-  /** The object lies within one that each of these finds. */
-  readonly within: readonly Q[];
-}
-export interface CustomQuery<Q = Query> {
-  readonly kind: "custom";
-  readonly locator: Id;
-  readonly unique?: true;
-  readonly extensions: Readonly<Record<string, unknown>>;
-  /** The object lies within one that each of these finds. */
-  readonly within: readonly Q[];
-}
-export type RefQuery = Readonly<{
-  kind: "ref";
-  ref: Ref;
-  hints?: readonly Query[];
-}>;
-/** What to look for, or an object that is already established. */
-export type Query = AccessibleQuery | CustomQuery | RefQuery;
-export type PortableQuery =
-  AccessibleQuery<PortableQuery> | CustomQuery<PortableQuery>;
-
-export type Description = Readonly<{
-  role?: string | undefined;
-  name?: string | undefined;
+/**
+ * One recorded physical step in a Materialisation.
+ * Intermediate moves omit `target`; only the final move (or activation when 0 moves)
+ * carries the modeled target locator, failing closed if it does not resolve uniquely.
+ */
+export type PhysicalStep = Readonly<{
+  kind: string;
+  target?: readonly Locator[];
+  params?: Readonly<Record<string, unknown>>;
 }>;
 
-/** One consistent look at the interface. */
-export interface View {
-  /** The objects that `query` finds, in presentation order; nothing when this executor cannot interpret it. */
-  find(query: Query): Promise<readonly Ref[] | undefined>;
-  /** Those of `refs` that are, or lie inside, one of `containers`. */
-  inside(
-    refs: readonly Ref[],
-    containers: readonly Ref[],
-  ): Promise<readonly Ref[]>;
-  arrange(refs: readonly Ref[]): Promise<readonly Ref[]>;
-  /** What an object that this look found is called. */
-  describe(ref: Ref): Promise<Description>;
-}
+export type InteractionEvent = Readonly<{
+  performed: PerformedAction;
+  step?: PhysicalStep;
+}>;
 
-export type FocusMovement = Description &
-  Readonly<{ key: string; ref: Ref; moveKind: FocusMoveKind }>;
-export type FocusMoveKind =
-  "nextStop" | "previousStop" | "nextItem" | "previousItem";
+/** What an executor observed of the application during a failed interaction attempt. */
+export type AttemptOutcome =
+  | Readonly<{ kind: "unchanged" }>
+  | Readonly<{ kind: "uncertain"; reason: string }>;
 
-/** Performs gestures through one modality. It rejects when they could not be completed. */
-export interface Hand {
-  pointAt(ref: Ref): Promise<boolean | void>;
-  /** Touch activation at the selected object, without hovering or mouse input. */
-  tap?(ref: Ref): Promise<void>;
-  /** Sends focus-moving keys, reporting each actual move. Never sets focus directly. */
-  moveFocus?(
-    ref: Ref,
-    record: (move: FocusMovement) => void | Promise<void>,
-  ): Promise<void>;
-  /** Executes exactly one recorded focus move and verifies its destination. */
-  focusStep?(kind: FocusMoveKind, ref: Ref): Promise<void>;
-  /** Acts on `ref`, which has to be reached through this modality, or on whatever is. */
-  activate(ref?: Ref): Promise<void>;
-  enter(ref: Ref, value: string): Promise<void>;
-}
-
-/** The physical vocabulary is shared by generation and saved execution. */
-export type Gesture =
-  | Readonly<{ type: "MoveStep"; moveKind: "pointAt" | FocusMoveKind }>
-  | Readonly<{ type: "ActivationStep" }>
-  | Readonly<{ type: "MutationStep"; value: string }>;
-
-export async function gesture(
-  hand: Hand,
-  modality: Id,
-  step: Gesture,
-  ref: Ref,
-) {
-  switch (step.type) {
-    case "MoveStep":
-      if (step.moveKind === "pointAt" && modality === pointer)
-        return hand.pointAt(ref);
-      if (
-        step.moveKind !== "pointAt" &&
-        modality === keyboard &&
-        hand.focusStep
-      )
-        return hand.focusStep(step.moveKind, ref);
-      throw new Error("Unsupported recorded move");
-    case "ActivationStep":
-      if (modality === tap) {
-        if (!hand.tap) throw new Error("The modality cannot tap");
-        return hand.tap(ref);
-      }
-      return hand.activate(ref);
-    case "MutationStep":
-      return hand.enter(ref, step.value);
-    default:
-      throw new Error("Unsupported physical step");
+/** Thrown by a Session when an interaction or replay fails with an observed AttemptOutcome. */
+export class AttemptError extends Error {
+  override readonly name = "AttemptError";
+  readonly outcome: AttemptOutcome;
+  constructor(
+    message: string,
+    outcome: AttemptOutcome,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.outcome = outcome;
   }
 }
 
+export type ContinuationAuthorization =
+  | Readonly<{ kind: "authorized" }>
+  | Readonly<{ kind: "refused"; reason: string }>;
+
+/** Runner-owned continuation gate injected by host when fallback recovery is evaluated. */
+export type ContinuationGate = (
+  error: unknown,
+  confirmBefore: () => Promise<boolean>,
+) => Promise<ContinuationAuthorization>;
+
+export type RecoveryResult =
+  | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
+  | Readonly<{ kind: "none"; reason: string }>;
+
+/** One black-box execution session bound to a single composite inputMode. */
 export interface Session {
-  readonly modalities: readonly Id[];
+  readonly inputMode: Id;
   /** The longest that a recognition is awaited. */
   readonly timeoutMs: number;
-  /** What `work` reads, or nothing when the interface changed while it was reading. */
+  /** What `work` reads, or undefined when the interface changed while it was reading. */
   read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
-  hand(modality: Id): Hand;
+  /** Performs one semantic interaction intent through this session's single inputMode. */
+  interact(
+    target: InteractionTarget,
+    intent: InteractionIntent,
+    record: (event: InteractionEvent) => void | Promise<void>,
+  ): Promise<void>;
+  /** Pure canonical step derivation when a canonical materialiser is attached (never executes or retries). */
+  derive?(
+    target: InteractionTarget,
+    intent: InteractionIntent,
+  ): Promise<readonly PhysicalStep[]>;
+  /** Safe fallback step discovery from observed state when a fallback materialiser is attached. */
+  recover?(
+    target: InteractionTarget,
+    intent: InteractionIntent,
+  ): Promise<RecoveryResult>;
+  /**
+   * Replays all recorded physical steps of one interaction under AttemptOutcome observation;
+   * any `step.target` is already verified unique.
+   */
+  replay(
+    steps: readonly PhysicalStep[],
+    stepIndex: number,
+    record?: (performed: PerformedAction) => void | Promise<void>,
+  ): Promise<void>;
+  /** Verifies a declared behavioral check via the executor's bound observer. */
+  verifyCheck?(check: DeclaredCheck): Promise<CheckResult>;
 }
 
+/** Declares which step targets an Executor should retain out-of-band during a session. */
+export type TargetTracking =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "steps"; steps: readonly number[] }>
+  | Readonly<{ kind: "all" }>;
+
 export interface Executor {
+  readonly inputMode: Id;
+  /** Bound observer check kinds keyed by suite check binding id, for fail-closed preflight before opening a session. */
+  readonly boundChecks?: Readonly<Record<string, string>>;
   /** Opens `entry` and closes the session when `work` is done. */
-  withSession<T>(entry: Id, work: (session: Session) => Promise<T>): Promise<T>;
+  withSession<T>(
+    entry: Id,
+    work: (session: Session) => Promise<T>,
+    options?: Readonly<{
+      trackTargets?: TargetTracking;
+    }>,
+  ): Promise<T>;
 }
 
 /** Knows where one application's entries are. */
 export interface Client {
   urlOf(entry: Id): string;
-}
-
-export interface ModalitySelector {
-  select(available: readonly Id[]): Id;
 }

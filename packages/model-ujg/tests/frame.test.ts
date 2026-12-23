@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Ref } from "@ux-app-patterns/execution-model";
+import type { Locator } from "@ux-app-patterns/execution-model";
 import {
   isStay,
   permittedIn,
@@ -10,10 +10,10 @@ import {
   splice,
   staysOf,
   unresolvedOf,
+  type Edit,
   type Frame,
   type Member,
   type Occurrence,
-  type Edit,
 } from "../src/frame.ts";
 import { loadModel } from "../src/model.ts";
 
@@ -76,12 +76,13 @@ function offer(frame: Frame, name: string, direction?: "forward" | "backward") {
 }
 
 function apply(frame: Frame, edit: Edit, vertex: string): Frame {
-  const { journey, parent, invocation, slot } = edit.into;
+  const { journey, parent, invocation, invokedBy, slot } = edit.into;
   const item = {
     kind: "stay" as const,
     journey,
     parent,
     invocation,
+    invokedBy,
     slot: slot ?? `slot-new-${frame.next}`,
     vertex: files + vertex,
     id: `new-${frame.next}`,
@@ -121,10 +122,15 @@ test("an unresolved entry is no State and does not block a sibling movement", ()
   );
 });
 
-test("an invocation suspends source and ancestors and returning keeps the exact source", () => {
+test("an invocation suspends source and ancestors and returning records origin and keeps the exact source", () => {
   const frame = opened();
-  const edit = route(model, frame, offer(frame, "invoke-details"));
+  const edit = route(model, frame, offer(frame, "invoke-details"), 3);
   assert.equal(edit.kind, "enter");
+  assert.deepEqual(edit.into.invokedBy, {
+    invocation: files + "invoke-details",
+    source: "row",
+    stepIndex: 3,
+  });
   const invoked = apply(frame, edit, "file-details");
   assert.ok(
     !permittedIn(model, invoked).some(
@@ -137,9 +143,14 @@ test("an invocation suspends source and ancestors and returning keeps the exact 
     ),
   );
   assert.ok(offer(invoked, "search"));
-  const returned = route(model, invoked, offer(invoked, "close-details"));
+  const returned = route(model, invoked, offer(invoked, "close-details"), 4);
   assert.equal(returned.kind, "resume");
   assert.equal(returned.resume, frame.items[5]);
+  assert.deepEqual(returned.invokedBy, {
+    invocation: files + "invoke-details",
+    source: "row",
+    stepIndex: 3,
+  });
   assert.deepEqual(
     splice(invoked, returned.remove, [], invoked.next).items,
     frame.items,
@@ -185,11 +196,22 @@ test("folder navigation composes the sibling browse Journey without replacing Br
   );
 });
 
-test("collection member transitions declare same vs adjacent membership policies as pure data", () => {
+test("collection member transitions declare same vs adjacent membership constraints as pure data", () => {
+  const locator: Locator = {
+    kind: "accessible",
+    locator: files + "locator-file",
+    role: "listitem",
+    name: "Report.pdf",
+    unique: true,
+    features: {},
+    relations: [],
+    within: [],
+  };
   const frame = opened(false, {
     collection: files + "folder-contents",
     state: files + "file",
-    ref: "row-1" as Ref,
+    locator,
+    name: "Report.pdf",
   });
   const self = route(model, frame, offer(frame, "select-file"));
   assert.equal(self.kind, "enter");

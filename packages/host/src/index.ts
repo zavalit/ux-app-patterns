@@ -1,7 +1,1 @@
-export {
-  loadSuite,
-  type ModelExtension,
-  type Registry,
-  type ResolverFactory,
-  type Run,
-} from "./suite.ts";
+export { loadSuite, type Registry, type Run } from "./suite.ts";

@@ -1,10 +1,7 @@
 kind: suite
 
 model:
-  use: model-ujg
-  extensions:
-    - id: tiles
-      use: tiles-extension
+  use: "@ux-app-patterns/model-ujg"
 
 tests:
   custom-locators:
@@ -12,22 +9,15 @@ tests:
       - id: open
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:tiles:board
-        executor: web
+        executor: web-default
         resolver:
           use: tiles/open-and-return
-    inputModes:
-      - id: pointer
-        journeys:
-          open: pointer
 
 executors:
-  web:
-    use: playwright
+  web-default:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
     options:
       headless: ${HEADLESS:-true}
     client:
       use: tiles-client
-
-modalitySelectors:
-  pointer:
-    use: pointer

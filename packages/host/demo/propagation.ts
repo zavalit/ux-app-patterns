@@ -5,7 +5,6 @@ import { spawn } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { Materialisation } from "@ux-app-patterns/execution-model";
-import { traceOf } from "@ux-app-patterns/model-ujg";
 import { loadSuite } from "../src/index.ts";
 import { registry } from "../fixtures/registry.ts";
 
@@ -37,16 +36,13 @@ try {
     process.env.BASE_URL = address;
     break;
   }
-  // The intentionally indistinguishable tiles are a live-only example, not a portable target.
-  for (const file of mode
-    ? ["../../../mesh.yaml"]
-    : ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
+  for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
     for (const run of loadSuite(pathOf(file), registry)) {
       const { test, inputMode, journey } = run;
       console.log(`\n── ${test} (${inputMode})`);
       if (mode === undefined) {
         const reason = await run.execute(async (step) => {
-          console.log(traceOf(step));
+          console.log(step.trace());
           // For the person who watches. Realization has finished by now and depends on no delay.
           await pause(pauseMs);
         });
@@ -58,7 +54,7 @@ try {
         );
         if (mode === "--materialise") {
           const materialisation = await run.materialise((step) =>
-            console.log(traceOf(step)),
+            console.log(step.trace()),
           );
           writeFileSync(file, JSON.stringify(materialisation, null, 2) + "\n");
           console.log(`Saved ${file}`);

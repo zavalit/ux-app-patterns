@@ -40,6 +40,7 @@ export type Situation = Readonly<{
   ): Promise<readonly (Description & Readonly<{ binding: Id }>)[]>;
   evaluate(condition: Id, stay: OccurrenceId): Promise<Outcome>;
 }>;
+
 export interface Resolver {
   select(situation: Situation): Promise<Intent>;
 }
@@ -79,6 +80,7 @@ function situate(experience: Experience, frame: Frame): Situation {
       ),
   };
 }
+
 export async function resolve(
   experience: Experience,
   resolver: Resolver,
@@ -86,6 +88,7 @@ export async function resolve(
   record: (step: Step) => void | Promise<void>,
 ): Promise<string> {
   let frame = opened;
+  let stepIndex = 0;
   for (;;) {
     const intent = await resolver.select(situate(experience, frame));
     if (intent.kind === "complete") {
@@ -93,7 +96,12 @@ export async function resolve(
         throw new Error("Invocation still active on completion");
       return intent.completed;
     }
-    const { successor, step } = await realize(experience, frame, intent);
+    const { successor, step } = await realize(
+      experience,
+      frame,
+      intent,
+      stepIndex++,
+    );
     await record(step);
     frame = successor;
   }

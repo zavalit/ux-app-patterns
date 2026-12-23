@@ -1,13 +1,10 @@
 // Leads one experience directly, so that a test can change the page, the resolver or the executor on its own.
 import { fileURLToPath } from "node:url";
+import type { Client, Id, Session } from "@ux-app-patterns/execution-model";
 import {
-  pointer,
-  tap,
-  type Client,
-  type Id,
-  type Session,
-} from "@ux-app-patterns/execution-model";
-import { playwrightExecutor } from "@ux-app-patterns/executor-playwright";
+  playwrightExecutor,
+  type PlaywrightInputMode,
+} from "@ux-app-patterns/executor-playwright";
 import {
   loadModel,
   open,
@@ -43,19 +40,21 @@ export async function lead(
   client: Client,
   script: Script,
   change: (session: Session) => Session = (session) => session,
-  inputMode: Id = pointer,
+  inputMode: PlaywrightInputMode = "default",
 ): Promise<readonly Step[]> {
   const steps: Step[] = [];
-  const modality = { select: () => inputMode };
   await playwrightExecutor(
-    { timeoutMs: 1500, ...(inputMode === tap ? { phone: "portrait" } : {}) },
+    {
+      inputMode,
+      timeoutMs: 1500,
+      ...(inputMode === "touch" ? { phone: "portrait" } : {}),
+    },
     client,
     adapters,
   ).withSession(journey, async (session) => {
     const experience = {
       model,
       session: change(session),
-      modality,
       effects: fileEffects,
     };
     const frame = await open(experience, journey);

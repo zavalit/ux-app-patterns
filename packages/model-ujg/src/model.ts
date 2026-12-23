@@ -34,7 +34,7 @@ type Properties = {
   InvokingTransition: Guarded & { toEntry?: Id };
   OutgoingTransition: Guarded & { toEntry?: Id };
   Condition: object;
-  ObservableCondition: { locators: readonly Id[] };
+  ObservableCondition: { locators: readonly Id[]; collection?: Id };
   Surface: { graphNode: Id };
   ObservationBinding: {
     observeSurface: Id;
@@ -298,46 +298,20 @@ export type ConditionDescriptor =
       kind: "observable";
       id: Id;
       locators: readonly Id[];
-      collections: readonly Id[];
+      collection?: Id;
     }>
   | Readonly<{ kind: "assumed"; id: Id }>;
-
-function referencedLocatorsOf(
-  model: Model,
-  roots: readonly Id[],
-): ReadonlySet<Id> {
-  const visited = new Set<Id>();
-  const visit = (id: Id) => {
-    if (visited.has(id)) return;
-    visited.add(id);
-    const descriptor = locatorOf(model, id);
-    for (const parent of descriptor.within) visit(parent);
-    if (descriptor.kind === "accessible")
-      for (const { target } of descriptor.relations) visit(target);
-  };
-  for (const root of roots) visit(root);
-  return visited;
-}
 
 export function classifyCondition(model: Model, id: Id): ConditionDescriptor {
   const node = nodeOf(model, id, "Condition", "ObservableCondition");
   switch (node.type) {
-    case "ObservableCondition": {
-      const referenced = referencedLocatorsOf(model, node.locators);
-      const collections = nodesOf(model, "StateCollection")
-        .map(({ id: collection }) => collection)
-        .filter((collection) => {
-          for (const locator of memberLocatorsOf(model, collection))
-            if (referenced.has(locator)) return true;
-          return false;
-        });
+    case "ObservableCondition":
       return {
         kind: "observable",
         id: node.id,
         locators: node.locators,
-        collections,
+        ...(node.collection !== undefined && { collection: node.collection }),
       };
-    }
     case "Condition":
       return { kind: "assumed", id: node.id };
     default:
@@ -602,6 +576,67 @@ export function hasApplicationExit(
       topology.kind === "local" && enters(model, target, topology.from, toEntry)
     );
   });
+}
+
+/** Entries declared by `journey`. */
+export const journeyEntriesOf = (model: Model, journey: Id): readonly Id[] =>
+  nodeOf(model, journey, "Journey").entries ?? [];
+
+/** States of `journey` and recursively of its CompositeState subjourneys (excluding invoked Journeys). */
+export function scopeStatesOf(model: Model, journey: Id): readonly Id[] {
+  const journeys: Id[] = [journey];
+  const states: Id[] = [];
+  for (let index = 0; index < journeys.length; index++) {
+    const current = nodeOf(model, journeys[index]!, "Journey");
+    for (const id of current.states ?? []) {
+      const descriptor = describeVertex(model, id);
+      if (descriptor.kind === "state") states.push(id);
+      else if (descriptor.kind === "composite") {
+        for (const child of descriptor.subjourneys)
+          if (!journeys.includes(child)) journeys.push(child);
+      } else if (descriptor.kind === "collection") {
+        for (const memberState of descriptor.memberStates)
+          if (!states.includes(memberState)) states.push(memberState);
+        if (descriptor.emptyState && !states.includes(descriptor.emptyState))
+          states.push(descriptor.emptyState);
+      }
+    }
+  }
+  return states;
+}
+
+/** All InvokingTransitions offered by any State within `journey`'s structural scope. */
+export function invokingTransitionsOf(
+  model: Model,
+  journey: Id,
+): readonly Relationship[] {
+  const seen = new Set<Id>();
+  const result: Relationship[] = [];
+  for (const stateId of scopeStatesOf(model, journey)) {
+    const state = nodeOf(model, stateId, "State");
+    for (const edgeId of state.toEntryTransitions ?? []) {
+      if (seen.has(edgeId)) continue;
+      const edge = nodeOf(model, edgeId, ...edgeTypes);
+      if (topologyOf(edge).kind === "invoke") {
+        seen.add(edgeId);
+        result.push(edge);
+      }
+    }
+  }
+  return result;
+}
+
+/** Transitions of `journey` whose destination is one of its JourneyExits. */
+export function exitTransitionsOf(
+  model: Model,
+  journey: Id,
+): readonly Relationship[] {
+  return (nodeOf(model, journey, "Journey").transitions ?? [])
+    .map((id) => nodeOf(model, id, ...edgeTypes))
+    .filter((edge) => {
+      const topology = topologyOf(edge);
+      return topology.kind === "local" && isExit(model, topology.to);
+    });
 }
 
 /** Whether entering `vertex` can establish `target`, there or in a child Journey. */

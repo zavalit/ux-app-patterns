@@ -1,13 +1,17 @@
 // The file manager's own components: its address, and its experiences that express intent through the declared
 // relationships. Names of files and folders are read from the application.
-import type { Client } from "@ux-app-patterns/execution-model";
+import type {
+  Client,
+  ClientPlugin,
+  Plugin,
+} from "@ux-app-patterns/execution-model";
 import {
+  defineUjgResolverPlugin,
   staysOf,
   type EffectVerifier,
   type Observed,
   type Situation,
 } from "@ux-app-patterns/model-ujg";
-import type { ModelExtension } from "../src/index.ts";
 import { intentsFor, scripted, type Script } from "./script.ts";
 
 const prefix = "urn:ux-app-patterns:file-manager:";
@@ -17,6 +21,11 @@ const rows = `${prefix}folder-contents`;
 export const fileManagerClient = (
   options: Readonly<Record<string, unknown>>,
 ): Client => ({ urlOf: () => String(options.baseURL) });
+
+export const fileManagerClientPlugin: ClientPlugin = {
+  kind: "client",
+  create: fileManagerClient,
+};
 
 const isFile = ({ state }: Observed) => state === `${prefix}file`;
 const firstFile = (members: readonly Observed[]) => members.find(isFile);
@@ -172,12 +181,16 @@ export const fileEffects = {
   [prefix + "selection-removal"]: verifySelection("unselected-file"),
 };
 
-export const fileManagerExtension = (): ModelExtension => ({
-  effects: fileEffects,
-  resolvers: {
-    "cancel-neighbor-move": () => scripted(cancelNeighborMove),
-    rearrange: () => scripted(rearrange),
-    "move-and-revisit": () => scripted(moveAndRevisit),
-    "search-and-select": () => scripted(searchAndSelect),
-  },
-});
+export const fileManagerPlugins: Readonly<Record<string, Plugin>> = {
+  "file-manager-client": fileManagerClientPlugin,
+  "file-manager/cancel-neighbor-move": defineUjgResolverPlugin(() =>
+    scripted(cancelNeighborMove),
+  ),
+  "file-manager/rearrange": defineUjgResolverPlugin(() => scripted(rearrange)),
+  "file-manager/move-and-revisit": defineUjgResolverPlugin(() =>
+    scripted(moveAndRevisit),
+  ),
+  "file-manager/search-and-select": defineUjgResolverPlugin(() =>
+    scripted(searchAndSelect),
+  ),
+};

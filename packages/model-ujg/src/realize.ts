@@ -1,10 +1,15 @@
-// Recognition constructs the affected occurrence subtree directly. It never produces a second semantic tree.
+// Recognition constructs the affected occurrence subtree directly. Zero modality or platform knowledge.
 import {
   awaitRead,
   during,
+  holdsAll,
   Missing,
-  type Check,
-  type ModalitySelector,
+  type CanonicalFailure,
+  type ContinuationGate,
+  type Expectation,
+  type InteractionIntent,
+  type InteractionTarget,
+  type PerformedAction,
   type PhysicalStep,
   type RelationshipMaterialisation,
   type Session,
@@ -24,15 +29,13 @@ import {
   type Entry,
   type Frame,
   type Member,
-  type MemberPolicy,
+  type MemberConstraint,
   type Occurrence,
   type OccurrenceId,
   type Offer,
   type Route,
   type Stay,
 } from "./frame.ts";
-import { derivedFor, perform, type Performed } from "./interact.ts";
-export type { Performed } from "./interact.ts";
 import {
   assertNever,
   conditionOf,
@@ -50,7 +53,6 @@ import {
 import {
   adjacentTarget,
   affordancesOf,
-  aimOf,
   alone,
   arrive,
   evaluateAndRecord,
@@ -61,9 +63,9 @@ import {
   situationOf,
   verifyStay,
   type Affordance,
-  type Checks,
   type Choice,
   type Context,
+  type Expectations,
   type Outcome,
   type Reading,
 } from "./observe.ts";
@@ -75,13 +77,15 @@ export type EffectContext = Readonly<{
   evaluate(condition: Id, stay?: OccurrenceId): Promise<Outcome>;
 }>;
 export type EffectVerifier = (effect: EffectContext) => Promise<Outcome>;
+
 export type Experience = Readonly<{
   model: Model;
   session: Session;
-  modality: ModalitySelector;
   effects?: Readonly<Record<Id, EffectVerifier>>;
+  continuation?: ContinuationGate;
   materialising?: true;
 }>;
+
 export type Take = Offer &
   Readonly<{
     kind: "take";
@@ -90,48 +94,69 @@ export type Take = Offer &
     choice?: Choice;
     assuming?: readonly Id[];
   }>;
+
 export type Resolve = Readonly<{
   kind: "resolve";
   entry: OccurrenceId;
   choice: Choice;
 }>;
+
 export type Named = Readonly<{
   kind: "stay";
   id: OccurrenceId;
   vertex: Id;
   name?: string;
 }>;
+
 export type UnresolvedDestination = Readonly<{
   kind: "unresolved";
   unresolved: Id;
 }>;
+
 export type Destination = Named | UnresolvedDestination;
-type Condition = Readonly<{ id: Id; standing: "observed" | "assumed" }>;
+
+type ConditionRecord = Readonly<{ id: Id; standing: "observed" | "assumed" }>;
+
+/** Pure Graph lifecycle fact emitted when an invoked Journey exits and resumes its caller. */
+export type InvocationReturn = Readonly<{
+  invocation: Id;
+  source: OccurrenceId;
+  exit: Id;
+  invokingStepIndex: number;
+  sourceCurrent: boolean;
+}>;
+
 export type Step = Readonly<{
+  stepIndex: number;
   materialisation?: RelationshipMaterialisation;
   source?: Named;
   took: Id;
   direction?: Offer["direction"];
-  conditions: readonly Condition[];
+  conditions: readonly ConditionRecord[];
   effect?: Readonly<{ id: Id; standing: "verified" | "unverified" }>;
   interaction?: Readonly<{
-    modality: Id;
-    performed: readonly Performed[];
+    inputMode: Id;
+    performed: readonly PerformedAction[];
   }>;
+  canonicalFailure?: CanonicalFailure;
   outcome: "entered" | "retained" | "resumed";
   destination: Destination;
   entered: readonly Named[];
+  invocationReturn?: InvocationReturn;
 }>;
+
 export type Realized = Readonly<{ successor: Frame; step: Step }>;
+
 export class Refused extends Error {
   override name = "Refused";
 }
+
 export class Unrealized extends Error {
   override name = "Unrealized";
-  readonly performed: readonly Performed[];
+  readonly performed: readonly PerformedAction[];
   constructor(
     relationship: Id,
-    performed: readonly Performed[],
+    performed: readonly PerformedAction[],
     cause: unknown,
   ) {
     super(
@@ -142,17 +167,19 @@ export class Unrealized extends Error {
   }
 }
 
-// A read is retried as a whole; checks from a discarded read are discarded with it.
 function projected<T>(
   experience: Experience,
-  work: (reading: Reading, checks: Checks | undefined) => Promise<T>,
+  work: (
+    reading: Reading,
+    expectations: Expectations | undefined,
+  ) => Promise<T>,
 ) {
   return async (view: View) => {
-    const checks: Checks | undefined = experience.materialising
+    const expectations: Expectations | undefined = experience.materialising
       ? []
       : undefined;
-    const value = await work({ model: experience.model, view }, checks);
-    return { value, checks };
+    const value = await work({ model: experience.model, view }, expectations);
+    return { value, expectations };
   };
 }
 
@@ -184,9 +211,9 @@ type Reached = Readonly<{
   successor: Frame;
   at: Occurrence;
   outcome: Step["outcome"];
+  invocationReturn?: InvocationReturn;
 }>;
 
-// Only a new subtree is constructed recursively. Each choice follows one entry, never a global scan.
 async function descendants(
   reading: Reading,
   at: Occurrence,
@@ -194,7 +221,7 @@ async function descendants(
   context: Context,
   fresh: () => OccurrenceId,
   choice?: Choice,
-  checks?: Checks,
+  expectations?: Expectations,
 ): Promise<readonly Occurrence[]> {
   const { model } = reading;
   const children: Entry[] = [];
@@ -224,7 +251,7 @@ async function descendants(
       wanted,
       undefined,
       undefined,
-      checks,
+      expectations,
     );
     items.push(
       ...(await descendants(
@@ -234,7 +261,7 @@ async function descendants(
         arrived.context,
         fresh,
         wanted?.collection === child.target ? undefined : wanted,
-        checks,
+        expectations,
       )),
     );
   }
@@ -242,7 +269,7 @@ async function descendants(
 }
 
 function acceptsFor(
-  membership: MemberPolicy | undefined,
+  membership: MemberConstraint | undefined,
   current: Member | undefined,
   expected: Member | undefined,
 ): ((candidate: Member) => boolean) | undefined {
@@ -260,7 +287,7 @@ function acceptsFor(
     case undefined:
       return undefined;
     default:
-      return assertNever(membership, "Unexpected member policy");
+      return assertNever(membership, "Unexpected member constraint");
   }
 }
 
@@ -270,7 +297,7 @@ async function establish(
   plan: Route,
   choice?: Choice,
   expectedMember?: Member,
-  checks?: Checks,
+  expectations?: Expectations,
 ): Promise<Reached> {
   switch (plan.kind) {
     case "resume": {
@@ -279,17 +306,33 @@ async function establish(
         reading,
         successor,
         plan.resume.id,
-        checks,
+        expectations,
         "The resumed State",
       );
-      return { successor, at: plan.resume, outcome: "resumed" };
+      const sourceCurrent = successor.items.some(
+        (item) => item.id === plan.resume.id,
+      );
+      return {
+        successor,
+        at: plan.resume,
+        outcome: "resumed",
+        ...(plan.invokedBy && {
+          invocationReturn: {
+            invocation: plan.invokedBy.invocation,
+            source: plan.invokedBy.source,
+            exit: plan.exit,
+            invokingStepIndex: plan.invokedBy.stepIndex,
+            sourceCurrent,
+          },
+        }),
+      };
     }
     case "enter": {
       const { into, remove } = plan;
       const current = remove && isStay(remove) ? remove : undefined;
       const context = into.invocation
         ? alone
-        : await situationOf(reading, frame, into.parent, checks);
+        : await situationOf(reading, frame, into.parent, expectations);
       let next = frame.next;
       const fresh = () => `o${next++}`;
       const arrival = await arrive(
@@ -300,7 +343,7 @@ async function establish(
         choice,
         current?.member,
         acceptsFor(plan.membership, current?.member, expectedMember),
-        checks,
+        expectations,
       );
       const { at } = arrival;
       const childChoice =
@@ -323,7 +366,7 @@ async function establish(
         arrival.context,
         fresh,
         childChoice,
-        checks,
+        expectations,
       );
       return {
         successor: splice(frame, remove, added, next),
@@ -339,7 +382,7 @@ async function establish(
 export async function open(
   experience: Experience,
   journey: Id,
-  record?: (checks: readonly Check[]) => void,
+  record?: (expectations: readonly Expectation[]) => void,
 ): Promise<Frame> {
   const plan: Route = {
     kind: "enter",
@@ -348,17 +391,22 @@ export async function open(
   const reached = await recognizedView(
     experience.session,
     journey,
-    projected(experience, (reading, checks) =>
-      establish(reading, empty, plan, undefined, undefined, checks),
+    projected(experience, (reading, expectations) =>
+      establish(reading, empty, plan, undefined, undefined, expectations),
     ),
   );
-  if (reached.checks) record?.(reached.checks);
+  if (reached.expectations) record?.(reached.expectations);
   return reached.value.successor;
 }
 
 async function namedStay(view: View, stay: Stay): Promise<Named> {
   const { id, vertex, member } = stay;
-  const name = member && (await view.describe(member.ref)).name;
+  if (!member) return { kind: "stay", id, vertex };
+  const matched = await view.match({ locators: [member.locator] });
+  const name =
+    matched.kind === "matched" && matched.items[0]?.name !== undefined
+      ? matched.items[0].name
+      : member.name;
   return { kind: "stay", id, vertex, ...(name !== undefined ? { name } : {}) };
 }
 
@@ -390,17 +438,20 @@ async function resultOf(reading: Reading, before: Frame, reached: Reached) {
     outcome: reached.outcome,
     entered,
     destination: await destinationOf(reading.view, reached.at),
+    ...(reached.invocationReturn && {
+      invocationReturn: reached.invocationReturn,
+    }),
   };
 }
 
-const choiceConditions = (choice?: Choice): readonly Condition[] =>
+const choiceConditions = (choice?: Choice): readonly ConditionRecord[] =>
   (choice?.conditions ?? []).map((id) => ({ id, standing: "observed" }));
 
 function evaluateGuard(
   model: Model,
   edge: Relationship,
   assuming?: readonly Id[],
-): readonly Condition[] {
+): readonly ConditionRecord[] {
   const guard = conditionOf(model, edge);
   if (!guard) return [];
   if (!assuming?.includes(guard))
@@ -408,24 +459,34 @@ function evaluateGuard(
   return [{ id: guard, standing: "assumed" }];
 }
 
-// Bind a single relationship to the live source, chosen command and permitted destination.
-// All of this is read-only. The result is local to this one realization.
+type PreparedInteraction = Readonly<{
+  target: InteractionTarget;
+  intent: InteractionIntent;
+}>;
+
 async function prepare(
   experience: Experience,
   reading: Reading,
   frame: Frame,
   intent: Take,
   plan: Route,
-  checks?: Checks,
-) {
-  const { model, session } = experience;
+  stepIndex: number,
+  expectations?: Expectations,
+): Promise<
+  Readonly<{
+    conditions: readonly ConditionRecord[];
+    namedSource: Named;
+    expectedMember?: Member;
+    interaction?: PreparedInteraction;
+  }>
+> {
+  const { model } = experience;
   const { relationship: edge, source, direction } = intent;
   const stay = stayOf(frame, source);
   const trigger = triggerOf(edge);
-  const materialising = Boolean(checks);
   const context =
     trigger.kind !== "application"
-      ? await verifyStay(reading, frame, source, checks, "The source")
+      ? await verifyStay(reading, frame, source, expectations, "The source")
       : alone;
   const conditions = evaluateGuard(model, edge, intent.assuming);
   const namedSource = await namedStay(reading.view, stay);
@@ -434,7 +495,6 @@ async function prepare(
     case "application":
       return { conditions, namedSource };
     case "adjacent": {
-      const modality = experience.modality.select(session.modalities);
       const member = stay.member;
       if (!member) throw new Refused("Adjacency needs an established member");
       if (plan.kind !== "enter" || !direction)
@@ -445,20 +505,18 @@ async function prepare(
         stay,
         member,
         direction,
-        materialising,
       );
       return {
         conditions,
         namedSource,
         expectedMember: target.member,
         interaction: {
-          modality,
-          actions: derivedFor(modality, target.aim, { kind: "reach" }),
+          target: { ...target.aim, stepIndex },
+          intent: { kind: "reach" },
         },
       };
     }
     case "command": {
-      const modality = experience.modality.select(session.modalities);
       if (!trigger.command)
         throw new Refused("No Command for the relationship");
       const choices = await affordancesOf(reading, trigger.command, context);
@@ -475,8 +533,10 @@ async function prepare(
         throw new Refused(
           `${edge.id} is offered by ${choices.length} objects and not one was selected`,
         );
-      // A chosen command object does not identify a destination on another Surface.
-      // The resolver must express that intent, rather than let retention choose for it.
+      if (!picked.locators)
+        throw new NotRecognized(
+          `${edge.id} affordance has no unique portable locator`,
+        );
       if (
         plan.kind === "enter" &&
         isCollection(model, plan.into.target) &&
@@ -486,20 +546,21 @@ async function prepare(
         throw new Refused(
           "Choose the intended collection destination as well as the command object",
         );
-      const interactionIntent =
+      const interactionIntent: InteractionIntent =
         intent.value !== undefined
-          ? ({ kind: "mutate", value: intent.value } as const)
-          : ({ kind: "activate" } as const);
+          ? { kind: "mutate", value: intent.value }
+          : { kind: "activate" };
       return {
         conditions,
         namedSource,
         interaction: {
-          modality,
-          actions: derivedFor(
-            modality,
-            await aimOf(reading, picked, context, materialising),
-            interactionIntent,
-          ),
+          target: {
+            locators: picked.locators,
+            role: picked.role,
+            name: picked.name,
+            stepIndex,
+          },
+          intent: interactionIntent,
         },
       };
     }
@@ -512,6 +573,7 @@ async function realizeResolve(
   experience: Experience,
   frame: Frame,
   intent: Resolve,
+  stepIndex: number,
 ): Promise<Realized> {
   const { model, session } = experience;
   const waiting = occurrenceOf(frame, intent.entry);
@@ -527,24 +589,26 @@ async function realizeResolve(
       ...entryFor(model, waiting.journey, waiting.entry),
       parent: waiting.parent,
       invocation: waiting.invocation,
+      invokedBy: waiting.invokedBy,
       slot: waiting.slot,
     },
   };
-  const { value, checks } = await recognizedView(
+  const { value, expectations } = await recognizedView(
     session,
     waiting.entry,
-    projected(experience, async (reading, checks) => {
+    projected(experience, async (reading, expectations) => {
       const reached = await establish(
         reading,
         frame,
         plan,
         intent.choice,
         undefined,
-        checks,
+        expectations,
       );
       return {
         successor: reached.successor,
         step: {
+          stepIndex,
           took: waiting.entry,
           conditions: choiceConditions(intent.choice),
           ...(await resultOf(reading, frame, reached)),
@@ -556,12 +620,12 @@ async function realizeResolve(
     ...value,
     step: {
       ...value.step,
-      ...(checks && {
+      ...(expectations && {
         materialisation: {
           relationship: waiting.entry,
           destination: destinationId(value.step.destination),
           before: [],
-          after: checks,
+          after: expectations,
         },
       }),
     },
@@ -572,6 +636,7 @@ async function realizeTake(
   experience: Experience,
   frame: Frame,
   intent: Take,
+  stepIndex: number,
 ): Promise<Realized> {
   const { model, session } = experience;
   const offer = permittedIn(model, frame).find(
@@ -582,7 +647,7 @@ async function realizeTake(
   );
   if (!offer) throw new Refused("The Graph does not permit the relationship");
   const { relationship: edge, source, direction } = offer;
-  const plan = route(model, frame, offer);
+  const plan = route(model, frame, offer, stepIndex);
   const trigger = triggerOf(edge);
   if (
     intent.choice &&
@@ -596,55 +661,108 @@ async function realizeTake(
   )
     throw new Refused("The relationship does not enter the chosen collection");
 
-  const { value: prepared, checks: before } = await recognizedView(
+  const collectBefore =
+    experience.materialising === true || Boolean(session.recover);
+  const { value: prepared, expectations: before } = await recognizedView(
     session,
     source,
-    projected(experience, (reading, checks) =>
-      prepare(
+    async (view) => {
+      const expectations: Expectations | undefined = collectBefore
+        ? []
+        : undefined;
+      const value = await prepare(
         experience,
-        reading,
+        { model, view },
         frame,
         { ...intent, ...offer },
         plan,
-        checks,
-      ),
-    ),
+        stepIndex,
+        expectations,
+      );
+      return { value, expectations };
+    },
   );
 
-  const performed: Performed[] = [];
-  const steps: PhysicalStep[] = [];
-  const act = async () => {
-    if (prepared.interaction)
-      await perform(
-        session.hand(prepared.interaction.modality),
-        prepared.interaction.modality,
-        prepared.interaction.actions,
-        performed,
-        before ? { session, steps } : undefined,
-      );
+  const performed: PerformedAction[] = [];
+  let canonicalSteps: PhysicalStep[] = [];
+  let fallbackSteps: PhysicalStep[] = [];
+  let canonicalFailureMessage: string | undefined;
+  const recordPerformed = (action: PerformedAction) => {
+    performed.push(action);
   };
-  const see = async (reading: Reading, checks: Checks | undefined) => {
+  const act = async () => {
+    if (!prepared.interaction) return;
+    const { target, intent: interactionIntent } = prepared.interaction;
+    if (session.derive) {
+      canonicalSteps = [...(await session.derive(target, interactionIntent))];
+      try {
+        await session.replay(canonicalSteps, stepIndex, recordPerformed);
+        return;
+      } catch (canonicalError) {
+        if (!session.recover) throw canonicalError;
+        const canonicalMessage =
+          canonicalError instanceof Error
+            ? canonicalError.message
+            : String(canonicalError);
+        if (!experience.continuation)
+          throw new Error(
+            `Canonical interaction failed (${canonicalMessage}); fallback refused: no continuation gate configured`,
+            { cause: canonicalError },
+          );
+        const auth = await experience.continuation(canonicalError, async () =>
+          !before?.length
+            ? true
+            : (await session.read((view) => holdsAll(view, before))) === true,
+        );
+        if (auth.kind === "refused")
+          throw new Error(
+            `Canonical interaction failed (${canonicalMessage}); fallback refused: ${auth.reason}`,
+            { cause: canonicalError },
+          );
+        const recovered = await session.recover(target, interactionIntent);
+        if (recovered.kind === "none")
+          throw new Error(
+            `Canonical interaction failed (${canonicalMessage}); fallback found no safe route: ${recovered.reason}`,
+            { cause: canonicalError },
+          );
+        await session.replay(recovered.steps, stepIndex, recordPerformed);
+        fallbackSteps = [...recovered.steps];
+        canonicalFailureMessage = canonicalMessage;
+        return;
+      }
+    }
+    await session.interact(target, interactionIntent, (event) => {
+      performed.push(event.performed);
+      if (experience.materialising && event.step)
+        canonicalSteps.push(event.step);
+    });
+  };
+  const see = async (
+    reading: Reading,
+    expectations: Expectations | undefined,
+  ) => {
     const reached = await establish(
       reading,
       frame,
       plan,
       intent.choice,
       prepared.expectedMember,
-      checks,
+      expectations,
     );
-    // A closed invocation must disappear. Ordinary co-present source States need not.
     if (plan.remove && reached.outcome !== "retained") {
       for (const item of subtree(frame, plan.remove.id)) {
         if (item.invocation && isStay(item)) {
           if (await isShown(reading, frame, item.id))
             throw new NotRecognized(`Invocation ${item.vertex} is still shown`);
-          await recordAbsent(reading, checks, item.vertex);
+          await recordAbsent(reading, expectations, item.vertex);
         }
       }
     }
     const effect = effectOf(edge);
     const verifier = effect ? experience.effects?.[effect] : undefined;
-    const effectChecks: Checks | undefined = checks ? [] : undefined;
+    const effectExpectations: Expectations | undefined = expectations
+      ? []
+      : undefined;
     if (verifier) {
       const outcome = await verifier({
         frame: reached.successor,
@@ -652,16 +770,21 @@ async function realizeTake(
         evaluate: async (condition, stayId = reached.at.id) =>
           evaluateAndRecord(
             reading,
-            effectChecks,
+            effectExpectations,
             condition,
-            await situationOf(reading, reached.successor, stayId, effectChecks),
+            await situationOf(
+              reading,
+              reached.successor,
+              stayId,
+              effectExpectations,
+            ),
           ),
       });
       if (outcome !== "holds")
         throw new NotRecognized(`${effect} was not verified`);
       if (
-        effectChecks &&
-        !effectChecks.some(({ subject }) =>
+        effectExpectations &&
+        !effectExpectations.some(({ subject }) =>
           isObservableCondition(model, subject),
         )
       )
@@ -669,7 +792,7 @@ async function realizeTake(
     }
     return {
       successor: reached.successor,
-      effectChecks,
+      effectExpectations,
       result: {
         ...(await resultOf(reading, frame, reached)),
         ...(effect && {
@@ -690,8 +813,8 @@ async function realizeTake(
       hasApplicationExit(model, plan.into.target, plan.into.entry);
     const readDestination = projected(experience, see);
     const {
-      value: { successor, result, effectChecks },
-      checks: after,
+      value: { successor, result, effectExpectations },
+      expectations: after,
     } = temporary
       ? await during(session, act, readDestination)
       : (await act(),
@@ -703,14 +826,25 @@ async function realizeTake(
     const assumed = conditions
       .filter((condition) => condition.standing === "assumed")
       .map(({ id }) => id);
+    const canonicalFailure: CanonicalFailure | undefined =
+      canonicalFailureMessage !== undefined
+        ? {
+            stepIndex,
+            relationship: edge.id,
+            message: canonicalFailureMessage,
+            continuedWithFallbackIndex: 0,
+          }
+        : undefined;
     return {
       successor,
       step: {
+        stepIndex,
         source: prepared.namedSource,
         took: edge.id,
         ...(direction ? { direction } : {}),
         conditions,
-        ...(before &&
+        ...(experience.materialising &&
+          before &&
           after && {
             materialisation: {
               relationship: edge.id,
@@ -720,7 +854,17 @@ async function realizeTake(
               before,
               after,
               ...(prepared.interaction && {
-                interaction: { modality: prepared.interaction.modality, steps },
+                interaction: {
+                  inputMode: session.inputMode,
+                  steps: canonicalSteps,
+                },
+                ...(fallbackSteps.length
+                  ? {
+                      fallbacks: [
+                        { inputMode: session.inputMode, steps: fallbackSteps },
+                      ],
+                    }
+                  : {}),
               }),
               ...(temporary && { temporary: true as const }),
               ...(assumed.length && { assumed }),
@@ -730,7 +874,7 @@ async function realizeTake(
                     ? {
                         ...result.effect,
                         standing: "verified" as const,
-                        checks: effectChecks!,
+                        expectations: effectExpectations!,
                       }
                     : { ...result.effect, standing: "unverified" as const },
               }),
@@ -739,11 +883,12 @@ async function realizeTake(
         ...(prepared.interaction
           ? {
               interaction: {
-                modality: prepared.interaction.modality,
+                inputMode: session.inputMode,
                 performed,
               },
             }
           : {}),
+        ...(canonicalFailure ? { canonicalFailure } : {}),
         ...result,
       },
     };
@@ -756,12 +901,13 @@ export async function realize(
   experience: Experience,
   frame: Frame,
   intent: Take | Resolve,
+  stepIndex = 0,
 ): Promise<Realized> {
   switch (intent.kind) {
     case "resolve":
-      return realizeResolve(experience, frame, intent);
+      return realizeResolve(experience, frame, intent, stepIndex);
     case "take":
-      return realizeTake(experience, frame, intent);
+      return realizeTake(experience, frame, intent, stepIndex);
     default:
       return assertNever(intent, "Unexpected intent");
   }

@@ -1,10 +1,64 @@
-export { stayOf, staysOf, type Offer, type Stay } from "./frame.ts";
 export {
+  createUjgModelBinding,
+  createUjgModelPlugin,
+  defineUjgResolverPlugin,
+  ujgModelContract,
+  ujgModelPlugin,
+  type CheckProvider,
+  type NamedResolverCase,
+  type UjgCheckProposal,
+  type UjgResolverOutput,
+} from "./binding.ts";
+export {
+  applyStructural,
+  collectionPresence,
+  empty,
+  entryFor,
+  frameKey,
+  hasInvocation,
+  isStay,
+  locatorKey,
+  openStructural,
+  permittedIn,
+  resolveStructural,
+  route,
+  RouteError,
+  splice,
+  stayOf,
+  staysOf,
+  unresolvedOf,
+  type CollectionPresence,
+  type Edit,
+  type Frame,
+  type InvocationOrigin,
+  type Member,
+  type MemberConstraint,
+  type Occurrence,
+  type OccurrenceId,
+  type Offer,
+  type Return,
+  type Route,
+  type Stay,
+  type StructuralStep,
+  type UnresolvedEntry,
+} from "./frame.ts";
+export {
+  conditionOf,
   defaultEntryOf,
+  describeVertex,
+  exitTransitionsOf,
+  invokingTransitionsOf,
+  journeyEntriesOf,
+  journeyOfEntry,
   loadModel,
+  memberStatesOf,
+  scopeStatesOf,
+  topologyOf,
+  triggerOf,
   type Id,
   type Model,
   type Node,
+  type Relationship,
 } from "./model.ts";
 export { find, type Choice, type Observed } from "./observe.ts";
 export {
@@ -13,6 +67,7 @@ export {
   Unrealized,
   type EffectContext,
   type EffectVerifier,
+  type InvocationReturn,
   type Resolve,
   type Step,
   type Take,
@@ -24,5 +79,5 @@ export {
   type Resolver,
   type Situation,
 } from "./resolve.ts";
-export { scenarioResolver } from "./scenario.ts";
+export { scenarioResolver, scenarioResolverPlugin } from "./scenario.ts";
 export { traceOf } from "./trace.ts";

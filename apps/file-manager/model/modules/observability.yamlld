@@ -497,6 +497,7 @@ nodes:
     accessibleFeatureValue: mixed
 - id: urn:ux-app-patterns:file-manager:selected-file
   type: ObservableCondition
+  collection: urn:ux-app-patterns:file-manager:folder-contents
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-selected-file
     type: AccessibleLocator
@@ -644,6 +645,7 @@ nodes:
       accessibleFeatureValue: 'true'
 - id: urn:ux-app-patterns:file-manager:unselected-file
   type: ObservableCondition
+  collection: urn:ux-app-patterns:file-manager:folder-contents
   locators:
   - urn:ux-app-patterns:file-manager:locator-cmd-select-file
 - id: urn:ux-app-patterns:file-manager:selection-present

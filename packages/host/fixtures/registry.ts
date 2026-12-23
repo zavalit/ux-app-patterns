@@ -1,54 +1,37 @@
 import {
-  keyboard,
-  pointer,
-  tap,
-  type Client,
-} from "@ux-app-patterns/execution-model";
-import {
-  playwrightExecutor,
+  createPlaywrightExecutorPlugin,
   type LocatorAdapters,
 } from "@ux-app-patterns/executor-playwright";
+import focusInvocationsResolverPlugin from "@ux-app-patterns/focus/invocations";
+import materialisationFallbackPlugin from "@ux-app-patterns/focus/materialisation-fallback";
+import navigationTreeMaterialiserPlugin from "@ux-app-patterns/focus/navigation-tree";
+import focusRestoreObserverPlugin from "@ux-app-patterns/focus/observer";
+import focusRestoreCheckPlugin from "@ux-app-patterns/focus/restore";
+import {
+  createUjgModelPlugin,
+  scenarioResolverPlugin,
+} from "@ux-app-patterns/model-ujg";
 import type { Registry } from "../src/index.ts";
-import { fileManagerClient, fileManagerExtension } from "./file-manager.ts";
-import { tilesClient, tilesExtension } from "./tiles.ts";
+import { fileEffects, fileManagerPlugins } from "./file-manager.ts";
+import { tilesPlugins } from "./tiles.ts";
 
 export const adapters: LocatorAdapters = {
   "urn:ux-app-patterns:locator:css": (page, selector) =>
     page.locator(String(selector)),
 };
 
-/** The components that a configuration in this repository can name. */
-const requireModality = (modality: string) => () => ({
-  select(available: readonly string[]) {
-    if (!available.includes(modality))
-      throw new Error(`The executor offers no ${modality}`);
-    return modality;
-  },
-});
-
+/** Direct in-place plugin registry for the workspace demonstrations and tests. */
 export const registry: Registry = {
-  extensions: {
-    "file-manager-extension": fileManagerExtension,
-    "tiles-extension": tilesExtension,
-  },
-  executors: {
-    playwright: ({ headless, phone }, client: Client) => {
-      if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
-        throw new Error("phone must be portrait or landscape");
-      return playwrightExecutor(
-        { headless: headless !== false, ...(phone ? { phone } : {}) },
-        client,
-        adapters,
-      );
-    },
-  },
-  clients: {
-    "file-manager-client": fileManagerClient,
-    "tiles-client": () => tilesClient(),
-  },
-  modalitySelectors: {
-    pointer: requireModality(pointer),
-    keyboard: requireModality(keyboard),
-    tap: requireModality(tap),
-  },
+  "@ux-app-patterns/model-ujg": createUjgModelPlugin(fileEffects),
+  "@ux-app-patterns/model-ujg/scenario": scenarioResolverPlugin,
+  "@ux-app-patterns/executor-playwright":
+    createPlaywrightExecutorPlugin(adapters),
+  "@ux-app-patterns/focus/invocations": focusInvocationsResolverPlugin,
+  "@ux-app-patterns/focus/restore": focusRestoreCheckPlugin,
+  "@ux-app-patterns/focus/observer": focusRestoreObserverPlugin,
+  "@ux-app-patterns/focus/navigation-tree": navigationTreeMaterialiserPlugin,
+  "@ux-app-patterns/focus/materialisation-fallback":
+    materialisationFallbackPlugin,
+  ...fileManagerPlugins,
+  ...tilesPlugins,
 };
