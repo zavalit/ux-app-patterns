@@ -8,3 +8,5 @@ playwright-report/
 test-results/
 .venv/
 __pycache__/
+.materialisations/
+.topology/

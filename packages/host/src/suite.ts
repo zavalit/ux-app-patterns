@@ -1,0 +1,416 @@
+// Reads a suite configuration and composes plugins purely by Contract.id.
+// Zero dependency on model-ujg, executor-playwright, or any concern package.
+import { readFileSync } from "node:fs";
+import { dirname, resolve as resolvePath } from "node:path";
+import type {
+  BoundCheck,
+  BoundExecutorCheck,
+  CanonicalMaterialiserPlugin,
+  CheckProviderPlugin,
+  Client,
+  ClientPlugin,
+  ExecutionStep,
+  ExecutorPlugin,
+  FallbackMaterialiserPlugin,
+  Id,
+  Materialisation,
+  MaterialisationResult,
+  ModelPlugin,
+  ObserverPlugin,
+  Plugin,
+  ResolverPlugin,
+  Settings,
+} from "@ux-app-patterns/execution-model";
+import {
+  continuationGate,
+  executeMaterialisation,
+} from "@ux-app-patterns/runner";
+import { parse } from "yaml";
+
+/** Direct in-place plugin lookup table keyed by `use:` specifier. */
+export type Registry = Readonly<Record<string, Plugin>>;
+
+type PluginOf<K extends Plugin["kind"]> = Extract<Plugin, { kind: K }>;
+
+function lookUp<K extends Plugin["kind"]>(
+  registry: Registry,
+  use: string,
+  expectedKind: K,
+): PluginOf<K> {
+  if (!Object.hasOwn(registry, use))
+    throw new Error(
+      `There is no ${expectedKind} ${use}; available: ${Object.keys(registry).join(", ") || "none"}`,
+    );
+  const plugin = registry[use]!;
+  if (plugin.kind !== expectedKind)
+    throw new Error(`${use} is a ${plugin.kind}, expected ${expectedKind}`);
+  return plugin as PluginOf<K>;
+}
+
+/** Reads one YAML mapping. Every key must be consumed so misspelled keys fail closed. */
+class Section {
+  private readonly rest: Map<string, unknown>;
+  private readonly label: string;
+
+  constructor(value: unknown, label: string) {
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      throw new Error(`${label} must be a mapping`);
+    this.rest = new Map(Object.entries(value));
+    this.label = label;
+  }
+
+  has(key: string): boolean {
+    return this.rest.has(key);
+  }
+
+  take(key: string): unknown {
+    const value = this.rest.get(key);
+    this.rest.delete(key);
+    return value;
+  }
+
+  text(key: string): string {
+    const value = this.take(key);
+    if (typeof value !== "string" || !value)
+      throw new Error(`${this.label}.${key} must be a text`);
+    return value;
+  }
+
+  section(key: string): Section {
+    return new Section(this.take(key) ?? {}, `${this.label}.${key}`);
+  }
+
+  list(key: string): Section[] {
+    const value = this.take(key) ?? [];
+    if (!Array.isArray(value))
+      throw new Error(`${this.label}.${key} must be a list`);
+    return value.map(
+      (item, at) => new Section(item, `${this.label}.${key}[${at}]`),
+    );
+  }
+
+  sections(): [string, Section][] {
+    const names = [...this.rest.keys()];
+    return names.map((name) => [name, this.section(name)]);
+  }
+
+  remaining(): Settings {
+    const settings = Object.fromEntries(this.rest);
+    this.rest.clear();
+    return settings;
+  }
+
+  component(): Readonly<{ use: string; options: Settings }> {
+    return {
+      use: this.text("use"),
+      options: this.section("options").remaining(),
+    };
+  }
+
+  end(): void {
+    const [unknown] = this.rest.keys();
+    if (unknown !== undefined)
+      throw new Error(`Unknown setting ${this.label}.${unknown}`);
+  }
+}
+
+/** Parses either a bare specifier string or `{ use, options? }`. */
+function parseComponentRef(
+  value: unknown,
+  label: string,
+): Readonly<{ use: string; options: Settings }> {
+  if (typeof value === "string" && value.length > 0)
+    return { use: value, options: {} };
+  const section = new Section(value, label);
+  const component = section.component();
+  section.end();
+  return component;
+}
+
+/** Replaces `${NAME}` and `${NAME:-default}` from the environment. */
+const interpolate = (text: string) =>
+  text.replace(
+    /\$\{(\w+)(?::-([^}]*))?\}/g,
+    (_, name: string, other?: string) => {
+      const value = process.env[name] ?? other;
+      if (value === undefined) throw new Error(`${name} is not set`);
+      return value;
+    },
+  );
+
+type ConfiguredExecutor = Readonly<{
+  name: string;
+  plugin: ExecutorPlugin;
+  inputMode: Id;
+  options: Settings;
+  client: Client;
+  checks: Readonly<Record<string, BoundExecutorCheck>>;
+}>;
+
+export type Run = Readonly<{
+  test: string;
+  journey: string;
+  caseId?: string;
+  executor: string;
+  inputMode: Id;
+  execute(
+    record: (step: ExecutionStep) => void | Promise<void>,
+  ): Promise<string>;
+  materialise(
+    record?: (step: ExecutionStep) => void | Promise<void>,
+  ): Promise<Materialisation>;
+  verify(materialisation: Materialisation): Promise<MaterialisationResult>;
+}>;
+
+function parseExecutor(
+  name: string,
+  section: Section,
+  registry: Registry,
+): ConfiguredExecutor {
+  const { use, options } = section.component();
+  const plugin: ExecutorPlugin = lookUp(registry, use, "executor");
+  const inputMode = section.text("inputMode");
+  if (!plugin.supportedInputModes.includes(inputMode))
+    throw new Error(
+      `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${plugin.supportedInputModes.join(", ")}`,
+    );
+
+  const clientSection = section.section("client");
+  const { use: clientUse, options: clientOptions } = clientSection.component();
+  clientSection.end();
+  const clientPlugin: ClientPlugin = lookUp(registry, clientUse, "client");
+  const client = clientPlugin.create(clientOptions);
+
+  const checks: Record<string, BoundExecutorCheck> = {};
+  if (section.has("checks")) {
+    for (const [checkId, checkSection] of section
+      .section("checks")
+      .sections()) {
+      const observerUse = checkSection.text("observer");
+      const observerOptions = checkSection.section("options").remaining();
+      checkSection.end();
+      const observer: ObserverPlugin = lookUp(
+        registry,
+        observerUse,
+        "observer",
+      );
+      if (observer.platformContract.id !== plugin.platformContract.id)
+        throw new Error(
+          `Executor ${name}.checks.${checkId}: observer ${observerUse} targets ${observer.platformContract.id}, incompatible with ${plugin.platformContract.id}`,
+        );
+      if (
+        observer.requiredInputModes &&
+        !observer.requiredInputModes.includes(inputMode)
+      )
+        throw new Error(
+          `Executor ${name}.checks.${checkId}: observer ${observerUse} requires inputMode ${observer.requiredInputModes.join(" or ")}, got ${inputMode}`,
+        );
+      checks[checkId] = { id: checkId, observer, options: observerOptions };
+    }
+  }
+  section.end();
+  return { name, plugin, inputMode, options, client, checks };
+}
+
+/** Everything `file` configures, composed and preflight-checked before opening any session. */
+export function loadSuite(file: string, registry: Registry): readonly Run[] {
+  const suite = new Section(
+    parse(interpolate(readFileSync(file, "utf8"))),
+    "suite",
+  );
+  if (suite.text("kind") !== "suite") throw new Error(`${file} is not a suite`);
+
+  const modelSection = suite.section("model");
+  const { use: modelUse, options: modelOptions } = modelSection.component();
+  modelSection.end();
+  const modelPlugin: ModelPlugin = lookUp(registry, modelUse, "model");
+  const modelBinding = modelPlugin.create(modelOptions);
+
+  const executors = Object.fromEntries(
+    suite
+      .section("executors")
+      .sections()
+      .map(([name, item]) => [name, parseExecutor(name, item, registry)]),
+  );
+
+  const runs: Run[] = [];
+  for (const [test, testSection] of suite.section("tests").sections()) {
+    const journeys = testSection.list("journeys");
+    if (!journeys.length)
+      throw new Error(`Test ${test} needs at least one journey`);
+    const seenJourneys = new Set<string>();
+
+    for (const journeySection of journeys) {
+      const journeyId = journeySection.text("id");
+      if (seenJourneys.has(journeyId))
+        throw new Error(`Duplicate journey ${journeyId} in test ${test}`);
+      seenJourneys.add(journeyId);
+
+      const source = resolvePath(dirname(file), journeySection.text("source"));
+      const select: Id = journeySection.text("select");
+      const executorName = journeySection.text("executor");
+      const configuredExecutor = executors[executorName];
+      if (!configuredExecutor)
+        throw new Error(
+          `Unknown executor ${executorName} for journey ${journeyId}`,
+        );
+
+      const resolverSection = journeySection.section("resolver");
+      const { use: resolverUse, options: resolverOptions } =
+        resolverSection.component();
+      resolverSection.end();
+      const resolverPlugin: ResolverPlugin = lookUp(
+        registry,
+        resolverUse,
+        "resolver",
+      );
+      if (resolverPlugin.modelContract.id !== modelBinding.modelContract.id)
+        throw new Error(
+          `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
+        );
+
+      let canonical:
+        | Readonly<{ plugin: CanonicalMaterialiserPlugin; options: Settings }>
+        | undefined;
+      let fallback:
+        | Readonly<{ plugin: FallbackMaterialiserPlugin; options: Settings }>
+        | undefined;
+      if (journeySection.has("materialisation")) {
+        const matSection = journeySection.section("materialisation");
+        if (matSection.has("canonical")) {
+          const ref = parseComponentRef(
+            matSection.take("canonical"),
+            `tests.${test}.${journeyId}.materialisation.canonical`,
+          );
+          const plugin: CanonicalMaterialiserPlugin = lookUp(
+            registry,
+            ref.use,
+            "canonical-materialiser",
+          );
+          if (
+            plugin.platformContract.id !==
+            configuredExecutor.plugin.platformContract.id
+          )
+            throw new Error(
+              `Journey ${journeyId}: canonical ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
+            );
+          if (
+            plugin.requiredInputModes &&
+            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+          )
+            throw new Error(
+              `Journey ${journeyId}: canonical ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+            );
+          canonical = { plugin, options: ref.options };
+        }
+        if (matSection.has("fallback")) {
+          const ref = parseComponentRef(
+            matSection.take("fallback"),
+            `tests.${test}.${journeyId}.materialisation.fallback`,
+          );
+          const plugin: FallbackMaterialiserPlugin = lookUp(
+            registry,
+            ref.use,
+            "fallback-materialiser",
+          );
+          if (
+            plugin.platformContract.id !==
+            configuredExecutor.plugin.platformContract.id
+          )
+            throw new Error(
+              `Journey ${journeyId}: fallback ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
+            );
+          if (
+            plugin.requiredInputModes &&
+            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+          )
+            throw new Error(
+              `Journey ${journeyId}: fallback ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+            );
+          fallback = { plugin, options: ref.options };
+        }
+        matSection.end();
+      }
+
+      const boundChecks: BoundCheck[] = [];
+      const executorChecks: BoundExecutorCheck[] = [];
+      if (journeySection.has("checks")) {
+        const seenCheckIds = new Set<string>();
+        for (const checkSection of journeySection.list("checks")) {
+          const checkId = checkSection.text("id");
+          if (seenCheckIds.has(checkId))
+            throw new Error(
+              `Duplicate check ${checkId} on journey ${journeyId}`,
+            );
+          seenCheckIds.add(checkId);
+          const { use: checkUse, options: checkOptions } =
+            checkSection.component();
+          checkSection.end();
+          const checkPlugin: CheckProviderPlugin = lookUp(
+            registry,
+            checkUse,
+            "check-provider",
+          );
+          if (checkPlugin.modelContract.id !== modelBinding.modelContract.id)
+            throw new Error(
+              `Journey ${journeyId}.checks.${checkId}: provider ${checkUse} targets ${checkPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
+            );
+          const boundObserver = configuredExecutor.checks[checkId];
+          if (!boundObserver)
+            throw new Error(
+              `Journey ${journeyId} declares check ${checkId}, but executor ${executorName} binds no observer for it`,
+            );
+          if (boundObserver.observer.checkKind !== checkPlugin.checkKind)
+            throw new Error(
+              `Journey ${journeyId}.checks.${checkId}: provider kind ${checkPlugin.checkKind} does not match observer kind ${boundObserver.observer.checkKind}`,
+            );
+          boundChecks.push({
+            id: checkId,
+            plugin: checkPlugin,
+            options: checkOptions,
+          });
+          executorChecks.push(boundObserver);
+        }
+      }
+
+      journeySection.end();
+
+      const executor = configuredExecutor.plugin.create({
+        inputMode: configuredExecutor.inputMode,
+        options: configuredExecutor.options,
+        client: configuredExecutor.client,
+        checks: executorChecks,
+        ...(canonical ? { canonical } : {}),
+        ...(fallback ? { fallback } : {}),
+      });
+
+      const prepared = modelBinding.prepare({
+        source,
+        select,
+        resolver: { plugin: resolverPlugin, options: resolverOptions },
+        checks: boundChecks,
+        continuation: continuationGate,
+      });
+
+      for (const item of prepared) {
+        runs.push({
+          test,
+          journey: journeyId,
+          ...(item.caseId !== undefined && { caseId: item.caseId }),
+          executor: executorName,
+          inputMode: configuredExecutor.inputMode,
+          execute: (record) => item.execute(executor, record),
+          materialise: (record) => item.materialise(executor, record),
+          verify: (materialisation) => {
+            if (materialisation.entry !== item.entry)
+              throw new Error("Materialisation has a different entry");
+            return executeMaterialisation(executor, materialisation);
+          },
+        });
+      }
+    }
+    testSection.end();
+  }
+  suite.end();
+  return runs;
+}

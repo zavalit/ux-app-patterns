@@ -2,6 +2,7 @@
 @prefix ujgsurface: <https://ujg.specs.openuji.org/ed/ns/surface#> .
 @prefix ujgl10n: <https://ujg.specs.openuji.org/ed/ns/l10n#> .
 @prefix ujggraph: <https://ujg.specs.openuji.org/ed/ns/graph#> .
+@prefix ujgcond: <https://ujg.specs.openuji.org/ed/ns/condition#> .
 @prefix ujgobservability: <https://ujg.specs.openuji.org/ed/ns/observability#> .
 @prefix ujgobservabilityshape: <https://ujg.specs.openuji.org/ed/ns/observability.shape#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
@@ -43,13 +44,6 @@ ujgobservabilityshape:ObservationBindingShape a sh:NodeShape ;
   ] ;
 
   sh:property [
-    sh:path ujgobservability:surfaceInstanceResolver ;
-    sh:class ujgobservability:SurfaceInstanceResolver ;
-    sh:nodeKind sh:IRI ;
-    sh:maxCount 1 ;
-  ] ;
-
-  sh:property [
     sh:path ujgobservability:expectedMatchCount ;
     sh:datatype xsd:nonNegativeInteger ;
     sh:maxCount 1 ;
@@ -63,7 +57,6 @@ ujgobservabilityshape:ObservableConditionShape a sh:NodeShape ;
     sh:path ujgobservability:collection ;
     sh:class ujggraph:StateCollection ;
     sh:nodeKind sh:IRI ;
-    sh:minCount 1 ;
     sh:maxCount 1 ;
   ] ;
 
@@ -73,6 +66,11 @@ ujgobservabilityshape:ObservableConditionShape a sh:NodeShape ;
     sh:nodeKind sh:IRI ;
     sh:minCount 1 ;
   ] .
+
+ujgobservabilityshape:TransitionConditionShape a sh:NodeShape ;
+  sh:targetObjectsOf ujgcond:condition ;
+  sh:not [ sh:class ujgobservability:ObservableCondition ] ;
+  sh:message "An ObservableCondition describes a Scenario Step experience and must not be the condition of a transition." .
 
 ujgobservabilityshape:ObservationEventShape a sh:NodeShape ;
   sh:targetClass ujgobservability:ObservationEvent ;
@@ -97,18 +95,6 @@ ujgobservabilityshape:InputModalityProfileShape a sh:NodeShape ;
     sh:class ujgobservability:InputModality ;
     sh:nodeKind sh:IRI ;
     sh:minCount 1 ;
-  ] .
-
-ujgobservabilityshape:SurfaceInstanceResolverShape a sh:NodeShape ;
-  sh:targetClass ujgobservability:SurfaceInstanceResolver ;
-  sh:nodeKind sh:IRI ;
-
-  sh:property [
-    sh:path ujgobservability:instanceKeyFeature ;
-    sh:class ujgobservability:AccessibleFeature ;
-    sh:nodeKind sh:IRI ;
-    sh:minCount 1 ;
-    sh:maxCount 1 ;
   ] .
 
 ujgobservabilityshape:AccessibleLocatorShape a sh:NodeShape ;
@@ -158,7 +144,7 @@ ujgobservabilityshape:AccessibleLocatorShape a sh:NodeShape ;
 
   sh:property [
     sh:path ujgobservability:contextLocators ;
-    sh:class ujgobservability:AccessibleLocator ;
+    sh:node ujgobservabilityshape:LocatorShape ;
     sh:nodeKind sh:IRI ;
   ] .
 
@@ -208,4 +194,10 @@ ujgobservabilityshape:CustomLocatorShape a sh:NodeShape ;
     sh:datatype rdf:JSON ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
+  ] ;
+
+  sh:property [
+    sh:path ujgobservability:contextLocators ;
+    sh:node ujgobservabilityshape:LocatorShape ;
+    sh:nodeKind sh:IRI ;
   ] .

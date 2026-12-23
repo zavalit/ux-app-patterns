@@ -1,0 +1,62 @@
+export { assertNever, contract, type Contract, type Id } from "./core.ts";
+export {
+  holds,
+  holdsAll,
+  observe,
+  type AccessibleLocator,
+  type CustomLocator,
+  type Description,
+  type Expectation,
+  type ExpectationQuery,
+  type Locator,
+  type MatchResult,
+  type Observation,
+  type OrderedItem,
+  type OrderedMatchResult,
+  type Predicate,
+  type View,
+} from "./observation.ts";
+export type { CheckResult, DeclaredCheck } from "./checks.ts";
+export {
+  AttemptError,
+  type AttemptOutcome,
+  type Client,
+  type ContinuationAuthorization,
+  type ContinuationGate,
+  type Executor,
+  type InteractionEvent,
+  type InteractionIntent,
+  type InteractionTarget,
+  type PerformedAction,
+  type PhysicalStep,
+  type RecoveryResult,
+  type Session,
+  type TargetTracking,
+} from "./executor.ts";
+export { awaitRead, during, Missing } from "./reading.ts";
+export type {
+  CanonicalFailure,
+  Materialisation,
+  MaterialisationResult,
+  RecordedInteraction,
+  RelationshipMaterialisation,
+} from "./materialisation.ts";
+export type {
+  BoundCheck,
+  BoundExecutorCheck,
+  CanonicalMaterialiserPlugin,
+  CheckProviderPlugin,
+  ClientPlugin,
+  ExecutionStep,
+  ExecutorCreateInput,
+  ExecutorPlugin,
+  FallbackMaterialiserPlugin,
+  ModelBinding,
+  ModelPlugin,
+  ObserverPlugin,
+  Plugin,
+  PreparedJourney,
+  PrepareJourneyRequest,
+  ResolverPlugin,
+  Settings,
+} from "./binding.ts";

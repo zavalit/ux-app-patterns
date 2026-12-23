@@ -6,13 +6,17 @@
   "scripts": {
     "tokens:build": "pnpm --filter @ux-app-patterns/design-system build",
     "check": "pnpm tokens:build && pnpm -r --if-present check && eslint . && prettier --check . && node scripts/boundaries.mjs",
-    "test": "node --test tests/*.test.mjs",
+    "test": "node --test tests/*.test.mjs && pnpm -r --if-present test",
     "build": "pnpm tokens:build && pnpm --filter './apps/*' build",
     "storybook": "pnpm tokens:build && storybook dev -p 6006 --disable-telemetry",
     "build-storybook": "pnpm tokens:build && storybook build --disable-telemetry",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test && pnpm --filter @ux-app-patterns/host test:e2e",
+    "mesh": "node packages/cli/src/bin.ts",
+    "demo:materialisation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --materialise --replay",
+    "demo:propagation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --headed",
     "verify": "pnpm check && pnpm test && pnpm build && pnpm build-storybook && pnpm test:e2e && pnpm models:validate",
-    "models:validate": ".venv/bin/python scripts/validate_models.py"
+    "models:validate": ".venv/bin/python scripts/validate_models.py",
+    "models:topology": "node scripts/topology.mjs"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

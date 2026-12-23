@@ -128,6 +128,10 @@ importers:
       svelte:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.61.0)
+    devDependencies:
+      '@ux-app-patterns/inspector':
+        specifier: workspace:*
+        version: link:../../packages/inspector
 
   apps/media-library:
     dependencies:
@@ -189,6 +193,24 @@ importers:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.61.0)
 
+  packages/cli:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../executor-playwright
+      '@ux-app-patterns/focus':
+        specifier: workspace:*
+        version: link:../focus
+      '@ux-app-patterns/host':
+        specifier: workspace:*
+        version: link:../host
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+
   packages/design-system:
     dependencies:
       svelte:
@@ -198,6 +220,88 @@ importers:
       style-dictionary:
         specifier: 5.8.1
         version: 5.8.1
+
+  packages/execution-model: {}
+
+  packages/executor-playwright:
+    dependencies:
+      '@playwright/test':
+        specifier: 1.64.1
+        version: 1.64.1
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
+  packages/focus:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../executor-playwright
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+
+  packages/host:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/runner':
+        specifier: workspace:*
+        version: link:../runner
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.64.1
+        version: 1.64.1
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../executor-playwright
+      '@ux-app-patterns/focus':
+        specifier: workspace:*
+        version: link:../focus
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+
+  packages/inspector:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+      dom-accessibility-api:
+        specifier: 0.6.3
+        version: 0.6.3
+    devDependencies:
+      astro:
+        specifier: 5.18.2
+        version: 5.18.2(@types/node@22.15.30)(rollup@4.71.1)(typescript@5.9.3)(yaml@2.9.1)
+
+  packages/model-ujg:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+
+  packages/runner:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
 
 packages:
 

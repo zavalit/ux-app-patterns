@@ -1,0 +1,139 @@
+"@context":
+  - https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+  - https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+  - https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+  - https://ujg.specs.openuji.org/ed/ns/l10n.context.jsonld
+  - https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld
+id: urn:ux-app-patterns:focus-dialog:document
+type: UJGDocument
+nodes:
+  - id: urn:ux-app-patterns:focus-dialog:locale-en
+    type: Locale
+    localeCode: en
+  - id: urn:ux-app-patterns:focus-dialog:name-settings
+    type: MessageMeta
+    defaultLocale: urn:ux-app-patterns:focus-dialog:locale-en
+  - id: urn:ux-app-patterns:focus-dialog:msg-settings
+    type: Message
+    messageMeta: urn:ux-app-patterns:focus-dialog:name-settings
+    locale: urn:ux-app-patterns:focus-dialog:locale-en
+    messageValue: Settings
+  - id: urn:ux-app-patterns:focus-dialog:name-open
+    type: MessageMeta
+    defaultLocale: urn:ux-app-patterns:focus-dialog:locale-en
+  - id: urn:ux-app-patterns:focus-dialog:msg-open
+    type: Message
+    messageMeta: urn:ux-app-patterns:focus-dialog:name-open
+    locale: urn:ux-app-patterns:focus-dialog:locale-en
+    messageValue: Open dialog
+  - id: urn:ux-app-patterns:focus-dialog:name-modal
+    type: MessageMeta
+    defaultLocale: urn:ux-app-patterns:focus-dialog:locale-en
+  - id: urn:ux-app-patterns:focus-dialog:msg-modal
+    type: Message
+    messageMeta: urn:ux-app-patterns:focus-dialog:name-modal
+    locale: urn:ux-app-patterns:focus-dialog:locale-en
+    messageValue: Confirm action
+  - id: urn:ux-app-patterns:focus-dialog:name-cancel
+    type: MessageMeta
+    defaultLocale: urn:ux-app-patterns:focus-dialog:locale-en
+  - id: urn:ux-app-patterns:focus-dialog:msg-cancel
+    type: Message
+    messageMeta: urn:ux-app-patterns:focus-dialog:name-cancel
+    locale: urn:ux-app-patterns:focus-dialog:locale-en
+    messageValue: Cancel
+  - id: urn:ux-app-patterns:focus-dialog:app
+    type: Journey
+    defaultEntry: urn:ux-app-patterns:focus-dialog:entry-app
+    entries:
+      - id: urn:ux-app-patterns:focus-dialog:entry-app
+        type: JourneyEntry
+        state: urn:ux-app-patterns:focus-dialog:settings
+    states:
+      - id: urn:ux-app-patterns:focus-dialog:settings
+        type: State
+        toEntryTransitions:
+          - id: urn:ux-app-patterns:focus-dialog:invoke-dialog
+            type: InvokingTransition
+            toEntry: urn:ux-app-patterns:focus-dialog:entry-dialog
+            command:
+              id: urn:ux-app-patterns:focus-dialog:cmd-open
+              type: Command
+  - id: urn:ux-app-patterns:focus-dialog:dialog
+    type: Journey
+    defaultEntry: urn:ux-app-patterns:focus-dialog:entry-dialog
+    entries:
+      - id: urn:ux-app-patterns:focus-dialog:entry-dialog
+        type: JourneyEntry
+        state: urn:ux-app-patterns:focus-dialog:confirm
+    states:
+      - id: urn:ux-app-patterns:focus-dialog:confirm
+        type: State
+    transitions:
+      - id: urn:ux-app-patterns:focus-dialog:cancel-dialog
+        type: Transition
+        from: urn:ux-app-patterns:focus-dialog:confirm
+        to: urn:ux-app-patterns:focus-dialog:cancelled
+        command:
+          id: urn:ux-app-patterns:focus-dialog:cmd-cancel
+          type: Command
+    exits:
+      - id: urn:ux-app-patterns:focus-dialog:cancelled
+        type: JourneyExit
+  - id: urn:ux-app-patterns:focus-dialog:presence
+    type: ObservationEvent
+  - id: urn:ux-app-patterns:focus-dialog:surface-settings
+    type: Surface
+    graphNode: urn:ux-app-patterns:focus-dialog:settings
+  - id: urn:ux-app-patterns:focus-dialog:surface-confirm
+    type: Surface
+    graphNode: urn:ux-app-patterns:focus-dialog:confirm
+  - id: urn:ux-app-patterns:focus-dialog:surface-cmd-open
+    type: Surface
+    graphNode: urn:ux-app-patterns:focus-dialog:cmd-open
+  - id: urn:ux-app-patterns:focus-dialog:surface-cmd-cancel
+    type: Surface
+    graphNode: urn:ux-app-patterns:focus-dialog:cmd-cancel
+  - id: urn:ux-app-patterns:focus-dialog:locator-dialog
+    type: AccessibleLocator
+    role: dialog
+    accessibleName: urn:ux-app-patterns:focus-dialog:name-modal
+  - id: urn:ux-app-patterns:focus-dialog:binding-settings
+    type: ObservationBinding
+    observeSurface: urn:ux-app-patterns:focus-dialog:surface-settings
+    observationEvent: urn:ux-app-patterns:focus-dialog:presence
+    locators:
+      - id: urn:ux-app-patterns:focus-dialog:locator-settings
+        type: AccessibleLocator
+        role: heading
+        accessibleName: urn:ux-app-patterns:focus-dialog:name-settings
+    expectedMatchCount: 1
+  - id: urn:ux-app-patterns:focus-dialog:binding-confirm
+    type: ObservationBinding
+    observeSurface: urn:ux-app-patterns:focus-dialog:surface-confirm
+    observationEvent: urn:ux-app-patterns:focus-dialog:presence
+    locators:
+      - urn:ux-app-patterns:focus-dialog:locator-dialog
+    expectedMatchCount: 1
+  - id: urn:ux-app-patterns:focus-dialog:binding-cmd-open
+    type: ObservationBinding
+    observeSurface: urn:ux-app-patterns:focus-dialog:surface-cmd-open
+    observationEvent: urn:ux-app-patterns:focus-dialog:presence
+    locators:
+      - id: urn:ux-app-patterns:focus-dialog:locator-cmd-open
+        type: AccessibleLocator
+        role: button
+        accessibleName: urn:ux-app-patterns:focus-dialog:name-open
+    expectedMatchCount: 1
+  - id: urn:ux-app-patterns:focus-dialog:binding-cmd-cancel
+    type: ObservationBinding
+    observeSurface: urn:ux-app-patterns:focus-dialog:surface-cmd-cancel
+    observationEvent: urn:ux-app-patterns:focus-dialog:presence
+    locators:
+      - id: urn:ux-app-patterns:focus-dialog:locator-cmd-cancel
+        type: AccessibleLocator
+        role: button
+        accessibleName: urn:ux-app-patterns:focus-dialog:name-cancel
+        contextLocators:
+          - urn:ux-app-patterns:focus-dialog:locator-dialog
+    expectedMatchCount: 1

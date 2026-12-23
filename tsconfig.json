@@ -17,5 +17,15 @@
     ".storybook/**/*.ts",
     "tests/**/*.ts",
     "playwright.config.ts"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "packages/execution-model",
+    "packages/runner",
+    "packages/executor-playwright",
+    "packages/model-ujg",
+    "packages/focus",
+    "packages/host",
+    "packages/inspector"
   ]
 }

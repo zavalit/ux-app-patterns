@@ -1,0 +1,69 @@
+# Engineering & Architecture Guide
+
+## Package Isolation
+
+Use separate workspace packages to isolate independent concerns along a strict acyclic dependency graph—keeping execution contracts, model-free execution, runtime executors, semantic models, concern packages, and host composition decoupled from one another. Enforce package and layer boundaries with automated tests rather than conventions alone.
+
+### Target Package DAG
+
+- `execution-model` → `[]` — pure contracts and portable locator observation predicates; zero Node built-ins, zero Playwright, zero UJG, zero platform UX concepts (`focus`, `pointer`, `keyboard`, `tap`), zero execution loop, zero `Ref` or synthetic locator derivation.
+- `runner` → `[execution-model]` — model-free `Materialisation` replay, continuation gate, and check dispatch; zero Playwright, zero UJG.
+- `model-ujg` → `[execution-model, yaml]` — UJG `ModelBinding` and topology/frame semantics; zero Playwright, zero input modes or gestures, zero focus.
+- `executor-playwright` → `[execution-model, @playwright/test, yaml]` — Web executor, isolated input modes, and `playwrightContract`; zero UJG.
+- `host` → `[execution-model, runner, yaml]` — suite configuration parsing and contract-ID preflight; zero `model-ujg`, zero `executor-playwright`, zero `focus`.
+- `focus` → strictly split by subpath:
+  - `./invocations` → `[model-ujg]`
+  - `./restore` → `[model-ujg, execution-model]`
+  - `./observer`, `./navigation-tree`, `./materialisation-fallback` → `[execution-model, executor-playwright/contract]`
+- `inspector` → dev-server-only, framework-agnostic tooling, never in builds or runner runs:
+  - `./manifest` → `[model-ujg, execution-model]` — compiles model `ObservationBinding`s into portable locator manifests and exact source file lists; zero Astro, zero DOM
+  - `./overlay` → `[execution-model, dom-accessibility-api]` — browser overlay; zero UJG, zero Astro
+
+### Single-Responsibility Vocabulary & Execution Invariants
+
+- **`Condition`** stays strictly a UJG ontology term inside `model-ujg` (using normative `ObservableCondition.collection` directly, never heuristic locator scans).
+- **`Expectation`** is the `execution-model` portable locator predicate (`opening`, `before`, `after`, `effect`).
+- **`Check`** is a concern-declared behavioral requirement persisted in `Materialisation` and verified by an `Observer`.
+- **No bare `policy`**: `canonical` (intended derivation from UI structure) and `fallback` (safe recovery) are separate contracts.
+- **Suite configuration**: one composite `inputMode` per executor (e.g. `default` = pointer + text-entry, `keyboard`, `touch` = tap + text-entry); singular `executor:` on journeys; direct in-place `use:` everywhere (no `model.extensions` table, no `modalitySelectors`, no `model.effects`, no hardcoded `"scenario"` or speculative resolver knobs).
+- **Authored/portable locators only in `execution-model`**: no `address` / `portable` / `project` / `NotPortable` / `Ref` / `RefQuery` or synthetic `urn:derived:accessible-object` locators.
+- **Minimal `PhysicalStep` targeting**: intermediate keyboard `MoveStep`s omit `target`; only the final `MoveStep` (or `ActivationStep` when 0 moves) carries the UJG-modeled target locator, failing closed if it does not resolve uniquely.
+- **Black-box execution**: normal runs (`runner` replaying a `Materialisation`) never inject `addInitScript`, `MutationObserver`, or `window.*` globals into the application under test; any needed runtime element identity stays out-of-band in the executor and is disposed on session close.
+- **Fail-closed preflight**: every contract (`modelContract`, `platformContract`), check `id` binding, check `kind`, and observer `inputMode` requirement is validated before opening any session.
+- **Continuation safety**: `canonical` derivation never reads live focus or execution failures; `fallback` runs only when `AttemptOutcome` is `unchanged` and `before` `Expectation`s still hold, keeping canonical failures recorded honestly.
+
+## Design Principles (Preventing Coupling)
+
+1. **Classify schema and ontology types once at the boundary.**
+   Translate external graph or ontology type tags into orthogonal semantic descriptors in a single boundary module. Downstream modules must operate on the semantic dimension they own (such as topology, trigger, vertex role, or condition kind)—never re-switching on raw schema type names or reaching into raw node storage.
+
+2. **Keep every layer speaking its own vocabulary.**
+   Pass domain-local concepts across module seams rather than upstream schema types or internal state. For example, gesture derivation should accept an interaction intent (`reach`, `activate`, `mutate`) rather than a graph edge, and orchestration should ask the observation layer semantic questions rather than inspecting internal lookup state.
+
+3. **Make contracts explicit, discriminated data—never implicit coupling.**
+   - Use explicit `kind`-discriminated unions with compile-time exhaustive `switch` checks rather than untagged `"prop" in x` probes or tri-state `T | undefined | null` sentinels.
+   - Never omit behavior in one stage assuming a later stage will silently patch it in; express cross-stage policies as inspectable data rather than opaque closures.
+
+4. **Keep observation queries honest and resources clean.**
+   Keep recognition logic inside the observation layer. Avoid invoking expensive operations (such as full DOM-sorted listings) merely to test existence, and keep runtime handles and element registries bounded and properly disposed.
+
+5. **Optimize for clean contracts over speculative local APIs.**
+   Keep boundaries lean and portable (including for future migration into `openuji/journey-mesh`) instead of inventing bespoke standalone composition knobs. Prefer clean internal contract improvements over backward-compatibility shims when they improve clarity.
+
+## Pre-Checkpoint Self-Audit
+
+Before any phase checkpoint or final handoff, verify every item (enforced mechanically by `packages/host/tests/boundaries.test.ts` where applicable):
+
+1. **Handle ownership**: Does any exported contract (`contract.ts`, `execution-model`) expose mutable/disposable runtime handles (`ElementHandle`, `Page`, `Browser`) instead of readonly data?
+2. **Mocking smell**: Did any unit test need `as never`, `as any`, or fake stubs of unrelated methods to construct a contract object?
+3. **Contract purity**: Does any `contract.ts` or `execution-model` file import a vendor runtime (`@playwright/test`, `yaml`) or `node:*` built-in?
+4. **Transitive DOM/vendor types**: Does any non-executor package enable `"DOM"` in `tsconfig.json` or import an executor's root entry instead of `/contract`?
+5. **Cross-stage patching**: Does a downstream stage silently skip or fall back (`?? arr[0]`) to compensate for an upstream stage's mismatch, or swallow errors with bare `catch {}` / `.catch(() => "")`?
+
+## Verification
+
+Before finishing changes, verify with the workspace checks:
+
+- `pnpm test` (unit and boundary tests across workspace packages)
+- `tsc`, `eslint`, and `prettier --check` on touched packages/files
+- E2E and materialisation verification for runtime or behavioral changes

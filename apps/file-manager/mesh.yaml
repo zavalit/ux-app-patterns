@@ -1,0 +1,149 @@
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+tests:
+  unselected-file:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+  neighboring-file:
+    journeys:
+      - id: neighbor
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: file-manager/cancel-neighbor-move
+  sorted-and-filtered:
+    journeys:
+      - id: rearrange
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: file-manager/rearrange
+  searched-file:
+    journeys:
+      - id: search
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: file-manager/search-and-select
+  searched-file-keyboard:
+    journeys:
+      - id: search
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard
+        resolver:
+          use: file-manager/search-and-select
+  moved-file:
+    journeys:
+      - id: move
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: file-manager/move-and-revisit
+  moved-file-keyboard:
+    journeys:
+      - id: move
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard
+        resolver:
+          use: file-manager/move-and-revisit
+  unselected-file-portrait:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-touch
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+  searched-file-portrait:
+    journeys:
+      - id: search
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-touch
+        resolver:
+          use: file-manager/search-and-select
+  searched-file-portrait-keyboard:
+    journeys:
+      - id: search
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-keyboard
+        resolver:
+          use: file-manager/search-and-select
+  moved-file-portrait:
+    journeys:
+      - id: move
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-touch
+        resolver:
+          use: file-manager/move-and-revisit
+  moved-file-portrait-keyboard:
+    journeys:
+      - id: move
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-keyboard
+        resolver:
+          use: file-manager/move-and-revisit
+
+executors:
+  web-default:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}
+
+  web-keyboard:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}
+
+  phone-touch:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: touch
+    options:
+      headless: ${HEADLESS:-true}
+      phone: portrait
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}
+
+  phone-keyboard:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+      phone: portrait
+    client:
+      use: file-manager-client
+      options:
+        baseURL: ${BASE_URL:-http://localhost:4520/}

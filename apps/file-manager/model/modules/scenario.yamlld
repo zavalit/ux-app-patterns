@@ -1,0 +1,18 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/condition.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/scenario.context.jsonld
+id: urn:ux-app-patterns:file-manager:document-scenario
+type: UJGDocument
+nodes:
+# The established contents, experienced at a file that is not selected. Which file that is, the Scenario leaves open.
+- id: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+  type: Scenario
+  label: Established folder contents at an unselected file
+- id: urn:ux-app-patterns:file-manager:step-unselected-file
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:unselected-file

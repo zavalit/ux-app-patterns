@@ -22,6 +22,49 @@ nodes:
     type: CompositeState
     label: File browser
     subjourneys:
+    - id: urn:ux-app-patterns:file-manager:navigation
+      type: Journey
+      label: Folder navigation
+      # The application exposes either the folder panel or its collapsed disclosure.
+      entries:
+      - id: urn:ux-app-patterns:file-manager:entry-navigation
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:folder-navigation
+      - id: urn:ux-app-patterns:file-manager:entry-navigation-collapsed
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+      states:
+      - id: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        type: State
+        label: Folder navigation collapsed
+      - id: urn:ux-app-patterns:file-manager:folder-navigation
+        type: State
+        label: Folder navigation and storage exposed
+        toEntryTransitions:
+        - id: urn:ux-app-patterns:file-manager:open-folder
+          type: CompositionTransition
+          toEntry: urn:ux-app-patterns:file-manager:entry-browse
+          command:
+            id: urn:ux-app-patterns:file-manager:cmd-open-folder-tree
+            type: Command
+            label: Open folder in tree
+      transitions:
+      - id: urn:ux-app-patterns:file-manager:expand-navigation
+        type: Transition
+        from: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        to: urn:ux-app-patterns:file-manager:folder-navigation
+        command:
+          id: urn:ux-app-patterns:file-manager:cmd-expand-navigation
+          type: Command
+          label: Expand folders
+      - id: urn:ux-app-patterns:file-manager:collapse-navigation
+        type: Transition
+        from: urn:ux-app-patterns:file-manager:folder-navigation
+        to: urn:ux-app-patterns:file-manager:folder-navigation-collapsed
+        command:
+          id: urn:ux-app-patterns:file-manager:cmd-collapse-navigation
+          type: Command
+          label: Collapse folders
     - id: urn:ux-app-patterns:file-manager:browse
       type: Journey
       label: Folder browsing
@@ -69,7 +112,6 @@ nodes:
             - id: urn:ux-app-patterns:file-manager:clear-search
               type: CompositionTransition
               toEntry: urn:ux-app-patterns:file-manager:entry-pending-contents
-              condition: urn:ux-app-patterns:file-manager:query-present
               command:
                 id: urn:ux-app-patterns:file-manager:cmd-clear-search
                 type: Command
@@ -87,7 +129,6 @@ nodes:
             type: Transition
             from: urn:ux-app-patterns:file-manager:folder-controls
             to: urn:ux-app-patterns:file-manager:folder-controls
-            condition: urn:ux-app-patterns:file-manager:selection-present
             effect: urn:ux-app-patterns:file-manager:selection-clear
             command:
               id: urn:ux-app-patterns:file-manager:cmd-clear-selection
@@ -144,7 +185,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:next-page
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
-                  condition: urn:ux-app-patterns:file-manager:next-page-available
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-next-page
                     type: Command
@@ -152,7 +192,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:previous-page
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
-                  condition: urn:ux-app-patterns:file-manager:previous-page-available
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-previous-page
                     type: Command
@@ -167,7 +206,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:move-selected
                   type: InvokingTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-move
-                  condition: urn:ux-app-patterns:file-manager:selection-present
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-move-selected
                     type: Command
@@ -175,7 +213,6 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:delete-selected
                   type: InvokingTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-delete
-                  condition: urn:ux-app-patterns:file-manager:selection-present
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-delete-selected
                     type: Command
@@ -194,7 +231,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:result-controls
                 to: urn:ux-app-patterns:file-manager:result-controls
-                condition: urn:ux-app-patterns:file-manager:files-visible
                 effect: urn:ux-app-patterns:file-manager:selection-page
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-select-many
@@ -218,7 +254,10 @@ nodes:
                   type: OutgoingTransition
                   label: Open the child folder
                   toEntry: urn:ux-app-patterns:file-manager:entry-child-folder
-                  command: urn:ux-app-patterns:file-manager:cmd-open-folder
+                  command:
+                    id: urn:ux-app-patterns:file-manager:cmd-open-child-folder
+                    type: Command
+                    label: Open child folder
               - id: urn:ux-app-patterns:file-manager:file
                 type: State
                 label: File row
@@ -268,7 +307,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:file
                 to: urn:ux-app-patterns:file-manager:file
-                condition: urn:ux-app-patterns:file-manager:unselected-file
                 effect: urn:ux-app-patterns:file-manager:selection-addition
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-select-file
@@ -278,7 +316,6 @@ nodes:
                 type: Transition
                 from: urn:ux-app-patterns:file-manager:file
                 to: urn:ux-app-patterns:file-manager:file
-                condition: urn:ux-app-patterns:file-manager:selected-file
                 effect: urn:ux-app-patterns:file-manager:selection-removal
                 command:
                   id: urn:ux-app-patterns:file-manager:cmd-deselect-file
@@ -291,18 +328,6 @@ nodes:
             from: urn:ux-app-patterns:file-manager:pending-contents
             to: urn:ux-app-patterns:file-manager:established-contents
             condition: urn:ux-app-patterns:file-manager:current-search-completed
-    - id: urn:ux-app-patterns:file-manager:usage
-      type: Journey
-      label: Storage
-      defaultEntry: urn:ux-app-patterns:file-manager:entry-usage
-      entries:
-      - id: urn:ux-app-patterns:file-manager:entry-usage
-        type: JourneyEntry
-        state: urn:ux-app-patterns:file-manager:used
-      states:
-      - id: urn:ux-app-patterns:file-manager:used
-        type: State
-        label: Storage in use
   - id: urn:ux-app-patterns:file-manager:overview
     type: State
     label: Drive overview
@@ -344,19 +369,22 @@ nodes:
     condition: urn:ux-app-patterns:file-manager:restore-available
     effect: urn:ux-app-patterns:file-manager:restoration
     command: urn:ux-app-patterns:file-manager:cmd-undo-delete
+- id: urn:ux-app-patterns:file-manager:cmd-open-folder
+  type: Command
+  label: Open folder
 - id: urn:ux-app-patterns:file-manager:folders
   type: StateCollection
   label: Folders of the drive
   memberState: urn:ux-app-patterns:file-manager:folder
   memberTransitions:
-  - id: urn:ux-app-patterns:file-manager:open-folder
+  - id: urn:ux-app-patterns:file-manager:open-parent-folder
     type: Transition
     from: urn:ux-app-patterns:file-manager:folder
     to: urn:ux-app-patterns:file-manager:folder
     command:
-      id: urn:ux-app-patterns:file-manager:cmd-open-folder
+      id: urn:ux-app-patterns:file-manager:cmd-open-parent-folder
       type: Command
-      label: Open folder
+      label: Open an ancestor folder from its breadcrumb
 - id: urn:ux-app-patterns:file-manager:folder-contents
   type: StateCollection
   label: Rows of the current view
@@ -395,7 +423,10 @@ nodes:
     - id: urn:ux-app-patterns:file-manager:choose-folder
       type: OutgoingTransition
       toEntry: urn:ux-app-patterns:file-manager:entry-browse-from-folder-chooser
-      command: urn:ux-app-patterns:file-manager:cmd-open-folder
+      command:
+        id: urn:ux-app-patterns:file-manager:cmd-choose-folder
+        type: Command
+        label: Choose folder from menu
   transitions:
   - id: urn:ux-app-patterns:file-manager:cancel-folder-chooser
     type: Transition
@@ -623,15 +654,3 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:current-search-completed
   type: Condition
   label: The latest search has completed; a superseded or abandoned search never satisfies this
-- id: urn:ux-app-patterns:file-manager:query-present
-  type: Condition
-  label: A search query is entered
-- id: urn:ux-app-patterns:file-manager:files-visible
-  type: Condition
-  label: The current page shows at least one file
-- id: urn:ux-app-patterns:file-manager:next-page-available
-  type: Condition
-  label: A following page exists
-- id: urn:ux-app-patterns:file-manager:previous-page-available
-  type: Condition
-  label: A preceding page exists

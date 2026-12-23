@@ -1,0 +1,394 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AttemptError,
+  type CheckResult,
+  type DeclaredCheck,
+  type Executor,
+  type Expectation,
+  type Locator,
+  type Materialisation,
+  type PhysicalStep,
+  type View,
+} from "@ux-app-patterns/execution-model";
+import { executeMaterialisation } from "../src/index.ts";
+
+const loc = (id: string, name = id): Locator => ({
+  kind: "accessible",
+  locator: `urn:loc:${id}`,
+  role: "button",
+  name,
+  features: {},
+  relations: [],
+  within: [],
+});
+
+const exp = (subject: string, id = subject): Expectation => ({
+  subject,
+  locators: [loc(id)],
+});
+
+function stubExecutor(config: {
+  inputMode?: string;
+  counts?: Readonly<Record<string, number>>;
+  boundChecks?: Readonly<Record<string, string>>;
+  onReplay?: (step: PhysicalStep, stepIndex: number) => Promise<void> | void;
+  verifyCheck?: (check: DeclaredCheck) => Promise<CheckResult>;
+}): Executor {
+  const inputMode = config.inputMode ?? "keyboard";
+  const counts = config.counts ?? {};
+  return {
+    inputMode,
+    ...(config.boundChecks ? { boundChecks: config.boundChecks } : {}),
+    async withSession(_entry, work) {
+      const view: View = {
+        async match({ locators }) {
+          const count = counts[locators[0]!.locator] ?? 1;
+          return {
+            kind: "matched",
+            count,
+            items: Array.from({ length: count }, () => ({})),
+          };
+        },
+      };
+      return work({
+        inputMode,
+        timeoutMs: 25,
+        async read(fn) {
+          return fn(view);
+        },
+        async interact() {
+          throw new Error("live interact should not be called during replay");
+        },
+        async replay(steps, stepIndex) {
+          for (const step of steps) await config.onReplay?.(step, stepIndex);
+        },
+        ...(config.verifyCheck ? { verifyCheck: config.verifyCheck } : {}),
+      });
+    },
+  };
+}
+
+test("an incomplete or mismatched saved artifact is refused before opening an executor", async () => {
+  let opened = false;
+  const executor: Executor = {
+    inputMode: "keyboard",
+    async withSession() {
+      opened = true;
+      throw new Error("opened");
+    },
+  };
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 3,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [],
+      relationships: [],
+    }),
+    /Missing observation requirements/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 2,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [exp("urn:open")],
+      relationships: [],
+    } as unknown as Materialisation),
+    /Unsupported materialisation/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 3,
+      entry: "urn:entry",
+      inputMode: "default",
+      opening: [exp("urn:open")],
+      relationships: [],
+    }),
+    /does not match materialisation inputMode/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 3,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [exp("urn:open")],
+      relationships: [
+        {
+          relationship: "urn:rel:1",
+          destination: "urn:dest",
+          before: [],
+          interaction: {
+            inputMode: "keyboard",
+            steps: [{ kind: "move", params: { moveKind: "nextStop" } }],
+          },
+          after: [exp("urn:after")],
+        },
+      ],
+    }),
+    /must target at least one modeled locator/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 3,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [exp("urn:open")],
+      relationships: [
+        {
+          relationship: "urn:rel:1",
+          destination: "urn:dest",
+          before: [],
+          after: [exp("urn:after")],
+        },
+      ],
+      checks: [
+        {
+          id: "c1",
+          binding: "c1",
+          kind: "focus/restore",
+          atStep: 0,
+          targetStep: 2,
+        },
+      ],
+    }),
+    /invalid targetStep/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(executor, {
+      version: 3,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [exp("urn:open")],
+      relationships: [
+        {
+          relationship: "urn:rel:1",
+          destination: "urn:dest",
+          before: [],
+          after: [exp("urn:after")],
+        },
+      ],
+      checks: [
+        {
+          id: "c1",
+          binding: "focus-restore",
+          kind: "focus/restore",
+          atStep: 0,
+        },
+      ],
+    }),
+    /No observer bound on executor for check c1/,
+  );
+
+  assert.equal(opened, false);
+});
+
+test("intermediate move steps omit target and final targeted step fails closed when not unique", async () => {
+  const replayed: PhysicalStep[] = [];
+  const plan: Materialisation = {
+    version: 3,
+    entry: "urn:entry",
+    inputMode: "keyboard",
+    opening: [exp("urn:open")],
+    relationships: [
+      {
+        relationship: "urn:rel:activate",
+        destination: "urn:dest",
+        before: [exp("urn:before")],
+        interaction: {
+          inputMode: "keyboard",
+          steps: [
+            { kind: "move", params: { moveKind: "nextStop" } },
+            {
+              kind: "move",
+              params: { moveKind: "nextStop" },
+              target: [loc("target")],
+            },
+            { kind: "activate" },
+          ],
+        },
+        after: [exp("urn:after")],
+      },
+    ],
+  };
+
+  const result = await executeMaterialisation(
+    stubExecutor({
+      onReplay(step) {
+        replayed.push(step);
+      },
+    }),
+    plan,
+  );
+  assert.equal(replayed.length, 3);
+  assert.equal(replayed[0]!.target, undefined);
+  assert.ok(replayed[1]!.target);
+  assert.deepEqual(result, {
+    unverified: [],
+    assumed: [],
+    checks: [],
+    canonicalFailures: [],
+  });
+
+  await assert.rejects(
+    executeMaterialisation(
+      stubExecutor({ counts: { "urn:loc:target": 2 } }),
+      plan,
+    ),
+    /Physical target is not unique/,
+  );
+});
+
+test("fallback runs only when AttemptOutcome is unchanged and before expectations still hold, keeping canonical failure recorded", async () => {
+  const plan: Materialisation = {
+    version: 3,
+    entry: "urn:entry",
+    inputMode: "keyboard",
+    opening: [exp("urn:open")],
+    relationships: [
+      {
+        relationship: "urn:rel:move",
+        destination: "urn:dest",
+        before: [exp("urn:before", "before")],
+        interaction: {
+          inputMode: "keyboard",
+          steps: [{ kind: "canonical-step", target: [loc("btn")] }],
+        },
+        fallbacks: [
+          {
+            inputMode: "keyboard",
+            steps: [{ kind: "fallback-step", target: [loc("btn")] }],
+          },
+        ],
+        after: [exp("urn:after")],
+      },
+    ],
+  };
+
+  // 1. Unchanged + before holds -> continues via fallback and records canonical failure honestly.
+  const ok = await executeMaterialisation(
+    stubExecutor({
+      onReplay(step) {
+        if (step.kind === "canonical-step")
+          throw new AttemptError("focus order mismatch", { kind: "unchanged" });
+      },
+    }),
+    plan,
+  );
+  assert.deepEqual(ok.canonicalFailures, [
+    {
+      stepIndex: 0,
+      relationship: "urn:rel:move",
+      message: "focus order mismatch",
+      continuedWithFallbackIndex: 0,
+    },
+  ]);
+
+  // 2. Uncertain outcome -> fallback refused.
+  await assert.rejects(
+    executeMaterialisation(
+      stubExecutor({
+        onReplay(step) {
+          if (step.kind === "canonical-step")
+            throw new AttemptError("partial navigation", {
+              kind: "uncertain",
+              reason: "page navigated",
+            });
+        },
+      }),
+      plan,
+    ),
+    /fallback refused: application may have changed: page navigated/,
+  );
+
+  // 3. Unchanged outcome but before expectation broke -> fallback refused.
+  const counts: Record<string, number> = { "urn:loc:before": 1 };
+  await assert.rejects(
+    executeMaterialisation(
+      stubExecutor({
+        counts,
+        onReplay(step) {
+          if (step.kind === "canonical-step") {
+            counts["urn:loc:before"] = 0;
+            throw new AttemptError("missed", { kind: "unchanged" });
+          }
+        },
+      }),
+      plan,
+    ),
+    /fallback refused: before expectations no longer hold/,
+  );
+});
+
+test("declared checks execute at atStep and fail closed if no observer is attached", async () => {
+  const plan: Materialisation = {
+    version: 3,
+    entry: "urn:entry",
+    inputMode: "keyboard",
+    opening: [exp("urn:open")],
+    relationships: [
+      {
+        relationship: "urn:rel:open",
+        destination: "urn:dialog",
+        before: [],
+        after: [exp("urn:dialog")],
+      },
+      {
+        relationship: "urn:rel:close",
+        destination: "urn:page",
+        before: [],
+        after: [exp("urn:page")],
+      },
+    ],
+    checks: [
+      {
+        id: "focus-restore",
+        binding: "focus-restore",
+        kind: "@ux-app-patterns/focus/restore",
+        atStep: 1,
+        targetStep: 0,
+      },
+    ],
+  };
+
+  await assert.rejects(
+    executeMaterialisation(stubExecutor({}), plan),
+    /No observer bound on executor for check focus-restore/,
+  );
+
+  await assert.rejects(
+    executeMaterialisation(
+      stubExecutor({ boundChecks: { "focus-restore": "other/kind" } }),
+      plan,
+    ),
+    /expects other\/kind, got @ux-app-patterns\/focus\/restore/,
+  );
+
+  const result = await executeMaterialisation(
+    stubExecutor({
+      boundChecks: { "focus-restore": "@ux-app-patterns/focus/restore" },
+      async verifyCheck(check) {
+        return {
+          checkId: check.id,
+          kind: check.kind,
+          status: "passed",
+        };
+      },
+    }),
+    plan,
+  );
+  assert.deepEqual(result.checks, [
+    {
+      checkId: "focus-restore",
+      kind: "@ux-app-patterns/focus/restore",
+      status: "passed",
+    },
+  ]);
+});

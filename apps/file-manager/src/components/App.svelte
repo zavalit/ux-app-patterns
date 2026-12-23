@@ -44,6 +44,12 @@
     invoker: HTMLElement | null = null,
     timer: ReturnType<typeof setTimeout>;
   const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
+  const breadcrumbs = $derived(
+    folder.split("/").map((name, i, parts) => ({
+      name,
+      path: parts.slice(0, i + 1).join("/"),
+    })),
+  );
   // The current folder's own contents: immediate child folders and the files directly in it.
   let contents = $derived<Entry[]>([
     ...folders
@@ -309,7 +315,6 @@
     if (action === "New folder") {
       revealFolder = overview ? name.trim() : folder + "/" + name.trim();
       folders = [...folders, revealFolder];
-      folderNavOpen = true;
       message = "Created " + name.trim();
     }
     selected = selected.filter((id) =>
@@ -379,7 +384,7 @@
           aria-controls="folder-navigation"
           onclick={() => (folderNavOpen = !folderNavOpen)}
         >
-          Folders {folderNavOpen ? "▴" : "▾"}
+          Folders <span aria-hidden="true">{folderNavOpen ? "▴" : "▾"}</span>
         </button>
         <aside
           id="folder-navigation"
@@ -396,6 +401,7 @@
           />
           <label>
             Storage <meter
+              aria-label="Storage"
               min="0"
               max="200"
               value={files.reduce((sum, f) => sum + f.size, 0)}
@@ -404,25 +410,24 @@
         </aside>
         <section class={styles.contents} aria-label={folder + " contents"}>
           <div class={styles.folderHeader}>
-            <nav class={styles.breadcrumb} aria-label="Breadcrumb">
-              <a href="#overview">My drive</a>
-              / {#each folder.split("/") as part, i (i)}{#if i === folder.split("/").length - 1}<span
-                    aria-current="page"
-                  >
-                    {part}
-                  </span>{:else}<a
-                    href={"#" +
-                      encodeURIComponent(
-                        folder
-                          .split("/")
-                          .slice(0, i + 1)
-                          .join("/"),
-                      )}
-                  >
-                    {part}
-                  </a>
-                  /
-                {/if}{/each}
+            <nav aria-label="Breadcrumb">
+              <ol class={styles.breadcrumb} role="list">
+                <li><a href="#overview">My drive</a></li>
+                {#each breadcrumbs as { name, path } (path)}
+                  {#if path === folder}
+                    <li aria-current="page" aria-label={path}>{name}</li>
+                  {:else}
+                    <li>
+                      <a
+                        href={"#" + encodeURIComponent(path)}
+                        aria-label={path}
+                      >
+                        {name}
+                      </a>
+                    </li>
+                  {/if}
+                {/each}
+              </ol>
             </nav>
             <Button
               primary

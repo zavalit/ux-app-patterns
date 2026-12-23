@@ -21,16 +21,10 @@ nodes:
   accessibleName: urn:ux-app-patterns:file-manager:text-9
   contextLocators:
   - urn:ux-app-patterns:file-manager:locator-folder
-- id: urn:ux-app-patterns:file-manager:binding-used
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-used
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-used
-    type: AccessibleLocator
-    role: meter
-    accessibleName: urn:ux-app-patterns:file-manager:name-3
-  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:locator-used
+  type: AccessibleLocator
+  role: meter
+  accessibleName: urn:ux-app-patterns:file-manager:name-3
 - id: urn:ux-app-patterns:file-manager:binding-overview
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-overview
@@ -89,6 +83,23 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-destination
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-chosen-destination
+  type: ObservationBinding
+  label: The folder that the Move dialog has chosen
+  observeSurface: urn:ux-app-patterns:file-manager:surface-chosen-destination
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-chosen-destination
+    type: AccessibleLocator
+    role: option
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-destination-field
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-chosen-destination-selected
+      type: AccessibleFeature
+      accessibleFeatureName: selected
+      accessibleFeatureValue: 'true'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-rename-form
   type: ObservationBinding
@@ -220,6 +231,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-17
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-main
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-undo-delete-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-search
   type: ObservationBinding
@@ -268,6 +284,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-22
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-next-page-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-previous-page
   type: ObservationBinding
@@ -280,6 +301,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-23
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-previous-page-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-clear-search
   type: ObservationBinding
@@ -292,6 +318,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-24
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder-controls
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-clear-search-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-select-many
   type: ObservationBinding
@@ -304,6 +335,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-25
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-folder
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-select-many-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-move-selected
   type: ObservationBinding
@@ -316,6 +352,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-26
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-selection-actions
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-move-selected-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-delete-selected
   type: ObservationBinding
@@ -328,6 +369,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-27
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-selection-actions
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-delete-selected-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 # The view modes are toggle buttons. Only the one that is not pressed offers its Transition.
 - id: urn:ux-app-patterns:file-manager:binding-cmd-leave-browser
@@ -366,7 +412,7 @@ nodes:
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-cmd-open-folder
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder-tree
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-cmd-open-folder
@@ -474,7 +520,7 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:binding-open-folder-menu
   type: ObservationBinding
   label: Folder options of the open chooser
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-choose-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-folder-menu-item
@@ -488,6 +534,24 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-mixed-selection
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-navigation
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-navigation
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-navigation-panel
+    type: AccessibleLocator
+    role: complementary
+    accessibleRelations:
+    - id: urn:ux-app-patterns:file-manager:relation-panel-tree
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator: urn:ux-app-patterns:file-manager:locator-tree
+    - id: urn:ux-app-patterns:file-manager:relation-panel-storage
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator: urn:ux-app-patterns:file-manager:locator-used
   expectedMatchCount: 1
 - id: urn:ux-app-patterns:file-manager:binding-current-folder
   type: ObservationBinding
@@ -586,7 +650,6 @@ nodes:
   - urn:ux-app-patterns:file-manager:locator-cmd-select-file
 - id: urn:ux-app-patterns:file-manager:selection-present
   type: ObservableCondition
-  collection: urn:ux-app-patterns:file-manager:folders
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-selection-present
     type: AccessibleLocator
@@ -610,6 +673,11 @@ nodes:
     accessibleName: urn:ux-app-patterns:file-manager:text-clear-selection
     contextLocators:
     - urn:ux-app-patterns:file-manager:locator-selection-actions
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-cmd-clear-selection-enabled
+      type: AccessibleFeature
+      accessibleFeatureName: disabled
+      accessibleFeatureValue: 'false'
   expectedMatchCount: 1
 # Rows share the listitem role. A folder row owns a link, a file row owns a checkbox.
 - id: urn:ux-app-patterns:file-manager:locator-row-link
@@ -650,7 +718,7 @@ nodes:
       targetLocator: urn:ux-app-patterns:file-manager:locator-row-link
 - id: urn:ux-app-patterns:file-manager:binding-open-folder-row
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-folder
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-child-folder
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - id: urn:ux-app-patterns:file-manager:locator-open-folder-row
@@ -711,35 +779,26 @@ nodes:
     type: AccessibleRelation
     accessibleRelationType: owns
     targetLocator: urn:ux-app-patterns:file-manager:locator-part-details
-- id: urn:ux-app-patterns:file-manager:binding-file-controls
-  type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file-controls
-  observationEvent: urn:ux-app-patterns:file-manager:presence
-  locators:
-  - id: urn:ux-app-patterns:file-manager:locator-file-actions
-    type: AccessibleLocator
-    role: button
-    contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-file
-    accessibleFeatures:
-    - id: urn:ux-app-patterns:file-manager:feature-file-actions-popup
-      type: AccessibleFeature
-      accessibleFeatureName: has-popup
-      accessibleFeatureValue: menu
+- id: urn:ux-app-patterns:file-manager:locator-file-actions
+  type: AccessibleLocator
+  role: button
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-file
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-file-actions-popup
+    type: AccessibleFeature
+    accessibleFeatureName: has-popup
+    accessibleFeatureValue: menu
 - id: urn:ux-app-patterns:file-manager:locator-current-folder-item
   type: AccessibleLocator
-  role: treeitem
+  role: listitem
   contextLocators:
-  - urn:ux-app-patterns:file-manager:locator-tree
+  - urn:ux-app-patterns:file-manager:locator-breadcrumb
   accessibleFeatures:
   - id: urn:ux-app-patterns:file-manager:feature-current-folder-current
     type: AccessibleFeature
     accessibleFeatureName: current
     accessibleFeatureValue: page
-  - id: urn:ux-app-patterns:file-manager:feature-current-folder-selected
-    type: AccessibleFeature
-    accessibleFeatureName: selected
-    accessibleFeatureValue: 'true'
 - id: urn:ux-app-patterns:file-manager:binding-my-drive
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-leave-browser
@@ -986,3 +1045,54 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-folder-menu-item
+# The breadcrumb has both an overview link and ancestor links; the pinned ED cannot express this exclusion.
+- id: urn:ux-app-patterns:file-manager:binding-cmd-open-parent-folder
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-parent-folder
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-open-parent-folder
+    type: CustomLocator
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-breadcrumb
+    extensions:
+      urn:ux-app-patterns:locator:css: 'a:not([href="#overview"])'
+- id: urn:ux-app-patterns:file-manager:locator-folders-collapsed
+  type: AccessibleLocator
+  role: button
+  accessibleName: urn:ux-app-patterns:file-manager:text-32
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-folders-collapsed
+    type: AccessibleFeature
+    accessibleFeatureName: expanded
+    accessibleFeatureValue: 'false'
+- id: urn:ux-app-patterns:file-manager:locator-folders-expanded
+  type: AccessibleLocator
+  role: button
+  accessibleName: urn:ux-app-patterns:file-manager:text-32
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-folders-expanded
+    type: AccessibleFeature
+    accessibleFeatureName: expanded
+    accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:file-manager:binding-navigation-collapsed
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-navigation-collapsed
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-folders-collapsed
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-expand-navigation
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-expand-navigation
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-folders-collapsed
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-cmd-collapse-navigation
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-collapse-navigation
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-folders-expanded
+  expectedMatchCount: 1

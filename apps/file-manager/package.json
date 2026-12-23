@@ -15,5 +15,8 @@
     "astro": "5.18.2",
     "svelte": "5.61.1",
     "@astrojs/svelte": "7.2.5"
+  },
+  "devDependencies": {
+    "@ux-app-patterns/inspector": "workspace:*"
   }
 }
