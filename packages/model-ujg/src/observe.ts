@@ -25,6 +25,7 @@ import {
   type Stay,
 } from "./frame.ts";
 import {
+  allSurfaceBindingsOf,
   assertNever,
   bindingsOf,
   classifyCondition,
@@ -37,6 +38,7 @@ import {
   type BindingDescriptor,
   type Id,
   type Model,
+  type SurfaceTargetKind,
 } from "./model.ts";
 
 export class NotRecognized extends Missing {}
@@ -110,6 +112,27 @@ function unboundLocatorOf(model: Model, locator: Id): Locator {
   if (compiled === "unmatched")
     throw new Error(`Unexpected unmatched unbound locator ${locator}`);
   return compiled;
+}
+
+export type ObservationEntry = Readonly<{
+  binding: Id;
+  subject: Id;
+  label: string;
+  kind: SurfaceTargetKind;
+  locators: readonly Locator[];
+}>;
+
+/** Compiles every ObservationBinding in `model` into labelled portable locators. */
+export function observationEntriesOf(
+  model: Model,
+): readonly ObservationEntry[] {
+  return allSurfaceBindingsOf(model).map((entry) => ({
+    binding: entry.binding,
+    subject: entry.subject,
+    label: entry.label,
+    kind: entry.kind,
+    locators: entry.locators.map((id) => unboundLocatorOf(model, id)),
+  }));
 }
 
 function compilePredicate(

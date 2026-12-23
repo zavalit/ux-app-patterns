@@ -15,6 +15,9 @@ Use separate workspace packages to isolate independent concerns along a strict a
   - `./invocations` → `[model-ujg]`
   - `./restore` → `[model-ujg, execution-model]`
   - `./observer`, `./navigation-tree`, `./materialisation-fallback` → `[execution-model, executor-playwright/contract]`
+- `inspector` → dev-server-only, framework-agnostic tooling, never in builds or runner runs:
+  - `./manifest` → `[model-ujg, execution-model]` — compiles model `ObservationBinding`s into portable locator manifests and exact source file lists; zero Astro, zero DOM
+  - `./overlay` → `[execution-model, dom-accessibility-api]` — browser overlay; zero UJG, zero Astro
 
 ### Single-Responsibility Vocabulary & Execution Invariants
 

@@ -34,6 +34,7 @@ type Properties = {
   InvokingTransition: Guarded & { toEntry?: Id };
   OutgoingTransition: Guarded & { toEntry?: Id };
   Condition: object;
+  Command: object;
   ObservableCondition: { locators: readonly Id[]; collection?: Id };
   Surface: { graphNode: Id };
   ObservationBinding: {
@@ -73,7 +74,10 @@ export type Node<T extends NodeType = NodeType> = {
   [K in T]: Readonly<{ id: Id; type: K; label?: string } & Properties[K]>;
 }[T];
 
-export type Model = Readonly<{ nodes: ReadonlyMap<Id, Node> }>;
+export type Model = Readonly<{
+  nodes: ReadonlyMap<Id, Node>;
+  files?: readonly string[];
+}>;
 
 type Term = Readonly<{ "@type"?: string; "@container"?: string }>;
 
@@ -131,8 +135,12 @@ export function loadModel(source: string): Model {
     for (const imported of document.imports ?? [])
       files.add(resolve(dirname(file), imported));
   }
-  return { nodes };
+  return { nodes, files: Object.freeze([...files]) };
 }
+
+/** Resolved filesystem paths of every UJG document loaded into `model`. */
+export const sourceFilesOf = (model: Model): readonly string[] =>
+  model.files ?? [];
 
 export const isOf = <T extends NodeType>(
   node: Node | undefined,
@@ -457,6 +465,47 @@ const projectBinding = (
     expectedMatchCount: node.expectedMatchCount,
   }),
 });
+
+export type SurfaceTargetKind = "state" | "command";
+
+export type SurfaceBindingDescriptor = Readonly<{
+  binding: Id;
+  subject: Id;
+  label: string;
+  kind: SurfaceTargetKind;
+  locators: readonly Id[];
+}>;
+
+/** Classifies every ObservationBinding in `model` once at the ontology boundary. */
+export function allSurfaceBindingsOf(
+  model: Model,
+): readonly SurfaceBindingDescriptor[] {
+  const entries: SurfaceBindingDescriptor[] = [];
+  for (const binding of nodesOf(model, "ObservationBinding")) {
+    const surface = model.nodes.get(binding.observeSurface);
+    if (!isOf(surface, "Surface")) continue;
+    const target = model.nodes.get(surface.graphNode);
+    const kind: SurfaceTargetKind | undefined = isOf(
+      target,
+      "State",
+      "CompositeState",
+      "StateCollection",
+    )
+      ? "state"
+      : isOf(target, "Command")
+        ? "command"
+        : undefined;
+    if (!kind || !target) continue;
+    entries.push({
+      binding: binding.id,
+      subject: target.id,
+      label: target.label ?? target.id.slice(target.id.lastIndexOf(":") + 1),
+      kind,
+      locators: binding.locators,
+    });
+  }
+  return entries;
+}
 
 export const bindingOf = (model: Model, id: Id): BindingDescriptor =>
   projectBinding(nodeOf(model, id, "ObservationBinding"));

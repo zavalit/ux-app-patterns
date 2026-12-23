@@ -53,14 +53,22 @@ export {
   loadModel,
   memberStatesOf,
   scopeStatesOf,
+  sourceFilesOf,
   topologyOf,
   triggerOf,
   type Id,
   type Model,
   type Node,
   type Relationship,
+  type SurfaceTargetKind,
 } from "./model.ts";
-export { find, type Choice, type Observed } from "./observe.ts";
+export {
+  find,
+  observationEntriesOf,
+  type Choice,
+  type ObservationEntry,
+  type Observed,
+} from "./observe.ts";
 export {
   open,
   Refused,

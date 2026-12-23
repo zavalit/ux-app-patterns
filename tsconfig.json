@@ -25,6 +25,7 @@
     "packages/executor-playwright",
     "packages/model-ujg",
     "packages/focus",
-    "packages/host"
+    "packages/host",
+    "packages/inspector"
   ]
 }

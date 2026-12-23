@@ -5,6 +5,7 @@ import ts from "typescript";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const apps = await readdir(path.join(root, "apps"));
 const ds = "@ux-app-patterns/design-system";
+const inspector = "@ux-app-patterns/inspector";
 const pkg = async (dir) =>
   JSON.parse(await readFile(path.join(dir, "package.json"), "utf8"));
 const design = path.join(root, "packages/design-system");
@@ -18,12 +19,19 @@ for (const dir of [
   const manifest = await pkg(dir);
   if (dir !== design && manifest.dependencies[ds] !== "workspace:*")
     throw Error("Missing public dependency: " + dir);
+  const runtimeDeps = Object.keys({
+    ...manifest.dependencies,
+    ...manifest.peerDependencies,
+  });
+  const devDeps = Object.keys({ ...manifest.devDependencies });
   if (
-    Object.keys({
-      ...manifest.dependencies,
-      ...manifest.peerDependencies,
-      ...manifest.devDependencies,
-    }).some((n) => n.startsWith("@ux-app-patterns/") && n !== ds)
+    runtimeDeps.some((n) => n.startsWith("@ux-app-patterns/") && n !== ds) ||
+    devDeps.some(
+      (n) =>
+        n.startsWith("@ux-app-patterns/") &&
+        n !== ds &&
+        (dir === design || n !== inspector),
+    )
   )
     throw Error("Application dependency: " + dir);
   for (const file of await readdir(path.join(dir, "src"), {

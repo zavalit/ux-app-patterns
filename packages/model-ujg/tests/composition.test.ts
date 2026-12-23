@@ -29,7 +29,10 @@ test("a Scenario that cannot be resolved is unsupported, never approximated", ()
   const step = fileManager.nodes.get(`${files}step-unselected-file`);
   const withStep = (change: object) => {
     const changed = { ...step, ...change } as Node;
-    return { nodes: new Map([...fileManager.nodes, [changed.id, changed]]) };
+    return {
+      ...fileManager,
+      nodes: new Map([...fileManager.nodes, [changed.id, changed]]),
+    };
   };
   for (const change of [
     { id: "urn:second", previous: step!.id },

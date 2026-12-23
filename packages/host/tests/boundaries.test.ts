@@ -17,7 +17,78 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
   ],
   "model-ujg": ["@ux-app-patterns/execution-model", "yaml"],
   host: ["@ux-app-patterns/execution-model", "@ux-app-patterns/runner", "yaml"],
+  inspector: [
+    "@ux-app-patterns/execution-model",
+    "@ux-app-patterns/model-ujg",
+    "dom-accessibility-api",
+  ],
 };
+
+/** Framework-agnostic dev inspector: manifest never sees DOM; overlay never sees UJG; neither sees Astro. */
+const inspectorSubpathAllowed: Readonly<Record<string, readonly string[]>> = {
+  manifest: ["@ux-app-patterns/execution-model", "@ux-app-patterns/model-ujg"],
+  overlay: ["@ux-app-patterns/execution-model", "dom-accessibility-api"],
+};
+
+test("packages/inspector subpaths stay framework-agnostic and keep UJG out of the browser overlay (transitively)", () => {
+  const inspectorSrc = path.join(packagesDir, "inspector", "src");
+  if (!existsSync(inspectorSrc)) return;
+  const violations: string[] = [];
+
+  const auditEntry = (
+    label: string,
+    roots: readonly string[],
+    allowed: readonly string[],
+  ) => {
+    const visited = new Set<string>();
+    const queue = [...roots];
+    while (queue.length) {
+      const file = queue.shift()!;
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const relative = path.relative(packagesDir, file);
+      for (const specifier of specifiersOf(readFileSync(file, "utf8"))) {
+        if (specifier.startsWith(".")) {
+          const resolved = path.resolve(path.dirname(file), specifier);
+          if (!resolved.startsWith(inspectorSrc + path.sep)) {
+            violations.push(
+              `${relative} escapes inspector/src via ${specifier} (${label})`,
+            );
+          } else if (!existsSync(resolved)) {
+            violations.push(
+              `${relative} has unresolved relative import ${specifier} (${label})`,
+            );
+          } else {
+            queue.push(resolved);
+          }
+        } else if (specifier.startsWith("node:")) {
+          violations.push(
+            `${relative} uses node built-in ${specifier} (${label})`,
+          );
+        } else if (!allowed.includes(specifier)) {
+          violations.push(
+            `${relative} imports disallowed ${specifier} for ${label}`,
+          );
+        }
+      }
+    }
+  };
+
+  for (const [subpath, allowed] of Object.entries(inspectorSubpathAllowed)) {
+    const entryFile = path.join(inspectorSrc, `${subpath}.ts`);
+    if (existsSync(entryFile))
+      auditEntry(`inspector/${subpath}`, [entryFile], allowed);
+  }
+  const sharedTypes = path.join(inspectorSrc, "types.ts");
+  if (existsSync(sharedTypes))
+    auditEntry(
+      "inspector/types.ts",
+      [sharedTypes],
+      ["@ux-app-patterns/execution-model"],
+    );
+
+  assert.deepEqual(violations, []);
+});
 
 /** Strict subpath isolation inside packages/focus (enforced once packages/focus exists in Phase 4). */
 const focusSubpathAllowed: Readonly<Record<string, readonly string[]>> = {
@@ -163,6 +234,7 @@ test("executor-playwright exposes no focus-verification contracts and contract m
     "model-ujg",
     "focus",
     "host",
+    "inspector",
   ];
   for (const pkg of corePackages) {
     const contractFile = path.join(packagesDir, pkg, "src", "contract.ts");
@@ -178,8 +250,12 @@ test("executor-playwright exposes no focus-verification contracts and contract m
         );
     }
 
-    // No non-executor package (except host, whose fixtures/tests wire executor-playwright source) may enable DOM globals.
-    if (pkg !== "executor-playwright" && pkg !== "host") {
+    // No non-browser package (except host, whose fixtures/tests wire executor-playwright source) may enable DOM globals.
+    if (
+      pkg !== "executor-playwright" &&
+      pkg !== "host" &&
+      pkg !== "inspector"
+    ) {
       const tsconfig = path.join(packagesDir, pkg, "tsconfig.json");
       if (existsSync(tsconfig) && /"DOM"/.test(readFileSync(tsconfig, "utf8")))
         violations.push(`${pkg}/tsconfig.json enables browser DOM globals`);
