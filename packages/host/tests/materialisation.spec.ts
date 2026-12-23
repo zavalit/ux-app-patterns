@@ -12,7 +12,10 @@ import { tilesClientPlugin } from "../fixtures/tiles.ts";
 import { loadSuite } from "../src/index.ts";
 import { pathOf } from "./support.ts";
 
-const runs = loadSuite(pathOf("../../../mesh.yaml"), registry);
+const runs = loadSuite(
+  pathOf("../../../apps/file-manager/mesh.yaml"),
+  registry,
+);
 
 for (const run of runs.filter(({ test }) => test.startsWith("searched-file"))) {
   test(`portable search: ${run.test} (${run.executor} / ${run.inputMode})`, async () => {

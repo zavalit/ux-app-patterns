@@ -7,7 +7,7 @@ tests:
   unselected-file:
     journeys:
       - id: browse
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
         resolver:
@@ -17,7 +17,7 @@ tests:
   neighboring-file:
     journeys:
       - id: neighbor
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
         resolver:
@@ -25,7 +25,7 @@ tests:
   sorted-and-filtered:
     journeys:
       - id: rearrange
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
         resolver:
@@ -33,7 +33,7 @@ tests:
   searched-file:
     journeys:
       - id: search
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
         resolver:
@@ -41,7 +41,7 @@ tests:
   searched-file-keyboard:
     journeys:
       - id: search
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-keyboard
         resolver:
@@ -49,7 +49,7 @@ tests:
   moved-file:
     journeys:
       - id: move
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
         resolver:
@@ -57,7 +57,7 @@ tests:
   moved-file-keyboard:
     journeys:
       - id: move
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-keyboard
         resolver:
@@ -65,7 +65,7 @@ tests:
   unselected-file-portrait:
     journeys:
       - id: browse
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
         resolver:
@@ -75,7 +75,7 @@ tests:
   searched-file-portrait:
     journeys:
       - id: search
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
         resolver:
@@ -83,7 +83,7 @@ tests:
   searched-file-portrait-keyboard:
     journeys:
       - id: search
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-keyboard
         resolver:
@@ -91,7 +91,7 @@ tests:
   moved-file-portrait:
     journeys:
       - id: move
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
         resolver:
@@ -99,7 +99,7 @@ tests:
   moved-file-portrait-keyboard:
     journeys:
       - id: move
-        source: ./apps/file-manager/model/model.yamlld
+        source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-keyboard
         resolver:

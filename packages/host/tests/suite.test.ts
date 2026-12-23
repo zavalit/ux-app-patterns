@@ -10,10 +10,10 @@ import { registry } from "../fixtures/registry.ts";
 import { loadSuite, type Registry } from "../src/index.ts";
 import { pathOf } from "./support.ts";
 
-const suite = readFileSync(pathOf("../../../mesh.yaml"), "utf8").replaceAll(
-  "./apps",
-  pathOf("../../../apps"),
-);
+const suite = readFileSync(
+  pathOf("../../../apps/file-manager/mesh.yaml"),
+  "utf8",
+).replaceAll("./model", pathOf("../../../apps/file-manager/model"));
 
 function load(text: string, customRegistry: Registry = registry) {
   const directory = mkdtempSync(join(tmpdir(), "host-suite-"));

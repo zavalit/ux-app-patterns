@@ -58,7 +58,10 @@ const expected: Record<string, readonly string[]> = {
   ],
 };
 
-for (const file of ["../../../mesh.yaml", "../fixtures/tiles/mesh.yaml"])
+for (const file of [
+  "../../../apps/file-manager/mesh.yaml",
+  "../fixtures/tiles/mesh.yaml",
+])
   for (const run of loadSuite(pathOf(file), registry))
     test(`${run.test} (${run.executor} / ${run.inputMode})`, async () => {
       const steps: Step[] = [];

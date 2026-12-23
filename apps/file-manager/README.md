@@ -12,15 +12,28 @@ Every route uses the same domain operations. The header switches between two vie
 From the repository root:
 
 ```sh
+# Develop or inspect the app manually in a browser
+pnpm --filter @ux-app-patterns/file-manager dev
+
+# Build, type-check, and validate the UJG model
 pnpm --filter @ux-app-patterns/file-manager build
 pnpm --filter @ux-app-patterns/file-manager check
 .venv/bin/python - <<'PY'
 from scripts.validate_models import ROOT, validate_app
 validate_app(ROOT / "apps/file-manager")
 PY
+
+# Run the suite in apps/file-manager/mesh.yaml via the CLI
+pnpm mesh apps/file-manager/mesh.yaml --list
+pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --headed --test moved-file
+pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --materialise --replay
+pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --replay
+
+# Or target an already-running dev server
+pnpm mesh apps/file-manager/mesh.yaml --base-url http://localhost:4321/ --headed --test searched-file
 ```
 
-Browser materialisation tests live in `packages/host/tests`.
+Automated E2E and materialisation tests live in `packages/host/tests` (`pnpm --filter @ux-app-patterns/host test:e2e`).
 
 The model uses Core, Graph, Surface, Localization, Observability, Conditions and Effect from the [pinned ED revision](../../vendor/ujg-ed/README.md).
 
@@ -63,7 +76,7 @@ The demos use the resolver's semantic intent, the Graph Command and its Observat
 
 Selection addition and removal have fixture-level effect verifiers using the modeled ObservableConditions. The core merely calls the verifier and reports its outcome; it does not interpret file-manager effects. A declared effect without a verifier is explicitly reported as unverified, including membership change: seeing a row with the same name in another folder does not prove file identity.
 
-`searched-file` and `moved-file` each run with pointer and keyboard in `mesh.yaml`. The same resolver selects the same modeled relationships and reads the search value from a recognized file. Pointer reaches the text control by hover and click; keyboard reaches it by actual focus movement. Both edit text using keyboard input and verify the resulting value. The search must actually recognize Pending and then the results; the application transition performs no gesture. The trace lists each focus-moving key, the object reached and the generated mutation. These are execution records, not authored Operability documents.
+`searched-file` and `moved-file` each run with pointer and keyboard in `apps/file-manager/mesh.yaml`. The same resolver selects the same modeled relationships and reads the search value from a recognized file. Pointer reaches the text control by hover and click; keyboard reaches it by actual focus movement. Both edit text using keyboard input and verify the resulting value. The search must actually recognize Pending and then the results; the application transition performs no gesture. The trace lists each focus-moving key, the object reached and the generated mutation. These are execution records, not authored Operability documents.
 
 Keyboard generation covers forward and reverse Tab traversal, up/down moves between focused items in the same vertical tree or menu, and activation by Enter or Space. A target that cannot be reached by this route is refused. It does not claim complete canonical APG coverage, active-descendant navigation, shortcut support, or keyboard mutation of native selects. Pointer selection of native options still uses the existing Playwright selection operation.
 
@@ -73,9 +86,9 @@ Tap generates real touch activation, with no hover or mouse activation; text edi
 
 The Graph still describes Details and the other row-menu commands. Revealing a closed menu, authored canonical materialisations and fallback are deferred. A command that is not available is refused without interaction, not approximated by a fixture script. The neighboring-file demonstration selects the neighboring file and cancels its directly available Move dialog, preserving the invocation-return check.
 
-### Portable execution (Checkpoint 2)
+### Portable execution & replay
 
-`pnpm demo:materialisation` generates one JSON artifact per configured file-manager run in `.materialisations/`, closes its discovery session and executes the saved file in a fresh session. `HEADLESS=true pnpm demo:materialisation` runs without a visible browser. To execute the existing files without discovering another route, use `pnpm --filter @ux-app-patterns/host demo --verify` (the file-manager must have been built). The execution API itself needs only an executor and the artifact.
+`pnpm demo:materialisation` (or `pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --materialise --replay`) generates one `Materialisation` JSON artifact per configured file-manager run in `.materialisations/`, closes its discovery session, and replays each saved file in a fresh session. Add `--headed` to watch in a visible browser. To replay existing artifacts without discovering another route, use `pnpm mesh apps/file-manager/mesh.yaml --serve apps/file-manager/dist --replay` (the file-manager must have been built). The replay API itself (`@ux-app-patterns/runner`) needs only an executor and the artifact.
 
 Each relationship identifies its modeled source and recognized destination, with pre- and post-observations and actual physical steps. Move kinds are platform-neutral (including focus moves), activation uses the concrete modality profile, and MutationStep carries the actual input value. The search Pending observation is required while input is being performed or immediately afterwards; the subsequent ApplicationTransition has no input. Ambiguous targets are refused, not re-selected. Indistinguishable custom-locator tiles remain a live-only demonstration; an explicitly unique CustomLocator can be executed from JSON.
 

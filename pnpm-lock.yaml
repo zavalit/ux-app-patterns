@@ -189,6 +189,24 @@ importers:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.61.0)
 
+  packages/cli:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../executor-playwright
+      '@ux-app-patterns/focus':
+        specifier: workspace:*
+        version: link:../focus
+      '@ux-app-patterns/host':
+        specifier: workspace:*
+        version: link:../host
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../model-ujg
+
   packages/design-system:
     dependencies:
       svelte:
