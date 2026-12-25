@@ -7,6 +7,7 @@ import type {
   BoundExecutorCheck,
   CanonicalMaterialiserPlugin,
   CheckProviderPlugin,
+  CheckResult,
   Client,
   ClientPlugin,
   ExecutionStep,
@@ -153,6 +154,10 @@ export type Run = Readonly<{
   caseId?: string;
   executor: string;
   inputMode: Id;
+  /** The ids of the checks this journey declares; each of them has to run. */
+  checks: readonly string[];
+  /** The status every check of this journey has to report; `failed` belongs to a deliberately defective application. */
+  expectedChecks: CheckResult["status"];
   execute(
     record: (step: ExecutionStep) => void | Promise<void>,
   ): Promise<string>;
@@ -161,6 +166,29 @@ export type Run = Readonly<{
   ): Promise<Materialisation>;
   verify(materialisation: Materialisation): Promise<MaterialisationResult>;
 }>;
+
+/** Says how `results` differ from what the suite expects of `run`; empty when they agree. */
+export function unexpectedChecks(
+  run: Pick<Run, "checks" | "expectedChecks">,
+  results: readonly CheckResult[],
+): readonly string[] {
+  // Later results of one check are numbered: `id`, `id#2`, ...
+  const missing = run.checks
+    .filter(
+      (id) =>
+        !results.some(
+          ({ checkId }) => checkId === id || checkId.startsWith(`${id}#`),
+        ),
+    )
+    .map((id) => `${id} never ran, expected ${run.expectedChecks}`);
+  const different = results
+    .filter(({ status }) => status !== run.expectedChecks)
+    .map(
+      ({ checkId, status, message }) =>
+        `${checkId} ${status}, expected ${run.expectedChecks}${message ? `: ${message}` : ""}`,
+    );
+  return [...missing, ...different];
+}
 
 function parseExecutor(
   name: string,
@@ -332,6 +360,20 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         matSection.end();
       }
 
+      let expectedChecks: CheckResult["status"] = "passed";
+      if (journeySection.has("expectedChecks")) {
+        const expected = journeySection.text("expectedChecks");
+        if (expected !== "passed" && expected !== "failed")
+          throw new Error(
+            `Journey ${journeyId}: expectedChecks must be passed or failed, got ${expected}`,
+          );
+        if (!journeySection.has("checks"))
+          throw new Error(
+            `Journey ${journeyId} sets expectedChecks but declares no checks`,
+          );
+        expectedChecks = expected;
+      }
+
       const boundChecks: BoundCheck[] = [];
       const executorChecks: BoundExecutorCheck[] = [];
       if (journeySection.has("checks")) {
@@ -399,6 +441,8 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           ...(item.caseId !== undefined && { caseId: item.caseId }),
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
+          checks: boundChecks.map(({ id }) => id),
+          expectedChecks,
           execute: (record) => item.execute(executor, record),
           materialise: (record) => item.materialise(executor, record),
           verify: (materialisation) => {

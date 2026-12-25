@@ -1,1 +1,6 @@
-export { loadSuite, type Registry, type Run } from "./suite.ts";
+export {
+  loadSuite,
+  unexpectedChecks,
+  type Registry,
+  type Run,
+} from "./suite.ts";

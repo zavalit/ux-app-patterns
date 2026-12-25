@@ -3,14 +3,19 @@ import { resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Materialisation } from "@ux-app-patterns/execution-model";
-import { loadSuite, type Registry, type Run } from "@ux-app-patterns/host";
-import { registry as workspaceRegistry } from "../../host/fixtures/registry.ts";
+import type {
+  CheckResult,
+  Materialisation,
+} from "@ux-app-patterns/execution-model";
+import {
+  loadSuite,
+  unexpectedChecks,
+  type Registry,
+  type Run,
+} from "@ux-app-patterns/host";
 import { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
 
 export { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
-
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 function sanitizeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
@@ -56,8 +61,7 @@ async function loadRegistry(
   pluginPaths: readonly string[],
   cwd: string,
 ): Promise<Registry> {
-  if (!pluginPaths.length) return workspaceRegistry;
-  const merged: Record<string, Registry[string]> = { ...workspaceRegistry };
+  const merged: Record<string, Registry[string]> = {};
   for (const specifier of pluginPaths) {
     const target = pathToFileURL(resolve(cwd, specifier)).href;
     const loaded = (await import(target)) as Record<string, unknown>;
@@ -75,10 +79,18 @@ async function loadRegistry(
 async function startStaticServer(
   serveDir: string,
 ): Promise<Readonly<{ address: string; stop: () => void }>> {
-  const sirvBin = resolve(repoRoot, "node_modules/.bin/sirv");
-  const server: ChildProcess = spawn(sirvBin, [serveDir, "--port", "4520"], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  const server: ChildProcess = spawn(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL("bin.js", import.meta.resolve("sirv-cli/package.json")),
+      ),
+      serveDir,
+      "--port",
+      "4520",
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
   const stop = () => {
     if (!server.killed) server.kill();
   };
@@ -101,6 +113,102 @@ async function startStaticServer(
 function formatRunHeader(run: Run): string {
   const suffix = run.caseId ? ` [${run.caseId}]` : "";
   return `${run.test} / ${run.journey} (${run.executor} · ${run.inputMode})${suffix}`;
+}
+
+function formatCheck(run: Run, check: CheckResult): string {
+  const expected =
+    check.status === "failed" && run.expectedChecks === "failed"
+      ? " as expected"
+      : "";
+  return `   check ${check.checkId} (${check.kind}): ${check.status}${expected}${check.message ? ` — ${check.message}` : ""}`;
+}
+
+/** Performs every run, then rejects if any could not be completed or a check reported something else than its suite expects. */
+export async function performRuns(
+  runs: readonly Run[],
+  options: Readonly<{
+    materialise: boolean;
+    replay: boolean;
+    outDir: string;
+    pauseMs: number;
+  }>,
+): Promise<void> {
+  const { materialise, replay, outDir, pauseMs } = options;
+  if (materialise) mkdirSync(outDir, { recursive: true });
+  const problems: string[] = [];
+
+  const conclude = (
+    run: Run,
+    results: readonly CheckResult[],
+    reason: string,
+  ) => {
+    const unexpected = unexpectedChecks(run, results);
+    if (!unexpected.length) {
+      console.log(`✓ ${reason}`);
+      return;
+    }
+    for (const problem of unexpected) console.log(`✗ ${problem}`);
+    problems.push(formatRunHeader(run));
+  };
+
+  const perform = async (run: Run) => {
+    if (!materialise && !replay) {
+      const results: CheckResult[] = [];
+      const reason = await run.execute(async (step) => {
+        console.log(step.trace());
+        for (const check of step.checks ?? []) {
+          console.log(formatCheck(run, check));
+          results.push(check);
+        }
+        if (pauseMs > 0) await pause(pauseMs);
+      });
+      conclude(run, results, reason);
+      return;
+    }
+
+    const artifactPath = resolve(outDir, artifactFileName(run));
+    if (materialise) {
+      const materialisation = await run.materialise((step) => {
+        console.log(step.trace());
+      });
+      writeFileSync(
+        artifactPath,
+        JSON.stringify(materialisation, null, 2) + "\n",
+      );
+      console.log(`Materialised ${artifactPath}`);
+    }
+
+    if (replay) {
+      if (!existsSync(artifactPath)) {
+        throw new Error(
+          `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
+        );
+      }
+      const materialisation = JSON.parse(
+        readFileSync(artifactPath, "utf8"),
+      ) as Materialisation;
+      const { checks, ...result } = await run.verify(materialisation);
+      for (const check of checks) console.log(formatCheck(run, check));
+      console.log("Replay completed", result);
+      conclude(run, checks, "Replayed");
+    }
+  };
+
+  for (const run of runs) {
+    console.log(`\n── ${formatRunHeader(run)}`);
+    try {
+      await perform(run);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.log(`✗ ${message}`);
+      problems.push(`${formatRunHeader(run)}: ${message}`);
+    }
+  }
+
+  if (problems.length)
+    throw new Error(
+      `\n${problems.length} of ${runs.length} runs failed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
+    );
 }
 
 export async function runCli(
@@ -143,56 +251,13 @@ export async function runCli(
       return;
     }
 
-    const outDir = resolve(cwd, options.outDir);
-    if (options.materialise) mkdirSync(outDir, { recursive: true });
-
     const isHeaded = process.env.HEADLESS === "false";
-    const pauseMs = options.pauseMs ?? (isHeaded ? 700 : 0);
-    const liveMode = !options.materialise && !options.replay;
-
-    for (const run of runs) {
-      console.log(`\n── ${formatRunHeader(run)}`);
-      if (liveMode) {
-        const reason = await run.execute(async (step) => {
-          console.log(step.trace());
-          if (step.checks?.length) {
-            for (const check of step.checks) {
-              console.log(
-                `   check ${check.checkId} (${check.kind}): ${check.status}${check.message ? ` — ${check.message}` : ""}`,
-              );
-            }
-          }
-          if (pauseMs > 0) await pause(pauseMs);
-        });
-        console.log(`✓ ${reason}`);
-        continue;
-      }
-
-      const artifactPath = resolve(outDir, artifactFileName(run));
-      if (options.materialise) {
-        const materialisation = await run.materialise((step) => {
-          console.log(step.trace());
-        });
-        writeFileSync(
-          artifactPath,
-          JSON.stringify(materialisation, null, 2) + "\n",
-        );
-        console.log(`Materialised ${artifactPath}`);
-      }
-
-      if (options.replay) {
-        if (!existsSync(artifactPath)) {
-          throw new Error(
-            `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
-          );
-        }
-        const materialisation = JSON.parse(
-          readFileSync(artifactPath, "utf8"),
-        ) as Materialisation;
-        const result = await run.verify(materialisation);
-        console.log("Replay completed", result);
-      }
-    }
+    await performRuns(runs, {
+      materialise: options.materialise,
+      replay: options.replay,
+      outDir: resolve(cwd, options.outDir),
+      pauseMs: options.pauseMs ?? (isHeaded ? 700 : 0),
+    });
   } finally {
     stopServer?.();
     if (previousHeadless === undefined) delete process.env.HEADLESS;

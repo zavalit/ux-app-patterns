@@ -10,6 +10,10 @@ export function getStaticPaths() {
       params: { variant: "active-descendant" },
       props: { activeDescendant: true },
     },
+    {
+      params: { variant: "broken-focus-restore" },
+      props: { brokenFocusRestore: true },
+    },
   ] as const;
 }
 ---

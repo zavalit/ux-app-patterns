@@ -15,9 +15,17 @@ Use separate workspace packages to isolate independent concerns along a strict a
   - `./invocations` → `[model-ujg]`
   - `./restore` → `[model-ujg, execution-model]`
   - `./observer`, `./navigation-tree`, `./materialisation-fallback` → `[execution-model, executor-playwright/contract]`
+- `cli` → `[execution-model, host, sirv-cli]` — loads a suite through `host` and runs it; zero `model-ujg`, zero `executor-playwright`, zero `focus`. The components a suite names come from its own registry through `--plugins`.
 - `inspector` → dev-server-only, framework-agnostic tooling, never in builds or runner runs:
   - `./manifest` → `[model-ujg, execution-model]` — compiles model `ObservationBinding`s into portable locator manifests and exact source file lists; zero Astro, zero DOM
   - `./overlay` → `[execution-model, dom-accessibility-api]` — browser overlay; zero UJG, zero Astro
+
+### Examples Stay Outside Packages
+
+- Nothing in `packages/` or `tests/mesh` refers to an app in `apps/`: no path, model IRI, plugin, fixture or test.
+- A package's own tests use only that package and its DAG dependencies, and open no browser.
+- What tests an app, or tests packages by means of an app, lives in that app. An app's behaviour is declared in its `mesh.yaml` and model, not scripted.
+- `tests/mesh` holds only the boundary tests and the registry that maps component names to packages, which it uses only through their exports.
 
 ### Single-Responsibility Vocabulary & Execution Invariants
 
@@ -25,7 +33,7 @@ Use separate workspace packages to isolate independent concerns along a strict a
 - **`Expectation`** is the `execution-model` portable locator predicate (`opening`, `before`, `after`, `effect`).
 - **`Check`** is a concern-declared behavioral requirement persisted in `Materialisation` and verified by an `Observer`.
 - **No bare `policy`**: `canonical` (intended derivation from UI structure) and `fallback` (safe recovery) are separate contracts.
-- **Suite configuration**: one composite `inputMode` per executor (e.g. `default` = pointer + text-entry, `keyboard`, `touch` = tap + text-entry); singular `executor:` on journeys; direct in-place `use:` everywhere (no `model.extensions` table, no `modalitySelectors`, no `model.effects`, no hardcoded `"scenario"` or speculative resolver knobs).
+- **Suite configuration**: one composite `inputMode` per executor (e.g. `default` = pointer + text-entry, `keyboard`, `touch` = tap + text-entry); singular `executor:` on journeys; `expectedChecks: failed` on a journey only for a deliberately defective application, and every declared check has to run; direct in-place `use:` everywhere (no `model.extensions` table, no `modalitySelectors`, no `model.effects`, no hardcoded `"scenario"` or speculative resolver knobs).
 - **Authored/portable locators only in `execution-model`**: no `address` / `portable` / `project` / `NotPortable` / `Ref` / `RefQuery` or synthetic `urn:derived:accessible-object` locators.
 - **Minimal `PhysicalStep` targeting**: intermediate keyboard `MoveStep`s omit `target`; only the final `MoveStep` (or `ActivationStep` when 0 moves) carries the UJG-modeled target locator, failing closed if it does not resolve uniquely.
 - **Black-box execution**: normal runs (`runner` replaying a `Materialisation`) never inject `addInitScript`, `MutationObserver`, or `window.*` globals into the application under test; any needed runtime element identity stays out-of-band in the executor and is disposed on session close.
@@ -52,7 +60,7 @@ Use separate workspace packages to isolate independent concerns along a strict a
 
 ## Pre-Checkpoint Self-Audit
 
-Before any phase checkpoint or final handoff, verify every item (enforced mechanically by `packages/host/tests/boundaries.test.ts` where applicable):
+Before any phase checkpoint or final handoff, verify every item (enforced mechanically by `tests/mesh/boundaries.test.ts` where applicable):
 
 1. **Handle ownership**: Does any exported contract (`contract.ts`, `execution-model`) expose mutable/disposable runtime handles (`ElementHandle`, `Page`, `Browser`) instead of readonly data?
 2. **Mocking smell**: Did any unit test need `as never`, `as any`, or fake stubs of unrelated methods to construct a contract object?

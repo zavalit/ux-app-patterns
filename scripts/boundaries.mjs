@@ -5,7 +5,12 @@ import ts from "typescript";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const apps = await readdir(path.join(root, "apps"));
 const ds = "@ux-app-patterns/design-system";
-const inspector = "@ux-app-patterns/inspector";
+// Tooling and tests may use these; what an app ships may not, which the source check below enforces.
+const development = new Set(
+  ["inspector", "execution-model", "executor-playwright", "model-ujg"].map(
+    (name) => "@ux-app-patterns/" + name,
+  ),
+);
 const pkg = async (dir) =>
   JSON.parse(await readFile(path.join(dir, "package.json"), "utf8"));
 const design = path.join(root, "packages/design-system");
@@ -30,7 +35,7 @@ for (const dir of [
       (n) =>
         n.startsWith("@ux-app-patterns/") &&
         n !== ds &&
-        (dir === design || n !== inspector),
+        (dir === design || !development.has(n)),
     )
   )
     throw Error("Application dependency: " + dir);

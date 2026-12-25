@@ -12,10 +12,13 @@
     activeDescendant = false,
     declared = false,
     navigationTree = false,
+    brokenFocusRestore = false,
   }: {
     activeDescendant?: boolean;
     declared?: boolean;
     navigationTree?: boolean;
+    /** Deliberate defect: a closed dialog never gives focus back to its opener. */
+    brokenFocusRestore?: boolean;
   } = $props();
   let files = $state(freshFiles()),
     folders = $state([...initialFolders]),
@@ -271,6 +274,7 @@
     dialog.close();
     await tick();
     if (
+      !brokenFocusRestore &&
       invoker?.isConnected &&
       !(invoker instanceof HTMLButtonElement && invoker.disabled)
     )

@@ -1,19 +1,22 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import type { CheckResult } from "@ux-app-patterns/execution-model";
 import type { Run } from "@ux-app-patterns/host";
 import {
   artifactFileName,
   filterRuns,
   parseCliArgs,
+  performRuns,
   runCli,
 } from "../src/index.ts";
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
   const parsed = parseCliArgs([
-    "apps/file-manager/mesh.yaml",
+    "suites/mesh.yaml",
     "--materialise",
     "--replay",
     "--headed",
@@ -24,7 +27,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "--base-url",
     "http://localhost:4321/",
     "--serve",
-    "apps/file-manager/dist",
+    "suites/dist",
     "--test",
     "moved-file",
     "--test",
@@ -42,7 +45,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
   ]);
 
   assert.deepEqual(parsed, {
-    suite: "apps/file-manager/mesh.yaml",
+    suite: "suites/mesh.yaml",
     help: false,
     list: false,
     materialise: true,
@@ -51,7 +54,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     pauseMs: 250,
     outDir: "tmp/mats",
     baseUrl: "http://localhost:4321/",
-    serveDir: "apps/file-manager/dist",
+    serveDir: "suites/dist",
     tests: ["moved-file", "searched-file"],
     journeys: ["move"],
     executors: ["web-keyboard"],
@@ -103,6 +106,8 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     fields: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
   ): Run => ({
     ...fields,
+    checks: [],
+    expectedChecks: "passed",
     execute: () => Promise.resolve("ok"),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () => Promise.reject(new Error("unused")),
@@ -136,39 +141,125 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   );
 });
 
-test("runCli --list loads apps/file-manager/mesh.yaml without launching a browser", async () => {
-  const lines: string[] = [];
-  const originalLog = console.log;
-  console.log = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
+test("performRuns rejects after all runs when a run crashes or a check differs from what the suite expects", async () => {
+  const performed: string[] = [];
+  const run = (
+    name: string,
+    expectedChecks: CheckResult["status"],
+    status?: CheckResult["status"],
+    declared = true,
+  ): Run => {
+    const checks: CheckResult[] = status
+      ? [{ checkId: "check", kind: "kind", status }]
+      : [];
+    return {
+      test: name,
+      journey: "j",
+      executor: "e",
+      inputMode: "keyboard",
+      checks: declared ? ["check"] : [],
+      expectedChecks,
+      async execute(record) {
+        performed.push(name);
+        await record({
+          relationship: "r",
+          outcome: "entered",
+          checks,
+          trace: () => name,
+        });
+        return name;
+      },
+      materialise: () => Promise.reject(new Error("unused")),
+      verify: () => Promise.reject(new Error("unused")),
+    };
   };
+  const options = {
+    materialise: false,
+    replay: false,
+    outDir: "",
+    pauseMs: 0,
+  };
+  const originalLog = console.log;
+  console.log = () => {};
   try {
-    await runCli(
-      ["apps/file-manager/mesh.yaml", "--list", "--input-mode", "keyboard"],
-      repoRoot,
+    await performRuns(
+      [
+        run("undeclared", "passed", undefined, false),
+        run("regular", "passed", "passed"),
+        run("defect-detected", "failed", "failed"),
+      ],
+      options,
     );
+    performed.length = 0;
+    await assert.rejects(
+      performRuns(
+        [
+          {
+            ...run("crash", "passed"),
+            execute: () => Promise.reject(new Error("no way through")),
+          },
+          run("regression", "passed", "failed"),
+          run("defect-missed", "failed", "passed"),
+          run("never-checked", "passed"),
+          run("defect-unchecked", "failed"),
+          run("regular", "passed", "passed"),
+        ],
+        options,
+      ),
+      (error: Error) =>
+        /5 of 6 runs/.test(error.message) &&
+        /crash[^]*no way through[^]*regression[^]*defect-missed[^]*never-checked[^]*defect-unchecked/.test(
+          error.message,
+        ) &&
+        !/regular/.test(error.message),
+    );
+    assert.equal(performed.length, 5);
   } finally {
     console.log = originalLog;
   }
-
-  assert.equal(lines.length, 4);
-  assert.ok(lines.every((line) => line.includes("keyboard")));
 });
 
 test("runCli --replay fails with a clear message when artifacts do not exist", async () => {
-  await assert.rejects(
-    () =>
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    writeFileSync(
+      join(directory, "mesh.yaml"),
+      `
+kind: suite
+model: { use: test/model }
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver: { use: test/resolver }
+executors:
+  web:
+    use: test/executor
+    inputMode: default
+    client: { use: test/client }
+`,
+    );
+    await assert.rejects(
       runCli(
         [
-          "apps/file-manager/mesh.yaml",
+          "mesh.yaml",
+          "--plugins",
+          fileURLToPath(new URL("stub-registry.ts", import.meta.url)),
           "--replay",
-          "--test",
-          "unselected-file",
           "--out",
-          "/tmp/mesh-cli-missing-artifacts",
+          "artifacts",
         ],
-        repoRoot,
+        directory,
       ),
-    /Materialisation artifact not found:.*Run with --materialise first/,
-  );
+      /Materialisation artifact not found:.*t--j--default\.json.*Run with --materialise first/,
+    );
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
 });

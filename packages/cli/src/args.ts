@@ -41,7 +41,7 @@ Options:
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
   --base-url <url>        Override BASE_URL for suite interpolation
   --serve <dir>           Serve a static build directory locally and set BASE_URL
-  --plugins <module>      Additional plugin module exporting Registry (repeatable)
+  --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
   -h, --help              Show this help message`;
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
@@ -88,7 +88,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   if (positionals.length !== 1) {
     throw new Error(
       positionals.length === 0
-        ? "Missing path to a suite file (e.g. apps/file-manager/mesh.yaml)"
+        ? "Missing path to a suite file (e.g. path/to/mesh.yaml)"
         : `Expected one suite file, got: ${positionals.join(", ")}`,
     );
   }

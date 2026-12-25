@@ -33,4 +33,5 @@ export {
   type PlaywrightInputMode,
   type PlaywrightOptions,
 } from "./executor.ts";
+export { urlClientPlugin } from "./client.ts";
 export type { LocatorAdapter, LocatorAdapters } from "./locators.ts";

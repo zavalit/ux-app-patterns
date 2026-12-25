@@ -1,19 +1,60 @@
+// How a suite is composed from a registry, and what is refused before a session is opened.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { contract, type Plugin } from "@ux-app-patterns/execution-model";
-import { playwrightContract } from "@ux-app-patterns/executor-playwright";
-import { ujgModelContract } from "@ux-app-patterns/model-ujg";
-import { registry } from "../fixtures/registry.ts";
 import { loadSuite, type Registry } from "../src/index.ts";
-import { pathOf } from "./support.ts";
 
-const suite = readFileSync(
-  pathOf("../../../apps/file-manager/mesh.yaml"),
-  "utf8",
-).replaceAll("./model", pathOf("../../../apps/file-manager/model"));
+const modelContract = contract("test-model/v1");
+const platformContract = contract("test-platform/v1");
+const unused = () => Promise.reject(new Error("unused"));
+
+const registry: Registry = {
+  "test/model": {
+    kind: "model",
+    modelContract,
+    create: () => ({
+      modelContract,
+      prepare: ({ select }) => [
+        { entry: select, execute: unused, materialise: unused },
+      ],
+    }),
+  },
+  "test/resolver": { kind: "resolver", modelContract, create: () => ({}) },
+  "test/executor": {
+    kind: "executor",
+    platformContract,
+    supportedInputModes: ["default", "keyboard", "touch"],
+    create: ({ inputMode }) => ({ inputMode, withSession: unused }),
+  },
+  "test/client": {
+    kind: "client",
+    create: () => ({ urlOf: () => "http://localhost/" }),
+  },
+};
+
+const suite = `
+kind: suite
+model:
+  use: test/model
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver:
+          use: test/resolver
+executors:
+  web:
+    use: test/executor
+    inputMode: default
+    client:
+      use: test/client
+`;
 
 function load(text: string, customRegistry: Registry = registry) {
   const directory = mkdtempSync(join(tmpdir(), "host-suite-"));
@@ -27,19 +68,19 @@ function load(text: string, customRegistry: Registry = registry) {
 }
 
 test("a suite names its components directly in place, and a wrong name or setting fails closed", () => {
-  assert.equal(load(suite).length, 12);
+  assert.equal(load(suite).length, 1);
   const wrong = (from: string, to: string) => () =>
     load(suite.replace(from, to));
   assert.throws(
-    wrong("file-manager/rearrange", "file-manager/none"),
-    /no resolver file-manager\/none/,
+    wrong("use: test/resolver", "use: test/none"),
+    /no resolver test\/none/,
   );
-  assert.throws(
-    wrong("executor: web-default", "executer: web-default"),
-    /executor/,
-  );
+  assert.throws(wrong("executor: web", "executer: web"), /executor/);
   assert.throws(wrong("kind: suite", "kind: suite\nsteps: []"), /suite\.steps/);
-  assert.throws(wrong("unselected-file-in-contents", "x"), /no Scenario/);
+  assert.throws(
+    wrong("use: test/resolver", "use: test/client"),
+    /test\/client is a client, expected resolver/,
+  );
   assert.throws(
     wrong("inputMode: default", "inputMode: voice"),
     /unsupported inputMode voice/,
@@ -49,26 +90,26 @@ test("a suite names its components directly in place, and a wrong name or settin
 test("preflight enforces check id bindings, check kinds, observer inputMode, and platform contracts", () => {
   const provider: Plugin = {
     kind: "check-provider",
-    modelContract: ujgModelContract,
-    checkKind: "@ux-app-patterns/focus/restore",
+    modelContract,
+    checkKind: "test/kind",
     create: () => ({ checks: () => [] }),
   };
   const observer: Plugin = {
     kind: "observer",
-    platformContract: playwrightContract,
-    checkKind: "@ux-app-patterns/focus/restore",
+    platformContract,
+    checkKind: "test/kind",
     requiredInputModes: ["keyboard"],
     create: () => ({
       verify: async () => ({
-        checkId: "focus-restore",
-        kind: "@ux-app-patterns/focus/restore",
+        checkId: "returned",
+        kind: "test/kind",
         status: "passed",
       }),
     }),
   };
   const wrongKindObserver: Plugin = {
     ...observer,
-    checkKind: "@ux-app-patterns/other/check",
+    checkKind: "test/other-kind",
   };
   const wrongPlatformCanonical: Plugin = {
     kind: "canonical-materialiser",
@@ -77,17 +118,16 @@ test("preflight enforces check id bindings, check kinds, observer inputMode, and
   };
   const keyboardOnlyCanonical: Plugin = {
     kind: "canonical-materialiser",
-    platformContract: playwrightContract,
+    platformContract,
     requiredInputModes: ["keyboard"],
     create: () => ({}),
   };
   const keyboardOnlyFallback: Plugin = {
     kind: "fallback-materialiser",
-    platformContract: playwrightContract,
+    platformContract,
     requiredInputModes: ["keyboard"],
     create: () => ({}),
   };
-  const baseSource = pathOf("../../../apps/file-manager/model/model.yamlld");
   const testRegistry: Registry = {
     ...registry,
     "test/check-provider": provider,
@@ -105,29 +145,27 @@ test("preflight enforces check id bindings, check kinds, observer inputMode, and
   }) => `
 kind: suite
 model:
-  use: "@ux-app-patterns/model-ujg"
+  use: test/model
 tests:
   t:
     journeys:
       - id: j
-        source: ${baseSource}
-        select: urn:ux-app-patterns:file-manager:drive
+        source: model.yamlld
+        select: urn:journey
         executor: web
         resolver:
-          use: file-manager/cancel-neighbor-move
+          use: test/resolver
         ${opts.journeyMat ?? ""}
         checks:
-          - id: focus-restore
+          - id: returned
             use: test/check-provider
 executors:
   web:
-    use: "@ux-app-patterns/executor-playwright"
+    use: test/executor
     inputMode: ${opts.inputMode ?? "keyboard"}
     ${opts.executorChecks ?? ""}
     client:
-      use: file-manager-client
-      options:
-        baseURL: http://localhost:4520/
+      use: test/client
 `;
 
   // Valid keyboard + bound matching observer passes preflight.
@@ -135,11 +173,36 @@ executors:
     load(
       yamlWith({
         executorChecks:
-          "checks:\n      focus-restore:\n        observer: test/observer",
+          "checks:\n      returned:\n        observer: test/observer",
       }),
       testRegistry,
     ).length,
     1,
+  );
+
+  // Checks have to pass unless the journey says otherwise, in words the suite knows.
+  const withExpected = (setting: string) =>
+    yamlWith({
+      executorChecks:
+        "checks:\n      returned:\n        observer: test/observer",
+      journeyMat: setting,
+    });
+  assert.deepEqual(
+    ["", "expectedChecks: failed"].map(
+      (setting) => load(withExpected(setting), testRegistry)[0]?.expectedChecks,
+    ),
+    ["passed", "failed"],
+  );
+  assert.throws(
+    () => load(withExpected("expectedChecks: broken"), testRegistry),
+    /must be passed or failed, got broken/,
+  );
+  assert.throws(
+    () =>
+      load(
+        suite.replace("resolver:", "expectedChecks: failed\n        resolver:"),
+      ),
+    /declares no checks/,
   );
 
   // Unbound check id on executor fails closed.
@@ -155,7 +218,7 @@ executors:
         yamlWith({
           inputMode: "default",
           executorChecks:
-            "checks:\n      focus-restore:\n        observer: test/observer",
+            "checks:\n      returned:\n        observer: test/observer",
         }),
         testRegistry,
       ),
@@ -168,7 +231,7 @@ executors:
       load(
         yamlWith({
           executorChecks:
-            "checks:\n      focus-restore:\n        observer: test/wrong-kind-observer",
+            "checks:\n      returned:\n        observer: test/wrong-kind-observer",
         }),
         testRegistry,
       ),
@@ -181,7 +244,7 @@ executors:
       load(
         yamlWith({
           executorChecks:
-            "checks:\n      focus-restore:\n        observer: test/observer",
+            "checks:\n      returned:\n        observer: test/observer",
           journeyMat:
             "materialisation:\n          canonical: test/wrong-canonical",
         }),
@@ -194,25 +257,23 @@ executors:
   const noCheckYaml = (inputMode: string, journeyMat: string) => `
 kind: suite
 model:
-  use: "@ux-app-patterns/model-ujg"
+  use: test/model
 tests:
   t:
     journeys:
       - id: j
-        source: ${baseSource}
-        select: urn:ux-app-patterns:file-manager:drive
+        source: model.yamlld
+        select: urn:journey
         executor: web
         resolver:
-          use: file-manager/cancel-neighbor-move
+          use: test/resolver
         ${journeyMat}
 executors:
   web:
-    use: "@ux-app-patterns/executor-playwright"
+    use: test/executor
     inputMode: ${inputMode}
     client:
-      use: file-manager-client
-      options:
-        baseURL: http://localhost:4520/
+      use: test/client
 `;
   assert.throws(
     () =>

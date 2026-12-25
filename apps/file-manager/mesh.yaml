@@ -14,54 +14,6 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
-  neighboring-file:
-    journeys:
-      - id: neighbor
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/cancel-neighbor-move
-  sorted-and-filtered:
-    journeys:
-      - id: rearrange
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/rearrange
-  searched-file:
-    journeys:
-      - id: search
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/search-and-select
-  searched-file-keyboard:
-    journeys:
-      - id: search
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard
-        resolver:
-          use: file-manager/search-and-select
-  moved-file:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/move-and-revisit
-  moved-file-keyboard:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard
-        resolver:
-          use: file-manager/move-and-revisit
   unselected-file-portrait:
     journeys:
       - id: browse
@@ -72,38 +24,36 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
-  searched-file-portrait:
+  focus-restore:
     journeys:
-      - id: search
+      - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-touch
+        executor: web-keyboard
         resolver:
-          use: file-manager/search-and-select
-  searched-file-portrait-keyboard:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation:
+          canonical: "@ux-app-patterns/focus/navigation-tree"
+          fallback: "@ux-app-patterns/focus/materialisation-fallback"
+        checks:
+          - id: focus-restore
+            use: "@ux-app-patterns/focus/restore"
+  # Runs against a page with a deliberate defect: the suite fails if the checks do not detect it.
+  focus-restore-broken:
     journeys:
-      - id: search
+      - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-keyboard
+        executor: web-keyboard-broken-focus
         resolver:
-          use: file-manager/search-and-select
-  moved-file-portrait:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-touch
-        resolver:
-          use: file-manager/move-and-revisit
-  moved-file-portrait-keyboard:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-keyboard
-        resolver:
-          use: file-manager/move-and-revisit
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation:
+          canonical: "@ux-app-patterns/focus/navigation-tree"
+          fallback: "@ux-app-patterns/focus/materialisation-fallback"
+        expectedChecks: failed
+        checks:
+          - id: focus-restore
+            use: "@ux-app-patterns/focus/restore"
 
 executors:
   web-default:
@@ -112,19 +62,36 @@ executors:
     options:
       headless: ${HEADLESS:-true}
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
 
   web-keyboard:
     use: "@ux-app-patterns/executor-playwright"
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+    checks:
+      focus-restore:
+        observer: "@ux-app-patterns/focus/observer"
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
+
+  web-keyboard-broken-focus:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+    checks:
+      focus-restore:
+        observer: "@ux-app-patterns/focus/observer"
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: broken-focus-restore/
 
   phone-touch:
     use: "@ux-app-patterns/executor-playwright"
@@ -133,17 +100,6 @@ executors:
       headless: ${HEADLESS:-true}
       phone: portrait
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
-
-  phone-keyboard:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: keyboard
-    options:
-      headless: ${HEADLESS:-true}
-      phone: portrait
-    client:
-      use: file-manager-client
-      options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}

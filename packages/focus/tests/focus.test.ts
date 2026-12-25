@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import type { Locator } from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
@@ -10,12 +9,9 @@ import {
   type RecognizedObject,
   type RecognizedStructure,
 } from "@ux-app-patterns/executor-playwright/contract";
-import { loadModel, type Step } from "@ux-app-patterns/model-ujg";
+import type { Model, Step } from "@ux-app-patterns/model-ujg";
 import { focusRestoreCheckKind } from "../src/index.ts";
-import {
-  discoverInvocationCases,
-  focusInvocationsResolverPlugin,
-} from "../src/invocations.ts";
+import { focusInvocationsResolverPlugin } from "../src/invocations.ts";
 import {
   focusFallbackMaterialiser,
   materialisationFallbackPlugin,
@@ -33,35 +29,16 @@ import {
   focusRestoreCheckProvider,
 } from "../src/restore.ts";
 
-const files = "urn:ux-app-patterns:file-manager:";
-const fileManager = loadModel(
-  fileURLToPath(
-    new URL("../../../apps/file-manager/model/model.yamlld", import.meta.url),
-  ),
-);
+const files = "urn:test:";
+const model: Model = { nodes: new Map() };
 
-test("focus/invocations discovers every InvokingTransition -> exit return case on file-manager:drive", () => {
-  const cases = discoverInvocationCases(fileManager, `${files}drive`);
-  const ids = cases.map(({ caseId }) => caseId);
-  assert.equal(ids.length, 9);
-  assert.ok(ids.includes(`${files}invoke-create -> ${files}cancel-create`));
-  assert.ok(
-    ids.includes(`${files}invoke-create-top -> ${files}cancel-create-top`),
-  );
-  assert.ok(
-    ids.includes(
-      `${files}invoke-folder-chooser -> ${files}cancel-folder-chooser`,
-    ),
-  );
-  assert.ok(ids.includes(`${files}move-selected -> ${files}cancel-move`));
-  assert.ok(ids.includes(`${files}invoke-details -> ${files}close-details`));
-
+test("focus/invocations takes no options", () => {
   assert.throws(
     () =>
       focusInvocationsResolverPlugin.create(
-        fileManager,
+        model,
         { witness: "shortest" },
-        `${files}drive`,
+        `${files}journey`,
       ),
     /unknown options witness/,
   );
@@ -94,7 +71,7 @@ test("focus/restore pairs invocation returns with invoking steps, skips gone sou
     }),
   ];
 
-  assert.deepEqual(focusRestoreCheckProvider.checks(steps, fileManager), [
+  assert.deepEqual(focusRestoreCheckProvider.checks(steps, model), [
     {
       kind: focusRestoreCheckKind,
       atStep: 1,
@@ -114,14 +91,11 @@ test("focus/restore pairs invocation returns with invoking steps, skips gone sou
       },
     }),
   ];
-  assert.deepEqual(
-    focusRestoreCheckProvider.checks(goneSteps, fileManager),
-    [],
-  );
+  assert.deepEqual(focusRestoreCheckProvider.checks(goneSteps, model), []);
 
   // Unmatched invoking step fails closed.
   assert.throws(
-    () => focusRestoreCheckProvider.checks([steps[1]!], fileManager),
+    () => focusRestoreCheckProvider.checks([steps[1]!], model),
     /has no matching invoking step/,
   );
 

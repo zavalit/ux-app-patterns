@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { urlClientPlugin } from "../src/client.ts";
 import {
   playwrightExecutor,
   playwrightExecutorPlugin,
@@ -21,6 +22,22 @@ function tsFilesOf(dir: string): string[] {
   }
   return result;
 }
+
+test("the url client opens the configured address and refuses anything else", () => {
+  const urlOf = (options: Record<string, unknown>) =>
+    urlClientPlugin.create(options).urlOf("urn:entry");
+  assert.equal(urlOf({ url: "http://localhost:1" }), "http://localhost:1/");
+  assert.equal(
+    urlOf({ url: "http://localhost:1", path: "variant/" }),
+    "http://localhost:1/variant/",
+  );
+  assert.throws(() => urlOf({}), /url is required/);
+  assert.throws(() => urlOf({ url: "" }), /url must be a non-empty string/);
+  assert.throws(
+    () => urlOf({ url: "http://localhost:1", variant: "x" }),
+    /unknown options variant/,
+  );
+});
 
 test("canonicalKey produces identical keys regardless of nested property order", () => {
   const first = {

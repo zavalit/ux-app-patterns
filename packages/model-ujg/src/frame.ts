@@ -422,13 +422,22 @@ export function resolveStructural(
   ).map((branch) => splice(frame, unresolved, branch.items, branch.next));
 }
 
-/** Order-invariant structural key for deduplicating Frames during graph search. */
+/**
+ * Order-invariant structural key for deduplicating Frames during graph search.
+ * An invocation counts with its Transition and invoking State, because they decide what its return resumes.
+ * An unresolved entry counts with its JourneyEntry, because that decides which child entries it can establish.
+ * Occurrence ids and step indexes stay out, because they differ between structurally equal Frames.
+ */
 export function frameKey(frame: Frame): string {
+  const originOf = (item: Occurrence) =>
+    item.invocation
+      ? `${item.invokedBy?.invocation ?? ""}@${item.parent ? stayOf(frame, item.parent).vertex : ""}`
+      : "";
   const parts = frame.items
     .map((item) =>
       isStay(item)
-        ? `s:${item.journey}:${item.vertex}:${item.invocation ? "i" : ""}`
-        : `u:${item.journey}:${item.collection}:${item.invocation ? "i" : ""}`,
+        ? `s:${item.journey}:${item.vertex}:${originOf(item)}`
+        : `u:${item.journey}:${item.collection}:${item.entry}:${originOf(item)}`,
     )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return JSON.stringify(parts);

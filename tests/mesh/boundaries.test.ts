@@ -4,7 +4,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const packagesDir = fileURLToPath(new URL("../../", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+const packagesDir = path.join(repoRoot, "packages");
 
 /** Target acyclic dependency DAG (AGENTS.md). */
 const targetDAG: Readonly<Record<string, readonly string[]>> = {
@@ -21,6 +22,11 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
     "@ux-app-patterns/execution-model",
     "@ux-app-patterns/model-ujg",
     "dom-accessibility-api",
+  ],
+  cli: [
+    "@ux-app-patterns/execution-model",
+    "@ux-app-patterns/host",
+    "sirv-cli",
   ],
 };
 
@@ -123,6 +129,131 @@ function specifiersOf(source: string): string[] {
     (match) => match[1]!,
   );
 }
+
+/** Every file a package owns, without what is installed or generated. */
+function ownFilesOf(dir: string): string[] {
+  const skipped = ["node_modules", "dist", "generated", "test-results"];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (!entry.isDirectory()) return [full];
+    return skipped.includes(entry.name) || entry.name.startsWith(".")
+      ? []
+      : ownFilesOf(full);
+  });
+}
+
+const directoriesIn = (dir: string) =>
+  readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map(({ name }) => name);
+
+test("packages and tests/mesh know no example: neither its path, its model, its package nor a file of its own", () => {
+  const apps = directoriesIn(path.join(repoRoot, "apps"));
+  assert.ok(apps.length);
+  const names = apps.join("|");
+  const example = `\\bapps/|urn:ux-app-patterns:(?:${names}):|@ux-app-patterns/(?:${names})\\b|["'\`](?:${names})/`;
+  const mentions = (dir: string, forbidden: RegExp) =>
+    ownFilesOf(dir).flatMap((file) => {
+      const relative = path.relative(repoRoot, file);
+      if (apps.some((app) => path.basename(file).startsWith(`${app}.`)))
+        return [`${relative} is named after an example`];
+      if (
+        !/\.(?:[cm]?[jt]s|json|ya?mlld|ya?ml|svelte|astro|css|html|md)$/.test(
+          file,
+        )
+      )
+        return [];
+      const [found] = forbidden.exec(readFileSync(file, "utf8")) ?? [];
+      return found ? [`${relative} refers to ${found}`] : [];
+    });
+  assert.deepEqual(
+    [
+      ...mentions(packagesDir, new RegExp(`${example}|\\btests/mesh\\b`)),
+      ...mentions(path.join(repoRoot, "tests/mesh"), new RegExp(example)),
+    ],
+    [],
+  );
+});
+
+test("tests/mesh uses packages only through their exports", () => {
+  const meshDir = path.join(repoRoot, "tests/mesh");
+  const violations = ownFilesOf(meshDir)
+    .filter((file) => file.endsWith(".ts"))
+    .flatMap((file) =>
+      specifiersOf(readFileSync(file, "utf8"))
+        .filter(
+          (specifier) =>
+            specifier.startsWith(".") &&
+            !path
+              .resolve(path.dirname(file), specifier)
+              .startsWith(meshDir + path.sep),
+        )
+        .map(
+          (specifier) =>
+            `${path.relative(repoRoot, file)} imports ${specifier}`,
+        ),
+    );
+  assert.deepEqual(violations, []);
+});
+
+test("packages hold no browser tests", () => {
+  const violations = ownFilesOf(packagesDir)
+    .filter((file) =>
+      /\.spec\.[jt]s$|^playwright\.config\./.test(path.basename(file)),
+    )
+    .map((file) => path.relative(packagesDir, file));
+  assert.deepEqual(violations, []);
+});
+
+test("every package is governed, and its manifest and tests depend on nothing beyond the DAG", () => {
+  const packageName = (specifier: string) =>
+    specifier
+      .split("/")
+      .slice(0, specifier.startsWith("@") ? 2 : 1)
+      .join("/");
+  const governed: Readonly<Record<string, readonly string[]>> = {
+    ...targetDAG,
+    focus: Object.values(focusSubpathAllowed).flat(),
+  };
+  // The design system is governed by scripts/boundaries.mjs.
+  assert.deepEqual(
+    directoriesIn(packagesDir)
+      .filter((name) => name !== "design-system")
+      .sort(),
+    Object.keys(governed).sort(),
+  );
+
+  const violations: string[] = [];
+  for (const [pkg, target] of Object.entries(governed)) {
+    const root = path.join(packagesDir, pkg);
+    const allowed = new Set(target.map(packageName));
+    const manifest = JSON.parse(
+      readFileSync(path.join(root, "package.json"), "utf8"),
+    ) as Record<string, Record<string, string> | undefined>;
+    for (const name of Object.keys({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.peerDependencies,
+    }))
+      if (!allowed.has(name)) violations.push(`${pkg} depends on ${name}`);
+
+    const testsDir = path.join(root, "tests");
+    if (!existsSync(testsDir)) continue;
+    for (const file of tsFilesOf(testsDir)) {
+      const relative = path.relative(packagesDir, file);
+      for (const specifier of specifiersOf(readFileSync(file, "utf8"))) {
+        if (specifier.startsWith("node:")) continue;
+        const inside = specifier.startsWith(".")
+          ? path
+              .resolve(path.dirname(file), specifier)
+              .startsWith(root + path.sep)
+          : target.includes(specifier);
+        if (!inside) violations.push(`${relative} imports ${specifier}`);
+      }
+    }
+  }
+  assert.deepEqual(violations, []);
+});
 
 test("packages form a strict acyclic dependency DAG", () => {
   const violations: string[] = [];
@@ -235,6 +366,7 @@ test("executor-playwright exposes no focus-verification contracts and contract m
     "focus",
     "host",
     "inspector",
+    "cli",
   ];
   for (const pkg of corePackages) {
     const contractFile = path.join(packagesDir, pkg, "src", "contract.ts");
@@ -250,12 +382,8 @@ test("executor-playwright exposes no focus-verification contracts and contract m
         );
     }
 
-    // No non-browser package (except host, whose fixtures/tests wire executor-playwright source) may enable DOM globals.
-    if (
-      pkg !== "executor-playwright" &&
-      pkg !== "host" &&
-      pkg !== "inspector"
-    ) {
+    // No non-browser package may enable DOM globals.
+    if (pkg !== "executor-playwright" && pkg !== "inspector") {
       const tsconfig = path.join(packagesDir, pkg, "tsconfig.json");
       if (existsSync(tsconfig) && /"DOM"/.test(readFileSync(tsconfig, "utf8")))
         violations.push(`${pkg}/tsconfig.json enables browser DOM globals`);

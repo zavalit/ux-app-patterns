@@ -13,8 +13,8 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023"],
     "types": ["node"]
   },
-  "include": ["src", "fixtures", "tests", "playwright.config.ts"]
+  "include": ["src", "tests"]
 }
