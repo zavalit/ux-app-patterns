@@ -32,6 +32,18 @@ pnpm mesh:file-manager --headed --test unselected-file
 
 `pnpm mesh --help` lists all options.
 
+### Run it on Linux and Windows too
+
+A run on macOS alone is not enough. The suite also has to run on Linux and on Windows, because the open list of a native select differs: on macOS it is a system menu that gets no keys from Playwright, so choosing an option in the open list by keyboard can only be tested on the other two.
+
+| Platform | State                                                                                        |
+| -------- | -------------------------------------------------------------------------------------------- |
+| macOS    | The whole suite runs. An option that one letter does not reach is red by keyboard            |
+| Linux    | Only `search-then-filter-keyboard` and `sort-within-media-keyboard` have been run, both pass |
+| Windows  | Not run yet                                                                                  |
+
+No CI does this yet, and the commands above have not been tried on Windows.
+
 ## Test suite
 
 [mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: [tests/mesh/registry.ts](../../tests/mesh/registry.ts) only maps component names to packages. A resolver finds the way through the Graph:
@@ -53,7 +65,7 @@ The Scenario says what the user intends, the client of the suite says what is en
 
 Their `-broken` entries run the same Scenarios on the defective routes, so they have to be red.
 
-Both also run by keyboard and by touch, as `-keyboard` and `-touch`. Scenario, model and values are the same. Only the executor differs, and the keyboard entries name how the route is derived. By pointer and touch, the option of a select is set directly after the control is activated, because the browser's own list is not part of the page. By keyboard, the control is reached with Tab, and the name of the option is typed until it is chosen.
+Both also run by keyboard and by touch, as `-keyboard` and `-touch`. Scenario, model and values are the same. Only the executor differs, and the keyboard entries name how the route is derived. By pointer and touch, the option of a select is set directly after the control is activated, because the browser's own list is not part of the page. By keyboard, the control is reached with Tab. Then a letter chooses the option if it leads there at once, as `T` and `Z` do here. Otherwise the list is opened, walked and committed, so that the page is told of one choice only. The latter [cannot be tested on macOS](#run-it-on-linux-and-windows-too).
 
 **One value for each transition:** a client binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
 

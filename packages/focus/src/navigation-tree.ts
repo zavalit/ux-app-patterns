@@ -220,19 +220,23 @@ export const navigationTreeMaterialiser: Required<PlaywrightCanonicalMaterialise
               start.kind === "object" ? start.object : undefined,
             );
       if (moves.kind === "unknown") return moves;
-      const steps = buildPhysicalSteps(
+      const built = buildPhysicalSteps(
         moves.moveKinds.map((kind) => moveKeys[kind].key),
         target,
         targetLocators,
         intent,
       );
-      if (intent.kind === "reach" && steps.length === 0) {
+      if (
+        intent.kind === "reach" &&
+        built.kind === "steps" &&
+        !built.steps.length
+      ) {
         return {
           kind: "unknown",
           reason: `${describeObject(target)} is already the expected start, so no reach move can be derived`,
         };
       }
-      return { kind: "steps", steps };
+      return built;
     },
 
     startAfter(

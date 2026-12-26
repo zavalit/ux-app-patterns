@@ -51,14 +51,18 @@ export type PlaywrightObserver = Readonly<{
  * All that the keyboard executor can do. Which key it is and what it means is known only to the materialiser.
  * `focus: "moves"`: the key only moves the focus, onto `target` when there is one.
  * `focus: "at"`: the focus has to be at `target` before. Without `focus`, `target` only has to be there.
- * `type`: replaces the text of a text control, or chooses the option of a select that has this name.
+ * `chooses`: after the key, `target` is a select in which the option of this name is chosen.
  * A press that does not only move the focus may take the transition, so no fallback follows it.
  */
 export type PlaywrightKeyboardStep = (
   | Readonly<{
       kind: "press";
       target?: readonly Locator[];
-      params: Readonly<{ key: string; focus?: "moves" | "at" }>;
+      params: Readonly<{
+        key: string;
+        focus?: "moves" | "at";
+        chooses?: string;
+      }>;
     }>
   | Readonly<{
       kind: "type";
@@ -87,6 +91,13 @@ export const compositeWidgetRoles: ReadonlySet<string> = new Set(
   Object.values(compositeContainers).flat(),
 );
 
+/** An option that a select shows in its list. */
+export type RecognizedOption = Readonly<{
+  name: string;
+  chosen: boolean;
+  disabled: boolean;
+}>;
+
 /** One recognized object on the page that a user can be at or act on. */
 export type RecognizedObject = Readonly<{
   /** Stable key within a single document lifecycle. */
@@ -98,6 +109,8 @@ export type RecognizedObject = Readonly<{
    * `missing`: control left unfocusable. `none`: not a control.
    */
   focus: "stop" | "programmatic" | "missing" | "none";
+  /** Only for a native select that opens a list to choose one option from, in the order of that list. */
+  options?: readonly RecognizedOption[];
 }>;
 
 /** A recognized composite widget whose items are ordered in document order. */

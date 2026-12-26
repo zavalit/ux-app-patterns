@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Locator } from "@ux-app-patterns/execution-model";
 import { urlClientPlugin } from "../src/client.ts";
 import {
   playwrightExecutor,
@@ -234,6 +235,16 @@ test("a saved keyboard step is refused when it says anything that the executor d
   assert.throws(press({ key: "Tab", focsu: "moves" }), /setting focsu/);
   assert.throws(press({ key: "Enter", focus: "at" }), /Missing target/);
   assert.throws(press({}), /Missing key/);
+  const target: readonly Locator[] = [];
+  const choosing = { key: "Enter", focus: "at", chooses: "Apricot" };
+  const choice = { kind: "press", target, params: choosing };
+  assert.deepEqual(keyboardStepOf(choice), choice);
+  assert.throws(press(choosing), /Missing target that has the option/);
+  for (const [wrong, reason] of [
+    [{ ...choosing, chooses: 3 }, /chooses has to name an option/],
+    [{ key: "Enter", chooses: "Apricot" }, /has to have the focus/],
+  ] as const)
+    assert.throws(() => keyboardStepOf({ ...choice, params: wrong }), reason);
   assert.throws(
     () => keyboardStepOf({ kind: "type", params: { text: "a", key: "b" } }),
     /setting key/,

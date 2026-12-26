@@ -6,6 +6,7 @@ import {
   compositeContainers,
   compositeWidgetRoles,
   type RecognizedObject,
+  type RecognizedOption,
   type RecognizedStop,
   type RecognizedStructure,
   type RecognizedSurface,
@@ -157,13 +158,26 @@ const readPage = ({
       }
       return "";
     },
+    optionsOf(el: Element): readonly RecognizedOption[] | undefined {
+      if (!(el instanceof HTMLSelectElement) || el.multiple || el.size > 1)
+        return undefined;
+      return [...el.options]
+        .filter((option) => getComputedStyle(option).display !== "none")
+        .map((option) => ({
+          name: option.label,
+          chosen: option.selected,
+          disabled: option.matches(":disabled"),
+        }));
+    },
     describe(el: Element): RecognizedObject {
       const role = dom.roleOf(el);
+      const options = dom.optionsOf(el);
       return {
         key: dom.keyOf(el),
         role,
         name: dom.nameOf(el, role),
         focus: dom.focusOf(el, role),
+        ...(options && { options }),
       };
     },
     visit(el: Element, within: readonly string[]): void {
@@ -230,11 +244,13 @@ const objectOf = ({
   role,
   name,
   focus,
+  options,
 }: RecognizedObject): RecognizedObject => ({
   key,
   role,
   name,
   focus,
+  ...(options && { options }),
 });
 
 type OpenersOf = (container: string) => readonly RecognizedObject[];

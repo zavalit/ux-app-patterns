@@ -15,6 +15,16 @@ export const moveKeys: Readonly<
 export const activationKeyOf = (role: string): string =>
   role === "checkbox" || role === "radio" ? "Space" : "Enter";
 
+/**
+ * What opens the list of a native select, and what commits the option that the arrows have reached there. Space opens it
+ * too, but not right after a letter: then it counts as part of the typed name, and the arrows choose in the closed select.
+ */
+export const listKeys = { open: "Alt+ArrowDown", commit: "Enter" } as const;
+
+/** The key for the first character of a name, if a keyboard surely has one. */
+export const letterKeyOf = (name: string): string | undefined =>
+  /^[a-z0-9]/i.exec(name)?.[0];
+
 /** The key that leaves what was opened, by its role. */
 export const leaveKeys: Readonly<Record<string, string>> = {
   menu: "Escape",

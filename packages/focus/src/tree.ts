@@ -6,14 +6,16 @@ import {
   type Locator,
 } from "@ux-app-patterns/execution-model";
 import type {
+  CanonicalResult,
   PlaywrightKeyboardStep,
   RecognizedObject,
+  RecognizedOption,
   RecognizedStop,
   RecognizedStructure,
   RecognizedSurface,
   RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
-import { activationKeyOf } from "./keys.ts";
+import { activationKeyOf, letterKeyOf, listKeys, moveKeys } from "./keys.ts";
 
 export const describeObject = ({
   role,
@@ -62,27 +64,74 @@ export const openContainers = ({
   );
 
 /**
+ * The keys that choose an option, so that the page is told of one choice only. On a closed select, a letter chooses the
+ * next option that starts with it: that is enough if this is the wanted one, and it works on every platform. Any further
+ * letter or arrow would choose what lies in between. In the open list, nothing is chosen until it is committed.
+ */
+function choosingKeys(
+  options: readonly RecognizedOption[],
+  wanted: string,
+):
+  | Readonly<{ kind: "keys"; keys: readonly string[] }>
+  | Readonly<{ kind: "unknown"; reason: string }> {
+  const unknown = (reason: string) => ({ kind: "unknown", reason }) as const;
+  const selectable = options.filter(
+    ({ disabled, chosen }) => !disabled || chosen,
+  );
+  const targets = selectable.filter(({ name }) => name === wanted);
+  const from = selectable.findIndex(({ chosen }) => chosen);
+  const [target] = targets;
+  if (!target || targets.length > 1)
+    return unknown(`${targets.length} options "${wanted}" can be chosen`);
+  if (target.chosen) return unknown(`the option "${wanted}" is chosen already`);
+  if (from < 0) return unknown("no option of the list is chosen to start from");
+
+  const letter = letterKeyOf(wanted);
+  const following = [
+    ...selectable.slice(from + 1),
+    ...selectable.slice(0, from),
+  ];
+  const next = following.find(
+    ({ name }) => letter && name.toLowerCase().startsWith(letter.toLowerCase()),
+  );
+  if (letter && next === target) return { kind: "keys", keys: [letter] };
+
+  const distance = selectable.indexOf(target) - from;
+  const { key } = distance > 0 ? moveKeys.nextItem : moveKeys.previousItem;
+  return {
+    kind: "keys",
+    keys: [
+      listKeys.open,
+      ...Array.from({ length: Math.abs(distance) }, () => key),
+      listKeys.commit,
+    ],
+  };
+}
+
+/**
  * The keys that lead to the target, then what is done there. Only the last move names the target, or the action itself
  * when there is no move.
  */
 export function buildPhysicalSteps(
   keys: readonly string[],
-  { role }: RecognizedObject,
+  { role, options }: RecognizedObject,
   targetLocators: readonly Locator[],
   intent: InteractionIntent,
-): readonly PlaywrightKeyboardStep[] {
+): CanonicalResult {
   const moves: PlaywrightKeyboardStep[] = keys.map((key, index) => ({
     kind: "press",
     params: { key, focus: "moves" },
     ...(index === keys.length - 1 ? { target: targetLocators } : {}),
   }));
+  const then = (
+    ...steps: readonly PlaywrightKeyboardStep[]
+  ): CanonicalResult => ({ kind: "steps", steps: [...moves, ...steps] });
   switch (intent.kind) {
     case "reach":
-      return moves;
+      return then();
     case "activate": {
       const key = activationKeyOf(role);
-      return [
-        ...moves,
+      return then(
         moves.length
           ? { kind: "press", params: { key } }
           : {
@@ -90,17 +139,30 @@ export function buildPhysicalSteps(
               params: { key, focus: "at" },
               target: targetLocators,
             },
-      ];
+      );
     }
-    case "mutate":
-      return [
-        ...moves,
-        {
+    case "mutate": {
+      const { value } = intent;
+      if (!options)
+        return then({
           kind: "type",
-          params: { text: intent.value },
+          params: { text: value },
           ...(moves.length === 0 ? { target: targetLocators } : {}),
-        },
-      ];
+        });
+      const choosing = choosingKeys(options, value);
+      if (choosing.kind === "unknown") return choosing;
+      return then(
+        ...choosing.keys.map((key, index): PlaywrightKeyboardStep => ({
+          kind: "press",
+          target: targetLocators,
+          params: {
+            key,
+            focus: "at",
+            ...(index === choosing.keys.length - 1 && { chooses: value }),
+          },
+        })),
+      );
+    }
     default:
       return assertNever(intent, "Unexpected interaction intent");
   }

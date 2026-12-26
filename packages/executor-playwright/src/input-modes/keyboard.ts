@@ -38,6 +38,21 @@ async function requireFocus(
     throw new Error("The object does not have keyboard focus");
 }
 
+async function requireChosen(
+  element: ElementHandle<HTMLElement>,
+  option: string,
+): Promise<void> {
+  const chosen = await element.evaluate((node) =>
+    node instanceof HTMLSelectElement
+      ? node.selectedOptions[0]?.label
+      : undefined,
+  );
+  if (chosen !== option)
+    throw new Error(
+      `The option "${option}" was not chosen, but "${chosen}". On macOS, the open list of a select does not take keys`,
+    );
+}
+
 async function activeHandle(
   page: Page,
 ): Promise<ElementHandle<Element> | null> {
@@ -104,9 +119,17 @@ export function keyboardStepOf({
   const at = target && { target };
   switch (kind) {
     case "press": {
-      const { key, focus, ...rest } = params;
+      const { key, focus, chooses, ...rest } = params;
       nothingElse(rest);
       if (typeof key !== "string" || !key) throw new Error("Missing key");
+      if (chooses !== undefined) {
+        if (typeof chooses !== "string")
+          throw new Error("chooses has to name an option");
+        if (!target) throw new Error("Missing target that has the option");
+        if (focus !== "at")
+          throw new Error("The select has to have the focus to choose in it");
+        return { kind, target, params: { key, focus, chooses } };
+      }
       if (focus === undefined) return { kind, ...at, params: { key } };
       if (focus !== "moves" && focus !== "at")
         throw new Error(`Unknown focus ${String(focus)} in a press step`);
@@ -142,7 +165,7 @@ async function replayKeyboardStep(
       : work();
   switch (step.kind) {
     case "press": {
-      const { key, focus } = step.params;
+      const { key, focus, chooses } = step.params;
       const press = () => page.keyboard.press(key);
       if (focus === "moves") {
         await atTarget(async (handle) => {
@@ -163,8 +186,15 @@ async function replayKeyboardStep(
       await atTarget(async (handle) => {
         if (handle && focus === "at") await requireFocus(handle);
         await sendAttempt(attempt, "press", press);
+        if (handle && chooses !== undefined)
+          await requireChosen(handle, chooses);
       });
-      await record?.({ kind, detail: key, ...at });
+      await record?.({
+        kind,
+        detail: key,
+        ...at,
+        ...(chooses !== undefined && { value: chooses }),
+      });
       return;
     }
     case "type": {

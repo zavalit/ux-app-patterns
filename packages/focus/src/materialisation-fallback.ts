@@ -62,6 +62,17 @@ export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
         observedPosition,
         probe,
       } = request;
+      const recovered = (pressed: readonly string[]): FallbackResult => {
+        const built = buildPhysicalSteps(
+          pressed,
+          target,
+          targetLocators,
+          intent,
+        );
+        return built.kind === "steps"
+          ? built
+          : { kind: "none", reason: built.reason };
+      };
       if (!observedPosition) {
         return {
           kind: "none",
@@ -75,10 +86,7 @@ export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
             reason: `focus is already at ${describeObject(target)}`,
           };
         }
-        return {
-          kind: "steps",
-          steps: buildPhysicalSteps([], target, targetLocators, intent),
-        };
+        return recovered([]);
       }
 
       const widget = widgetsOf(activeSurface(structure)).find(({ items }) =>
@@ -89,15 +97,7 @@ export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
         routes: routesTo(target, widget),
       });
       if (probed.kind === "none") return probed;
-      return {
-        kind: "steps",
-        steps: buildPhysicalSteps(
-          probed.pressed,
-          target,
-          targetLocators,
-          intent,
-        ),
-      };
+      return recovered(probed.pressed);
     },
   });
 

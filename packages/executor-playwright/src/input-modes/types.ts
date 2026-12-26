@@ -78,58 +78,37 @@ export interface InputModeDriver {
   ): Promise<void>;
 }
 
-/**
- * Types into a text control. In a select, typing the name of an option chooses it, so it stops as soon as that is
- * chosen: the rest is not needed, and a character without a key, such as a dash, would leave the select.
- */
+/** Shared keyboard text-entry helper for composite input modes (default, touch, keyboard). */
 export async function editText(
   page: Page,
   element: ElementHandle<HTMLElement>,
   value: string,
 ): Promise<void> {
-  const requireFocus = async () => {
-    if (!(await element.evaluate((node) => node === document.activeElement)))
-      throw new Error("The object does not have keyboard focus");
-  };
-  const control = await element.evaluate((node) => {
-    if (node instanceof HTMLSelectElement && !node.multiple) return "select";
-    const isText =
+  const isFocused = await element.evaluate(
+    (node) => node === document.activeElement,
+  );
+  if (!isFocused) throw new Error("The object does not have keyboard focus");
+  const isTextControl = await element.evaluate(
+    (node) =>
       node instanceof HTMLTextAreaElement ||
       (node instanceof HTMLInputElement &&
         ["text", "search", "email", "url", "tel", "password"].includes(
           node.type,
-        ));
-    return isText ? "text" : undefined;
-  });
-  const established = () =>
-    element.evaluate(
-      (node, wanted) =>
-        (node instanceof HTMLSelectElement
-          ? node.selectedOptions[0]?.label
-          : (node as HTMLInputElement | HTMLTextAreaElement).value) === wanted,
-      value,
-    );
-  await requireFocus();
-  switch (control) {
-    case "text":
-      await page.keyboard.press("ControlOrMeta+A");
-      if (value) await page.keyboard.type(value);
-      else await page.keyboard.press("Backspace");
-      break;
-    case "select":
-      for (const character of value) {
-        if (await established()) break;
-        await page.keyboard.type(character);
-        await requireFocus();
-      }
-      break;
-    default:
-      throw new Error(
-        "Unsupported: text mutation requires a text control or a single-choice select",
-      );
-  }
-  await requireFocus();
-  if (!(await established()))
+        )),
+  );
+  if (!isTextControl)
+    throw new Error("Unsupported: text mutation requires a text control");
+  await page.keyboard.press("ControlOrMeta+A");
+  if (value) await page.keyboard.type(value);
+  else await page.keyboard.press("Backspace");
+  const stillFocused = await element.evaluate(
+    (node) => node === document.activeElement,
+  );
+  if (!stillFocused) throw new Error("The object does not have keyboard focus");
+  const actual = await element.evaluate(
+    (node) => (node as HTMLInputElement | HTMLTextAreaElement).value,
+  );
+  if (actual !== value)
     throw new Error("The text mutation did not establish the requested value");
 }
 

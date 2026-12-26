@@ -464,6 +464,93 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
   );
 });
 
+test("focus/navigation-tree chooses an option so that the page is told of one choice only", () => {
+  const names = ["All", "Alpha", "Apple", "Apricot", "Éclair", "Z–A", "Zoo"];
+  const targetLocators: readonly Locator[] = [
+    { kind: "custom", locator: "urn:fruit", extensions: {}, within: [] },
+  ];
+  const choose = (
+    value: string,
+    chosen: string,
+    shown = names,
+    disabled: readonly string[] = [],
+  ) => {
+    const select: RecognizedObject = {
+      key: "select",
+      role: "combobox",
+      name: "Fruit",
+      focus: "stop",
+      options: shown.map((name) => ({
+        name,
+        chosen: name === chosen,
+        disabled: disabled.includes(name),
+      })),
+    };
+    const result = navigationTreeMaterialiser.derive({
+      inputMode: "keyboard",
+      target: select,
+      targetLocators,
+      intent: { kind: "mutate", value },
+      start: { kind: "object", object: select },
+      structure: {
+        surfaces: [
+          {
+            kind: "surface",
+            container: {
+              key: "doc",
+              role: "document",
+              name: "",
+              focus: "none",
+            },
+            openers: [],
+            stops: [{ kind: "object", object: select }],
+          },
+        ],
+      },
+    });
+    if (result.kind === "unknown") return result.reason;
+    // Every key goes to the select, and the last one says what it has to choose.
+    for (const { target, params } of result.steps) {
+      assert.equal(target, targetLocators);
+      assert.equal("focus" in params && params.focus, "at");
+    }
+    const chooses = result.steps.map(
+      ({ params }) => "chooses" in params && params.chooses,
+    );
+    assert.deepEqual(
+      chooses,
+      result.steps.map((_, at) => at === result.steps.length - 1 && value),
+    );
+    return result.steps
+      .map(({ params }) => "key" in params && params.key)
+      .join(" ");
+  };
+  // One letter, where it leads to the option at once. It searches onwards from the chosen one, and starts over.
+  assert.equal(choose("Alpha", "All"), "A");
+  assert.equal(choose("Z–A", "All"), "Z");
+  assert.equal(choose("All", "Zoo"), "A");
+  // Otherwise the letter would choose something else first.
+  assert.equal(
+    choose("Apricot", "All"),
+    "Alt+ArrowDown ArrowDown ArrowDown ArrowDown Enter",
+  );
+  assert.equal(choose("Alpha", "Apple"), "Alt+ArrowDown ArrowUp Enter");
+  // Not every keyboard has a key for this letter.
+  assert.equal(choose("Éclair", "Apricot"), "Alt+ArrowDown ArrowDown Enter");
+  // The arrows pass a disabled option, but they can start at one.
+  assert.equal(
+    choose("Apricot", "All", names, ["Apple"]),
+    "Alt+ArrowDown ArrowDown ArrowDown Enter",
+  );
+  assert.equal(choose("Apple", "All", names, ["All", "Alpha"]), "A");
+
+  assert.match(choose("Apple", "Apple"), /"Apple" is chosen already/);
+  assert.match(choose("Pear", "All"), /0 options "Pear"/);
+  assert.match(choose("Apple", "All", names, ["Apple"]), /0 options "Apple"/);
+  assert.match(choose("Zoo", "All", [...names, "Zoo"]), /2 options "Zoo"/);
+  assert.match(choose("Apricot", ""), /no option of the list is chosen/);
+});
+
 test("focus/navigation-tree continues inside a menu that the last interaction opened", () => {
   const object = (
     key: string,
