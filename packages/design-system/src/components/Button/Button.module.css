@@ -1,5 +1,8 @@
 .button {
-  min-height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
 }
 .button.primary {
   color: var(--text-inverse);
@@ -8,4 +11,13 @@
 }
 .button.primary:hover:enabled {
   background: var(--action-hover);
+  border-color: var(--action-hover);
+}
+.button.danger {
+  color: var(--text-inverse);
+  background: var(--action-danger);
+  border-color: var(--action-danger);
+}
+.button.danger:hover:enabled {
+  background: color-mix(in srgb, var(--action-danger), black 15%);
 }

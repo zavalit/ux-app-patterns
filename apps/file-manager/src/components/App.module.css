@@ -1,82 +1,119 @@
 .app :global(main) {
-  padding-block: 1.5rem;
+  position: relative;
 }
 .app :global(h1) {
-  font-size: 2rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.app :global(main > div:first-child) {
-  margin-bottom: 1.25rem;
-}
 .app :global(dialog) {
+  width: min(27rem, 94vw);
   overflow-wrap: anywhere;
 }
+.app :global(dialog) label {
+  display: grid;
+  gap: 0.375rem;
+  font-weight: 500;
+}
+.app :global(dialog) :is(input, select) {
+  width: 100%;
+  font-weight: 400;
+}
+.answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding-top: var(--space-sm);
+}
+/* View switch: one track, the shown mode is raised on it. */
 .modes {
   display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: calc(var(--border-radius) + 3px);
+  background: rgb(23 24 28 / 7%);
 }
 .modes button {
-  position: relative;
-  color: inherit;
+  border-color: transparent;
   background: transparent;
-  border-color: currentColor;
-}
-.modes button:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-.modes button:last-child {
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-  margin-inline-start: calc(-1 * var(--border-width));
 }
 .modes button:hover {
-  text-decoration: underline;
-  background: transparent;
+  background: rgb(255 255 255 / 55%);
 }
 .modes button[aria-pressed="true"] {
-  color: var(--text-main);
   background: var(--surface-panel);
-  text-decoration: none;
+  box-shadow: var(--shadow-raised);
 }
-.modes button:focus-visible {
+/* Browsing: the sidebar lies on the window, and one white sheet holds heading, folder and notice. */
+.browsing :global(main) {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  column-gap: var(--space-sm);
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.browsing :global(main)::before {
+  content: "";
+  grid-area: 1 / 2 / -1 / 3;
+  border-radius: var(--border-radiuslarge);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-raised);
+}
+.browsing :global(main > div:first-child) {
+  grid-area: 1 / 2;
   z-index: 1;
+  margin: 0;
+  padding: var(--space-lg) 10rem 0 var(--space-lg);
 }
 .workspace {
-  display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
-  gap: 1.5rem;
-  align-items: start;
+  display: contents;
 }
 .sidebar {
-  padding: 0.5rem 1rem 0.5rem 0;
-  border-right: 1px solid var(--border-color);
+  grid-area: 1 / 1 / -1 / 2;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-md) 0.25rem var(--space-md) var(--space-sm);
 }
 .sidebar h2 {
-  font: inherit;
-  font-weight: 650;
-  margin-bottom: 0.5rem;
-}
-.sidebar > label {
-  margin-top: 1.25rem;
+  padding: 0 0.625rem var(--space-sm);
   color: var(--text-secondary);
   font-size: var(--type-small);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.sidebar > label {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: auto;
+  padding: var(--space-lg) 0.625rem 0;
+  font-size: var(--type-small);
+  font-weight: 500;
+}
+.sidebar > label span {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .sidebar meter {
   width: 100%;
 }
 .contents {
+  grid-area: 2 / 2;
+  z-index: 1;
   min-width: 0;
-  background: var(--surface-panel);
-  border: 1px solid var(--border-color);
-  border-radius: var(--border-radius);
+  padding: 0 var(--space-lg) var(--space-lg);
 }
 .folderHeader {
   display: flex;
-  align-items: center;
+  align-items: end;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 1rem;
+}
+/* New folder stands level with the folder's name above it. */
+.contents .folderHeader > button {
+  flex-shrink: 0;
+  margin-top: -2rem;
 }
 .folderHeader > nav {
   min-width: 0;
@@ -84,108 +121,249 @@
 .breadcrumb {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.375rem;
   min-width: 0;
   overflow-wrap: anywhere;
+  color: var(--text-secondary);
   font-size: var(--type-small);
   list-style: none;
   padding: 0;
-  margin: 0;
+  margin: var(--space-xs) 0 0;
 }
 .breadcrumb li {
   display: inline-flex;
-  align-items: baseline;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.375rem;
   min-width: 0;
 }
 .breadcrumb li + li::before {
   content: "";
-  border-right: 1px solid currentColor;
-  transform: skewX(-20deg);
-  height: 0.8em;
-  margin-inline: 0.15rem;
+  width: 0.3rem;
+  height: 0.3rem;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
 }
 .breadcrumb [aria-current] {
-  font-weight: 650;
+  color: var(--text-main);
+  font-weight: 500;
 }
 .toolbar {
-  background: var(--surface-page);
-  border-block: 1px solid var(--border-color);
-  padding: 0.75rem 1rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1rem;
-  align-items: end;
+  gap: 0.75rem var(--space-sm);
+  padding-block: 1.25rem var(--space-md);
 }
 .search,
-.viewControls,
-.bulkActions {
+.viewControls {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-sm);
 }
 .search {
-  flex: 1 1 18rem;
+  flex: 1 1 22rem;
 }
-.search label {
-  flex: 1;
+/* A field and its label share one outline. */
+.field {
+  flex-wrap: nowrap;
+  gap: 0;
   min-width: 0;
-}
-.search input {
-  width: 100%;
-  min-width: 0;
-}
-.viewControls {
-  flex-wrap: wrap;
-}
-.toolbar label {
+  min-height: var(--control-height);
+  padding-inline-start: 0.75rem;
+  border: 1px solid var(--border-control);
+  border-radius: var(--border-radius);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
   font-size: var(--type-small);
+  white-space: nowrap;
 }
-.viewControls label {
-  display: grid;
-  gap: 0.25rem;
+.field > svg {
+  margin-inline-end: var(--space-sm);
+}
+.field:has(:disabled) {
+  opacity: 0.6;
+}
+.field:has(:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 2px;
+}
+.toolbar .field :is(input, select) {
+  min-width: 0;
+  min-height: calc(var(--control-height) - 2px);
+  border: 0;
+  outline: 0;
+  background-color: transparent;
+  color: var(--text-main);
+  opacity: 1;
+}
+.search .field {
+  flex: 1;
+}
+.toolbar .search input {
+  flex: 1;
+  width: 100%;
+}
+.toolbar .field select {
+  padding-inline-start: var(--space-sm);
+  font-weight: 500;
 }
 .selection {
   flex-basis: 100%;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+  padding: 0.375rem 0.375rem 0.375rem 0.75rem;
+  border-radius: var(--border-radius);
+  background: var(--surface-page);
+  font-size: var(--type-small);
+}
+.selection > label {
+  gap: 0.75rem;
+  min-height: 2rem;
 }
 .bulkActions {
   flex: 1;
+  display: flex;
   flex-wrap: wrap;
-  font-size: var(--type-small);
+  align-items: center;
+  gap: 0.375rem;
 }
 .bulkActions > span {
-  flex: 1 1 12rem;
+  flex: 1 1 10rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 .toolbar button {
   font-size: var(--type-small);
-  padding: 0.4rem 0.6rem;
 }
 .hint {
   color: var(--text-secondary);
   font-size: var(--type-small);
 }
-.contents > p,
-.results > p,
-.contents > div:last-child:not(.folderHeader, .toolbar) {
-  padding: 0.75rem 1rem;
+.contents > p {
+  padding-bottom: 0.75rem;
+  color: var(--text-secondary);
+  font-size: var(--type-small);
 }
-.feedback:not(:empty) {
-  margin-block: 1rem 0.5rem;
+.results {
+  min-height: 12rem;
+}
+.empty {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  padding: var(--space-lg);
+  border-radius: var(--border-radius);
+  background: var(--surface-page);
+  color: var(--text-secondary);
+  text-align: center;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+  padding-top: var(--space-md);
+  font-size: var(--type-small);
+  font-variant-numeric: tabular-nums;
+}
+.pager span {
+  padding-inline: var(--space-sm);
+}
+/* What just happened, and the way back, stay in view below the files. */
+.notice:has(p:not(:empty), button) {
+  grid-area: 3 / 2;
+  z-index: 2;
+  position: sticky;
+  bottom: var(--space-md);
+  justify-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-md));
+  margin: 0 auto var(--space-md);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+  border-radius: calc(var(--border-radius) + var(--space-xs));
+  background: var(--action-primary);
+  color: var(--text-inverse);
+  box-shadow: var(--shadow-overlay);
+}
+.notice p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-block: 0.375rem;
+  padding-inline-end: var(--space-sm);
+}
+.notice p:empty {
+  display: none;
+}
+.notice button {
+  color: var(--text-main);
 }
 .affectedFiles {
   margin: 0.25rem 0 0;
-  padding-inline-start: 1.5rem;
+  padding-inline-start: 1.25rem;
   max-height: 12rem;
   overflow: auto;
 }
+.overview .folderHeader {
+  align-items: center;
+}
+.overview h2 {
+  font-size: var(--type-body);
+}
 .folders {
-  margin: 0;
-  padding-inline-start: var(--space-lg);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-md);
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.folders li {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.125rem;
+  padding-bottom: 0.75rem;
+  border-radius: calc(var(--border-radius) + 0.25rem);
+  text-align: center;
+  transition: box-shadow var(--duration) var(--ease);
+}
+.folders li:hover {
+  box-shadow: var(--shadow-raised);
+}
+.folders a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  text-decoration: none;
+}
+.folders a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.folders a:focus-visible {
+  outline: 0;
+}
+.folders li:has(a:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: 2px;
+}
+.art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 6.5rem;
+  margin-bottom: var(--space-sm);
+  border-radius: var(--border-radius);
+  background: var(--surface-page);
 }
 .folderToggle {
   display: none;
@@ -194,88 +372,94 @@
   .longLabel {
     display: none;
   }
+  .browsing :global(main) {
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+  }
+  .search,
   .selection > label {
     flex-basis: 100%;
   }
-  .workspace {
-    grid-template-columns: 10.5rem minmax(0, 1fr);
-    gap: 1rem;
-  }
-  .search {
-    flex-basis: 100%;
-  }
-  .bulkActions > span {
-    flex-basis: 9rem;
-  }
 }
 @media (max-width: 600px) {
-  .app :global(header) {
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
-  }
   .app :global(header nav) {
-    gap: 0.5rem 1rem;
+    gap: var(--space-sm);
+  }
+  .app :global(header nav) button,
+  .app :global(header nav > button) {
+    padding-inline: 0.625rem;
     font-size: var(--type-small);
   }
-  .app :global(main) {
-    padding: 1rem;
+  /* It returns as soon as there is something to clear. */
+  .search {
+    flex-wrap: wrap;
   }
-  .app :global(h1) {
-    font-size: 1.75rem;
+  .search .field {
+    flex-basis: 100%;
   }
-  .workspace {
+  .search > button:disabled {
+    display: none;
+  }
+  .browsing :global(main) {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    padding: var(--space-md);
+    background: var(--surface-panel);
+    box-shadow: var(--shadow-raised);
+  }
+  .browsing :global(main)::before {
+    content: none;
+  }
+  .browsing :global(main > div:first-child) {
+    padding: 0 0 0.75rem;
+  }
+  .folders {
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
   }
   .folderToggle {
-    display: block;
-    font-size: var(--type-small);
+    align-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .folderToggle svg {
+    transition: rotate var(--duration) var(--ease);
+  }
+  .folderToggle[aria-expanded="true"] svg {
+    rotate: 180deg;
   }
   .sidebar {
     display: none;
-    max-height: 16rem;
-    overflow: auto;
-    width: 100%;
-    border: 1px solid var(--border-color);
-    padding: 0.75rem;
+    margin-top: var(--space-sm);
+    padding: 0.75rem var(--space-sm);
     border-radius: var(--border-radius);
+    background: var(--surface-window);
   }
   .navOpen {
-    display: block;
+    display: flex;
   }
   .contents {
-    width: 100%;
+    padding: 0.75rem 0 0;
   }
-  .folderHeader,
-  .toolbar {
-    padding: 0.75rem;
+  .contents .folderHeader {
+    align-items: center;
   }
-  .folderHeader > button {
-    flex-shrink: 0;
-    font-size: var(--type-small);
+  .contents .folderHeader > button {
+    margin-top: 0;
   }
-  .search {
-    flex-basis: 100%;
-  }
-  .search label {
-    display: grid;
-    gap: 0.25rem;
-  }
-  .search > button {
-    align-self: end;
+  .breadcrumb {
+    margin: 0;
   }
   .viewControls {
     width: 100%;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
   }
-  .selection {
-    gap: 0.5rem;
+  .viewControls .field {
+    flex: 1 1 auto;
+  }
+  .viewControls select {
+    flex: 1;
   }
   .bulkActions {
     flex-basis: 100%;
-    gap: 0.4rem;
   }
   .bulkActions > span {
     flex-basis: 100%;

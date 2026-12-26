@@ -4,7 +4,9 @@
   import MenuButton from "@ux-app-patterns/design-system/menu-button";
   import styles from "./App.module.css";
   import Button from "@ux-app-patterns/design-system/button";
+  import Icon from "@ux-app-patterns/design-system/icon";
   import s from "@ux-app-patterns/design-system/layout.module.css";
+  import FolderArt from "./FolderArt.svelte";
   import FolderTree from "./FolderTree.svelte";
   import FileList, { entryName, type Entry } from "./FileList.svelte";
   import { freshFiles, initialFolders } from "../fixtures";
@@ -65,6 +67,13 @@
       path: parts.slice(0, i + 1).join("/"),
     })),
   );
+  const itemsIn = (path: string) =>
+    folders.filter((f) => parentOf(f) === path).length +
+    files.filter((f) => f.folder === path).length;
+  let counts = $derived(
+    Object.fromEntries(folders.map((f) => [f, itemsIn(f)])),
+  );
+  let used = $derived(files.reduce((sum, f) => sum + f.size, 0));
   // The current folder's own contents: immediate child folders and the files directly in it.
   let contents = $derived<Entry[]>([
     ...folders
@@ -73,6 +82,7 @@
         kind: "folder" as const,
         path,
         name: path.split("/").at(-1)!,
+        items: counts[path],
       })),
     ...files
       .filter((f) => f.folder === folder)
@@ -357,7 +367,7 @@
   }
 </script>
 
-<div class={styles.app}>
+<div class={[styles.app, !overview && styles.browsing]}>
   <Shell
     name="File Manager"
     title={overview ? "Drive overview" : folder.split("/").at(-1)!}
@@ -382,19 +392,23 @@
           run: () => enterCurrent(f),
         }))}
       />{/snippet}
-    {#if overview}<section class={s.panel}>
+    {#if overview}<section class={styles.overview}>
         <div class={styles.folderHeader}>
           <h2>Folders</h2>
           <Button
             primary
             onclick={(e) => open("New folder", 0, e.currentTarget)}
           >
-            New folder
+            <Icon name="plus" /> New folder
           </Button>
         </div>
         <ul class={styles.folders}>
           {#each folders as f (f)}<li>
+              <span class={styles.art}><FolderArt /></span>
               <a href={"#" + encodeURIComponent(f)}>{f}</a>
+              <span class={styles.hint}>
+                {counts[f] === 1 ? "1 item" : counts[f] + " items"}
+              </span>
             </li>{/each}
         </ul>
       </section>{:else}
@@ -405,7 +419,7 @@
           aria-controls="folder-navigation"
           onclick={() => (folderNavOpen = !folderNavOpen)}
         >
-          Folders <span aria-hidden="true">{folderNavOpen ? "▴" : "▾"}</span>
+          Folders <Icon name="down" />
         </button>
         <aside
           id="folder-navigation"
@@ -415,6 +429,7 @@
           <h2>My drive</h2>
           <FolderTree
             {folders}
+            {counts}
             current={folder}
             {revealFolder}
             {declared}
@@ -425,8 +440,9 @@
               aria-label="Storage"
               min="0"
               max="200"
-              value={files.reduce((sum, f) => sum + f.size, 0)}
+              value={used}
             ></meter>
+            <span>{used} of 200 KB</span>
           </label>
         </aside>
         <section class={styles.contents} aria-label={folder + " contents"}>
@@ -455,7 +471,7 @@
               disabled={loading}
               onclick={(e) => open("New folder", 0, e.currentTarget)}
             >
-              New folder
+              <Icon name="plus" /> New folder
             </Button>
           </div>
           <div class={styles.toolbar}>
@@ -464,8 +480,10 @@
               role="search"
               aria-label="Current folder"
             >
-              <label>
-                Search this folder <input
+              <label class={styles.field}>
+                <Icon name="search" />
+                Search this folder
+                <input
                   type="search"
                   tabindex={brokenFocusOrder ? 1 : undefined}
                   value={query}
@@ -477,7 +495,7 @@
               </Button>
             </div>
             <div class={styles.viewControls}>
-              <label>
+              <label class={styles.field}>
                 Type <select
                   bind:value={filter}
                   disabled={loading}
@@ -488,7 +506,7 @@
                   <option>Text</option>
                 </select>
               </label>
-              <label>
+              <label class={styles.field}>
                 Sort by name <select
                   bind:value={ascending}
                   disabled={loading}
@@ -574,9 +592,12 @@
             aria-label="Contents"
             aria-busy={loading}
           >
-            {#if !loading}{#if !contents.length}<p>
+            {#if !loading}{#if !contents.length}<p class={styles.empty}>
                   This folder is empty
-                </p>{:else if !matches.length}<p role="status">
+                </p>{:else if !matches.length}<p
+                  class={styles.empty}
+                  role="status"
+                >
                   Nothing in this folder matches the {appliedQuery
                     ? "search"
                     : ""}{appliedQuery && filter !== "All"
@@ -601,7 +622,7 @@
                   ]}
                 />{/if}{/if}
           </section>
-          {#if !loading && matches.length > 4}<div class={s.row}>
+          {#if !loading && matches.length > 4}<div class={styles.pager}>
               <Button disabled={page === 0} onclick={() => page--}>
                 Previous page
               </Button>
@@ -615,25 +636,27 @@
             </div>{/if}
         </section>
       </div>{/if}
-    <p role="status" class={styles.feedback}>{message}</p>
-    {#if undoFiles.length}<Button
-        disabled={loading || undoConflict}
-        onclick={() => {
-          if (undoConflict) return;
-          files = [...files, ...undoFiles];
-          undoFiles = [];
-          message = "Files restored";
-          heading?.focus();
-        }}
-      >
-        Undo delete
-      </Button>{/if}
-    {#if undoConflict}<p role="status">
-        Cannot restore {undoFiles
-          .map((f) => f.name + " in " + f.folder)
-          .join(", ")}: a file or folder with the same name already exists.
-        Rename or move the conflicting item, then undo.
-      </p>{/if}
+    <div class={styles.notice}>
+      <p role="status" class={styles.feedback}>{message}</p>
+      {#if undoFiles.length}<Button
+          disabled={loading || undoConflict}
+          onclick={() => {
+            if (undoConflict) return;
+            files = [...files, ...undoFiles];
+            undoFiles = [];
+            message = "Files restored";
+            heading?.focus();
+          }}
+        >
+          Undo delete
+        </Button>{/if}
+      {#if undoConflict}<p role="status">
+          Cannot restore {undoFiles
+            .map((f) => f.name + " in " + f.folder)
+            .join(", ")}: a file or folder with the same name already exists.
+          Rename or move the conflicting item, then undo.
+        </p>{/if}
+    </div>
     <dialog
       bind:this={dialog}
       role={action === "Delete" ? "alertdialog" : undefined}
@@ -734,11 +757,12 @@
             </p>{/if}{:else if action === "Details" && current}<p>
             {current.kind} · {current.size} KB · {current.folder}
           </p>{/if}
-        <div class={s.row}>
+        <div class={styles.answers}>
           <Button onclick={dismiss}>
             {action === "Details" ? "Close" : "Cancel"}
           </Button>{#if action !== "Details"}<Button
-              primary
+              primary={action !== "Delete"}
+              danger={action === "Delete"}
               type="submit"
               disabled={action === "Move" && (!destination || moveConflict)}
             >

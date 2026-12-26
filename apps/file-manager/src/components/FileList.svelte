@@ -2,7 +2,12 @@
   import type { FileItem } from "../fixtures";
   /** One row of the current folder's contents: an immediate child folder or a file directly in it. */
   export type Entry =
-    | { kind: "folder"; path: string; name: string }
+    | {
+        kind: "folder";
+        path: string;
+        name: string;
+        items: number;
+      }
     | { kind: "file"; file: FileItem };
   export const entryName = (entry: Entry) =>
     entry.kind === "folder" ? entry.name : entry.file.name;
@@ -10,6 +15,8 @@
 
 <script lang="ts">
   import MenuButton from "@ux-app-patterns/design-system/menu-button";
+  import FileArt from "./FileArt.svelte";
+  import FolderArt from "./FolderArt.svelte";
   import styles from "./FileList.module.css";
   let {
     entries,
@@ -30,20 +37,25 @@
 
 <ul class={styles.list}>
   {#each entries as entry (entry.kind === "folder" ? "folder:" + entry.path : entry.file.id)}{#if entry.kind === "folder"}<li
+        class={styles.folder}
         aria-label={entry.name}
       >
+        <span class={styles.art}><FolderArt /></span>
         <a class={styles.name} href={"#" + encodeURIComponent(entry.path)}>
           {entry.name}
         </a>
-        <span class={styles.meta}>Folder</span>
+        <span class={styles.meta}>
+          Folder · {entry.items === 1 ? "1 item" : entry.items + " items"}
+        </span>
       </li>{:else}{@const file = entry.file}
-      <li aria-label={file.name}>
+      <li class={styles.file} aria-label={file.name}>
         <label class={styles.name}>
           <input
             type="checkbox"
             checked={selected.includes(file.id)}
             onchange={() => onselect(file.id)}
           />
+          <FileArt kind={file.kind} />
           {file.name}
         </label>
         <span class={styles.meta}>
