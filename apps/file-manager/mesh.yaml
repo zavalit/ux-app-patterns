@@ -34,6 +34,58 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  search-then-filter:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  # Each runs against a page that ignores one of the controls, so it has to fail.
+  search-then-filter-broken-search:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-broken-search
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  search-then-filter-broken-filter:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-broken-filter
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  # The client opens Media. That is preparation: how to get there is not tested, nor is the complete order.
+  sort-within-media:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-media
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  sort-within-media-broken:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-media-broken-sort
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
   focus-restore:
     journeys:
       - id: dialog-returns
@@ -107,6 +159,62 @@ executors:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
         url: ${BASE_URL:-http://localhost:4520/}
+        # What is entered when a transition is taken: one value for each, wherever this client is used.
+        transitionValues: &inputs
+          urn:ux-app-patterns:file-manager:search:
+            resource: urn:ux-app-patterns:file-manager:input-search-report
+          urn:ux-app-patterns:file-manager:filter:
+            resource: urn:ux-app-patterns:file-manager:option-type-text
+          urn:ux-app-patterns:file-manager:sort:
+            resource: urn:ux-app-patterns:file-manager:option-order-descending
+
+  web-broken-search:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-search/"
+        transitionValues: *inputs
+
+  web-broken-filter:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-filter/"
+        transitionValues: *inputs
+
+  web-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs
+
+  web-media-broken-sort:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-sort/#Media"
+        transitionValues: *inputs
 
   web-keyboard:
     use: "@ux-app-patterns/executor-playwright"

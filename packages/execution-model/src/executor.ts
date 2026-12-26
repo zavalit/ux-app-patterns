@@ -130,7 +130,12 @@ export interface Executor {
   ): Promise<T>;
 }
 
-/** Knows where one application's entries are. */
+/** Concrete input: the text itself, or a resource of the model that states it. */
+export type TransitionValue = string | Readonly<{ resource: Id }>;
+
+/** Knows where one application's entries are, and what is entered into it. */
 export interface Client {
   urlOf(entry: Id): string;
+  /** Input data by transition, and nothing else. One client has one value for a transition, wherever it is taken. */
+  readonly transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }

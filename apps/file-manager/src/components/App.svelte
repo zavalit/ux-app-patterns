@@ -14,6 +14,9 @@
     navigationTree = false,
     brokenFocusRestore = false,
     brokenFocusOrder = false,
+    brokenSearch = false,
+    brokenFilter = false,
+    brokenSort = false,
   }: {
     activeDescendant?: boolean;
     declared?: boolean;
@@ -22,6 +25,12 @@
     brokenFocusRestore?: boolean;
     /** Deliberate defect: Tab reaches the search box first, against the order of the page. */
     brokenFocusOrder?: boolean;
+    /** Deliberate defect: a search completes, but the contents ignore it. */
+    brokenSearch?: boolean;
+    /** Deliberate defect: the type can be chosen, but the contents ignore it. */
+    brokenFilter?: boolean;
+    /** Deliberate defect: the order can be chosen, but the contents ignore it. */
+    brokenSort?: boolean;
   } = $props();
   let files = $state(freshFiles()),
     folders = $state([...initialFolders]),
@@ -74,14 +83,19 @@
     contents
       .filter(
         (entry) =>
-          entryName(entry).toLowerCase().includes(appliedQuery.toLowerCase()) &&
-          (filter === "All" ||
+          (brokenSearch ||
+            entryName(entry)
+              .toLowerCase()
+              .includes(appliedQuery.toLowerCase())) &&
+          (brokenFilter ||
+            filter === "All" ||
             (entry.kind === "file" && entry.file.kind === filter)),
       )
       .sort(
         (a, b) =>
           (a.kind === b.kind ? 0 : a.kind === "folder" ? -1 : 1) ||
-          (ascending ? 1 : -1) * entryName(a).localeCompare(entryName(b), "en"),
+          (ascending || brokenSort ? 1 : -1) *
+            entryName(a).localeCompare(entryName(b), "en"),
       ),
   );
   // A pending search has no established rows; the previous result is not shown for it.

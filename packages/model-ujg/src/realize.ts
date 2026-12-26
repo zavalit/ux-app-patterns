@@ -19,6 +19,7 @@ import {
   childEntriesOf,
   empty,
   entryFor,
+  experiencedAt,
   isStay,
   occupy,
   occurrenceOf,
@@ -84,10 +85,15 @@ export type EffectVerifier = (effect: EffectContext) => Promise<Outcome>;
 export type Experience = Readonly<{
   model: Model;
   session: Session;
+  /** What the client enters, by transition. */
+  inputs?: ReadonlyMap<Id, string>;
   effects?: Readonly<Record<Id, EffectVerifier>>;
   continuation?: ContinuationGate;
   materialising?: true;
 }>;
+
+/** Conditions that have to hold on arrival where `subject` is experienced. */
+export type Expected = Readonly<{ subject: Id; conditions: readonly Id[] }>;
 
 export type Take = Offer &
   Readonly<{
@@ -95,6 +101,7 @@ export type Take = Offer &
     through?: (affordances: readonly Affordance[]) => Affordance | undefined;
     value?: string;
     choice?: Choice;
+    expected?: Expected;
     assuming?: readonly Id[];
   }>;
 
@@ -102,6 +109,7 @@ export type Resolve = Readonly<{
   kind: "resolve";
   entry: OccurrenceId;
   choice: Choice;
+  expected?: Expected;
 }>;
 
 export type Named = Readonly<{
@@ -288,6 +296,32 @@ function acceptsFor(
   }
 }
 
+async function requireAll(
+  reading: Reading,
+  context: Context,
+  conditions: readonly Id[],
+  expectations?: Expectations,
+) {
+  for (const condition of conditions)
+    if (
+      (await evaluateAndRecord(reading, expectations, condition, context)) !==
+      "holds"
+    )
+      throw new NotRecognized(`${condition} does not hold`);
+}
+
+async function requireExpected(
+  reading: Reading,
+  frame: Frame,
+  { subject, conditions }: Expected,
+  expectations?: Expectations,
+) {
+  const stay = experiencedAt(frame, subject);
+  if (!stay) throw new NotRecognized(`${subject} is not experienced`);
+  const context = await situationOf(reading, frame, stay.id);
+  await requireAll(reading, context, conditions, expectations);
+}
+
 /** What is resumed was not chosen again, so the Conditions have to hold at the member that is still current. */
 async function holdAt(
   reading: Reading,
@@ -300,12 +334,7 @@ async function holdAt(
   );
   if (!member) throw new NotRecognized(`No member of ${collection} is current`);
   const context = await situationOf(reading, frame, member.id, expectations);
-  for (const condition of conditions)
-    if (
-      (await evaluateAndRecord(reading, expectations, condition, context)) !==
-      "holds"
-    )
-      throw new NotRecognized(`${condition} does not hold`);
+  await requireAll(reading, context, conditions, expectations);
 }
 
 async function establish(
@@ -454,8 +483,13 @@ async function resultOf(reading: Reading, before: Frame, reached: Reached) {
   };
 }
 
-const choiceConditions = (choice?: Choice): readonly ConditionRecord[] =>
-  (choice?.conditions ?? []).map((id) => ({ id, standing: "observed" }));
+const observedConditions = ({
+  choice,
+  expected,
+}: Pick<Take, "choice" | "expected">): readonly ConditionRecord[] =>
+  [...(choice?.conditions ?? []), ...(expected?.conditions ?? [])].map(
+    (id) => ({ id, standing: "observed" }),
+  );
 
 function evaluateGuard(
   model: Model,
@@ -467,6 +501,16 @@ function evaluateGuard(
   if (!assuming?.includes(guard))
     throw new Refused(`${guard} cannot be observed and was not assumed`);
   return [{ id: guard, standing: "assumed" }];
+}
+
+/** The value that `intent` enters: what the resolver or the client says. They must not contradict each other. */
+function inputOf({ inputs }: Experience, { relationship, value }: Take) {
+  const bound = inputs?.get(relationship.id);
+  if (value !== undefined && bound !== undefined && value !== bound)
+    throw new Refused(
+      `${relationship.id} has two values: the resolver says "${value}", the client "${bound}"`,
+    );
+  return value ?? bound;
 }
 
 type PreparedInteraction = Readonly<{
@@ -556,10 +600,9 @@ async function prepare(
         throw new Refused(
           "Choose the intended collection destination as well as the command object",
         );
+      const value = inputOf(experience, intent);
       const interactionIntent: InteractionIntent =
-        intent.value !== undefined
-          ? { kind: "mutate", value: intent.value }
-          : { kind: "activate" };
+        value !== undefined ? { kind: "mutate", value } : { kind: "activate" };
       return {
         conditions,
         namedSource,
@@ -606,12 +649,19 @@ async function realizeResolve(
         undefined,
         expectations,
       );
+      if (intent.expected)
+        await requireExpected(
+          reading,
+          reached.successor,
+          intent.expected,
+          expectations,
+        );
       return {
         successor: reached.successor,
         step: {
           stepIndex,
           took: waiting.entry,
-          conditions: choiceConditions(intent.choice),
+          conditions: observedConditions(intent),
           ...(await resultOf(reading, frame, reached)),
         },
       };
@@ -747,6 +797,13 @@ async function realizeTake(
       prepared.expectedMember,
       expectations,
     );
+    if (intent.expected)
+      await requireExpected(
+        reading,
+        reached.successor,
+        intent.expected,
+        expectations,
+      );
     if (plan.remove && reached.outcome !== "retained") {
       for (const item of subtree(frame, plan.remove.id)) {
         if (item.invocation && isStay(item)) {
@@ -817,10 +874,7 @@ async function realizeTake(
       ? await during(session, act, readDestination)
       : (await act(),
         await recognizedView(session, "Destination", readDestination));
-    const conditions = [
-      ...prepared.conditions,
-      ...choiceConditions(intent.choice),
-    ];
+    const conditions = [...prepared.conditions, ...observedConditions(intent)];
     const assumed = conditions
       .filter((condition) => condition.standing === "assumed")
       .map(({ id }) => id);

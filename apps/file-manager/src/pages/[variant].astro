@@ -18,6 +18,9 @@ export function getStaticPaths() {
       params: { variant: "broken-focus-order" },
       props: { brokenFocusOrder: true },
     },
+    { params: { variant: "broken-search" }, props: { brokenSearch: true } },
+    { params: { variant: "broken-filter" }, props: { brokenFilter: true } },
+    { params: { variant: "broken-sort" }, props: { brokenSort: true } },
   ] as const;
 }
 ---

@@ -45,3 +45,59 @@ nodes:
   subject: urn:ux-app-patterns:file-manager:established-contents
   conditions:
   - urn:ux-app-patterns:file-manager:notes-selected
+- id: urn:ux-app-patterns:file-manager:search-then-filter
+  type: Scenario
+  label: A search for Report, restricted to text files, finds nothing
+# The search box lies in the folder, beside its contents.
+- id: urn:ux-app-patterns:file-manager:step-search-intended
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  subject: urn:ux-app-patterns:file-manager:folder
+  conditions:
+  - urn:ux-app-patterns:file-manager:search-requested
+- id: urn:ux-app-patterns:file-manager:step-search-pending
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  previous: urn:ux-app-patterns:file-manager:step-search-intended
+  subject: urn:ux-app-patterns:file-manager:folder
+  conditions:
+  - urn:ux-app-patterns:file-manager:search-pending
+  - urn:ux-app-patterns:file-manager:current-search-completed
+# Report.pdf was shown before the search too. That the search was applied, only the last Step tells.
+- id: urn:ux-app-patterns:file-manager:step-report-found
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  previous: urn:ux-app-patterns:file-manager:step-search-pending
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:report-shown
+  - urn:ux-app-patterns:file-manager:filter-requested
+# With the search ignored, Notes.txt would be left, and with the filter ignored, Report.pdf.
+- id: urn:ux-app-patterns:file-manager:step-nothing-found
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  previous: urn:ux-app-patterns:file-manager:step-report-found
+  subject: urn:ux-app-patterns:file-manager:folder
+  conditions:
+  - urn:ux-app-patterns:file-manager:search-holds-report
+  - urn:ux-app-patterns:file-manager:type-is-text
+  - urn:ux-app-patterns:file-manager:nothing-matches
+- id: urn:ux-app-patterns:file-manager:sort-within-media
+  type: Scenario
+  label: Sorting within Media from Z to A brings a file of the second page to the first
+# Starts in Media, so it verifies no navigation there. One file on the first page is a consequence of the order, not
+# evidence of the whole order.
+- id: urn:ux-app-patterns:file-manager:step-sort-intended
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:sort-requested
+- id: urn:ux-app-patterns:file-manager:step-transcript-first-page
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  previous: urn:ux-app-patterns:file-manager:step-sort-intended
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:order-is-descending
+  - urn:ux-app-patterns:file-manager:transcript-shown

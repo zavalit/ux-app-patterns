@@ -683,7 +683,10 @@ export async function choose(
     ? choice.pick(offered)
     : (offered.find((item) => item.isCurrent) ?? offered[0]);
   const chosen = eligible.find(({ observed }) => observed === selected);
-  if (!chosen) throw new NotRecognized(`No member of ${collection} qualifies`);
+  if (!chosen)
+    throw new NotRecognized(
+      `No member of ${collection} qualifies${choice.conditions?.length ? `: ${choice.conditions.join(", ")}` : ""}`,
+    );
   if (expectations)
     for (const { condition, predicates } of chosen.evidence)
       for (const predicate of predicates)

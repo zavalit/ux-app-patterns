@@ -48,6 +48,9 @@ test("a Scenario with one Step at the members of one collection can be resolved"
     () => scenarioResolver(modelWith(step), "missing"),
     /no Scenario missing/,
   );
+  // A Condition without a collection is observed where the subject is experienced.
+  const both = { ...step, conditions: ["unselected", "page-visible"] };
+  assert.ok(scenarioResolver(modelWith(both), "scenario"));
 });
 
 test("a Scenario that cannot be resolved is unsupported, never approximated", () => {
@@ -64,10 +67,6 @@ test("a Scenario that cannot be resolved is unsupported, never approximated", ()
     [
       modelWith({ ...step, conditions: ["restorable"] }),
       /Unsupported: restorable of step cannot be observed/,
-    ],
-    [
-      modelWith({ ...step, conditions: ["unselected", "page-visible"] }),
-      /Unsupported: page-visible of step does not scope to one collection/,
     ],
     [
       modelWith({ ...step, conditions: ["unselected", "expanded"] }),
@@ -142,11 +141,17 @@ const appWith = (
   return { nodes: new Map(nodes.map((node) => [node.id, node])) };
 };
 
-/** The transitions that the resolver takes, by the Graph alone. `offered` stands for the page. */
+type Page = Readonly<{
+  offered?: (offers: readonly Offer[]) => readonly Offer[];
+  journey?: string;
+  /** The observable Conditions that hold after so many transitions. Without it, none may be asked for. */
+  holding?: (taken: number) => readonly string[];
+}>;
+
+/** The transitions that the resolver takes, by the Graph alone. The rest stands for the page. */
 async function pathOf(
   model: Model,
-  offered: (offers: readonly Offer[]) => readonly Offer[] = (offers) => offers,
-  journey = "app",
+  { offered = (offers) => offers, journey = "app", holding }: Page = {},
 ): Promise<readonly string[]> {
   const unused = () => Promise.reject(new Error("unused"));
   const resolver = scenarioResolver(model, "scenario");
@@ -159,11 +164,17 @@ async function pathOf(
       unresolved: unresolvedOf(frame!),
       members: unused,
       describe: unused,
-      evaluate: unused,
+      evaluate: async (condition) => {
+        if (!holding) return unused();
+        return holding(path.length).includes(condition) ? "holds" : "fails";
+      },
       offered: (offers) => Promise.resolve(offered(offers)),
     });
     if (intent.kind !== "take") return path;
     path.push([intent.relationship.id, ...(intent.assuming ?? [])].join("+"));
+    // What the Step observes has to be verified on arrival, or a Materialisation would lose it.
+    for (const condition of intent.expected?.conditions ?? [])
+      assert.ok(holding?.(path.length).includes(condition), condition);
     const applied = applyStructural(model, frame!, intent);
     assert.equal(applied.kind, "applied");
     if (applied.kind === "applied") [frame] = applied.frames;
@@ -179,10 +190,10 @@ test("the Graph gives the way from Step to Step, and a suspended subject is not 
 });
 
 test("a guarded transition is a way only from a Step that declares its Condition", async () => {
-  // Cancelling and confirming both lead back to the page, so declaring the Condition leaves two ways.
-  await assert.rejects(
-    pathOf(appWith([["page"], ["dialog", "allowed"], ["page"]])),
-    /2 ways lead from step-1 to step-2, exactly one is required: .*(cancel.*confirm|confirm.*cancel)/,
+  // Cancelling and confirming both lead back to the page. The declared Condition says which is meant.
+  assert.deepEqual(
+    await pathOf(appWith([["page"], ["dialog", "allowed"], ["page"]])),
+    ["ask", "confirm+allowed"],
   );
   const guarded: Node = {
     id: "jump",
@@ -228,6 +239,129 @@ test("a Condition that no transition assumes is refused, even if the next Step n
   );
 });
 
+/** Inside the page, a search leads to pending results, and the application completes it. */
+const searching = (
+  ...steps: readonly (readonly [subject: string, ...conditions: string[]])[]
+): Model => {
+  const model = appWith(steps);
+  const nodes = new Map(model.nodes);
+  const more: readonly Node[] = [
+    { id: "page", type: "CompositeState", subjourneys: ["box", "results"] },
+    {
+      id: "box",
+      type: "Journey",
+      entries: ["box-in"],
+      defaultEntry: "box-in",
+      states: ["box-state"],
+    },
+    { id: "box-in", type: "JourneyEntry", state: "box-state" },
+    {
+      id: "box-state",
+      type: "State",
+      toEntryTransitions: ["search", "restrict"],
+    },
+    {
+      id: "results",
+      type: "Journey",
+      entries: ["found-in", "pending-in"],
+      defaultEntry: "found-in",
+      states: ["found", "pending"],
+      transitions: ["finish"],
+    },
+    { id: "found-in", type: "JourneyEntry", state: "found" },
+    { id: "pending-in", type: "JourneyEntry", state: "pending" },
+    { id: "found", type: "State" },
+    { id: "pending", type: "State" },
+    ...["search", "restrict"].map((id): Node => ({
+      id,
+      type: "CompositionTransition",
+      toEntry: "pending-in",
+      command: "command",
+      condition: `${id}-requested`,
+    })),
+    { id: "command", type: "Command" },
+    {
+      id: "finish",
+      type: "ApplicationTransition",
+      from: "pending",
+      to: "found",
+      condition: "completed",
+    },
+    ...["search-requested", "restrict-requested", "completed"].map(
+      (id): Node => ({ id, type: "Condition" }),
+    ),
+    ...["is-pending", "is-found"].map((id): Node => ({
+      id,
+      type: "ObservableCondition",
+      locators: [],
+    })),
+  ];
+  for (const node of more) nodes.set(node.id, node);
+  return { nodes };
+};
+const holding = (taken: number) =>
+  taken === 1 ? ["is-pending"] : taken === 2 ? ["is-found"] : [];
+
+test("the declared Condition selects one of several transitions within the same subject", async () => {
+  for (const chosen of ["search", "restrict"])
+    assert.deepEqual(
+      await pathOf(
+        searching(["page", `${chosen}-requested`], ["page", "is-pending"]),
+        { holding },
+      ),
+      [`${chosen}+${chosen}-requested`],
+    );
+});
+
+test("the application leaves a pending Step only if that Step declares it", async () => {
+  assert.deepEqual(
+    await pathOf(
+      searching(
+        ["page", "search-requested"],
+        ["page", "is-pending", "completed"],
+        ["page", "is-found"],
+      ),
+      { holding },
+    ),
+    ["search+search-requested", "finish+completed"],
+  );
+  await assert.rejects(
+    pathOf(
+      searching(
+        ["page", "search-requested"],
+        ["page", "is-pending"],
+        ["page", "is-found"],
+      ),
+      { holding },
+    ),
+    /0 ways lead from step-1 to step-2/,
+  );
+  // One Step is one transition. The search is not followed to its end on its own.
+  await assert.rejects(
+    pathOf(
+      searching(
+        ["page", "search-requested", "completed"],
+        ["page", "is-found"],
+      ),
+      { holding },
+    ),
+    /search-requested, completed of step-0 cannot be observed/,
+  );
+});
+
+test("Conditions observed where the Journey opens are refused, because nothing records them", async () => {
+  await assert.rejects(
+    pathOf(
+      searching(
+        ["page", "is-found", "search-requested"],
+        ["page", "is-pending"],
+      ),
+      { holding: (taken) => (taken ? ["is-pending"] : ["is-found"]) },
+    ),
+    /Unsupported: the Conditions of step-0 hold where the Journey opens, and no relationship records them/,
+  );
+});
+
 test("a way into a collection counts, by a member State or by the empty State", async () => {
   for (const states of [
     { memberState: ["page"] },
@@ -236,6 +370,10 @@ test("a way into a collection counts, by a member State or by the empty State", 
     const model = appWith([["page"], ["dialog", "allowed"], ["page"]]);
     const nodes = new Map(model.nodes);
     const replace = (node: Node) => nodes.set(node.id, node);
+    replace({
+      ...nodeOf(model, "cancel", "Transition"),
+      condition: "allowed",
+    });
     replace({ id: "pages", type: "StateCollection", ...states });
     replace({ id: "app-pages", type: "JourneyEntry", state: "pages" });
     replace({
@@ -286,7 +424,7 @@ test("a way starts where the Step before is experienced, not elsewhere on the pa
     type: "CompositionTransition",
     toEntry: "app-in",
   });
-  assert.deepEqual(await pathOf({ nodes }, undefined, "root"), [
+  assert.deepEqual(await pathOf({ nodes }, { journey: "root" }), [
     "ask",
     "cancel",
   ]);
@@ -301,9 +439,10 @@ test("several ways are refused, unless the page offers only one of them", async 
   });
   await assert.rejects(pathOf(model), /2 ways lead .*: show, reveal/);
   assert.deepEqual(
-    await pathOf(model, (offers) =>
-      offers.filter(({ relationship }) => relationship.id === "reveal"),
-    ),
+    await pathOf(model, {
+      offered: (offers) =>
+        offers.filter(({ relationship }) => relationship.id === "reveal"),
+    }),
     ["reveal"],
   );
 });

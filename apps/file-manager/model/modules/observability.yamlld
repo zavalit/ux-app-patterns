@@ -1283,3 +1283,87 @@ nodes:
   locators:
   - urn:ux-app-patterns:file-manager:locator-delete-confirmation
   expectedMatchCount: 1
+# What the Scenarios of search, filter and order observe. The pending contents are told by the busy region.
+- id: urn:ux-app-patterns:file-manager:search-pending
+  type: ObservableCondition
+  label: The contents are pending
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-contents-busy
+# The search box belongs to the folder controls, beside the contents. Only a Step of the folder encloses both.
+- id: urn:ux-app-patterns:file-manager:search-holds-report
+  type: ObservableCondition
+  label: The search box holds Report
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-search-holds-report
+    type: AccessibleLocator
+    role: searchbox
+    accessibleName: urn:ux-app-patterns:file-manager:text-18
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-folder-controls
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-search-holds-report
+      type: AccessibleFeature
+      accessibleFeatureName: value
+      accessibleFeatureValue: Report
+- id: urn:ux-app-patterns:file-manager:type-is-text
+  type: ObservableCondition
+  label: The type filter is Text
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-type-is-text
+    type: AccessibleLocator
+    role: option
+    accessibleName: urn:ux-app-patterns:file-manager:option-type-text
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-cmd-filter
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-type-is-text
+      type: AccessibleFeature
+      accessibleFeatureName: selected
+      accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:file-manager:order-is-descending
+  type: ObservableCondition
+  label: The order is Z–A
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-order-is-descending
+    type: AccessibleLocator
+    role: option
+    accessibleName: urn:ux-app-patterns:file-manager:option-order-descending
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-cmd-sort
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-order-is-descending
+      type: AccessibleFeature
+      accessibleFeatureName: selected
+      accessibleFeatureValue: 'true'
+# The page says so inside the established region, so a pending search never satisfies it.
+- id: urn:ux-app-patterns:file-manager:nothing-matches
+  type: ObservableCondition
+  label: The established contents say that nothing matches
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-nothing-matches
+    type: AccessibleLocator
+    role: status
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-contents-established
+- id: urn:ux-app-patterns:file-manager:report-shown
+  type: ObservableCondition
+  label: Report.pdf is shown
+  collection: urn:ux-app-patterns:file-manager:folder-contents
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-report-shown
+    type: AccessibleLocator
+    role: checkbox
+    accessibleName: urn:ux-app-patterns:file-manager:text-report-file
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file
+- id: urn:ux-app-patterns:file-manager:transcript-shown
+  type: ObservableCondition
+  label: Transcript.txt is shown
+  collection: urn:ux-app-patterns:file-manager:folder-contents
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-transcript-shown
+    type: AccessibleLocator
+    role: checkbox
+    accessibleName: urn:ux-app-patterns:file-manager:text-transcript-file
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file

@@ -14,7 +14,7 @@ import {
   type ResolverPlugin,
   type Settings,
 } from "@ux-app-patterns/execution-model";
-import { defaultEntryOf, loadModel, type Model } from "./model.ts";
+import { defaultEntryOf, inputsOf, loadModel, type Model } from "./model.ts";
 import { open, type EffectVerifier, type Step } from "./realize.ts";
 import { resolve, type Resolver } from "./resolve.ts";
 import { traceOf } from "./trace.ts";
@@ -93,8 +93,16 @@ export function createUjgModelBinding(
 ): ModelBinding<Model> {
   return {
     modelContract: ujgModelContract,
-    prepare({ source, select, resolver, checks, continuation }) {
+    prepare({
+      source,
+      select,
+      resolver,
+      checks,
+      continuation,
+      transitionValues = {},
+    }) {
       const model = loadModel(source);
+      const inputs = inputsOf(model, transitionValues);
       const entry = defaultEntryOf(model, select);
       const created = resolver.plugin.create(
         model,
@@ -125,6 +133,7 @@ export function createUjgModelBinding(
                 const experience = {
                   model,
                   session,
+                  inputs,
                   ...(effects ? { effects } : {}),
                   ...(continuation ? { continuation } : {}),
                 };
@@ -162,6 +171,7 @@ export function createUjgModelBinding(
               const experience = {
                 model,
                 session,
+                inputs,
                 ...(effects ? { effects } : {}),
                 ...(continuation ? { continuation } : {}),
                 materialising: true as const,

@@ -93,6 +93,32 @@ test("a suite names its components directly in place, and a wrong name or settin
   );
 });
 
+test("the values of the client reach the model that has to enter them", () => {
+  const given: unknown[] = [];
+  const modelPlugin: Plugin = {
+    kind: "model",
+    modelContract,
+    create: () => ({
+      modelContract,
+      prepare: ({ select, transitionValues }) => {
+        given.push(transitionValues);
+        return [{ entry: select, execute: unused, materialise: unused }];
+      },
+    }),
+  };
+  const transitionValues = { "urn:search": { resource: "urn:term" } };
+  for (const values of [{ transitionValues }, {}])
+    load(suite, {
+      ...registry,
+      "test/model": modelPlugin,
+      "test/client": {
+        kind: "client",
+        create: () => ({ urlOf: () => "http://localhost/", ...values }),
+      },
+    });
+  assert.deepEqual(given, [transitionValues, undefined]);
+});
+
 test("preflight enforces check id bindings, check kinds, observer inputMode, and platform contracts", () => {
   const provider: Plugin = {
     kind: "check-provider",

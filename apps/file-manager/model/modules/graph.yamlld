@@ -105,6 +105,7 @@ nodes:
             - id: urn:ux-app-patterns:file-manager:search
               type: CompositionTransition
               toEntry: urn:ux-app-patterns:file-manager:entry-pending-contents
+              condition: urn:ux-app-patterns:file-manager:search-requested
               command:
                 id: urn:ux-app-patterns:file-manager:cmd-search
                 type: Command
@@ -171,6 +172,7 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:filter
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  condition: urn:ux-app-patterns:file-manager:filter-requested
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-filter
                     type: Command
@@ -178,6 +180,7 @@ nodes:
                 - id: urn:ux-app-patterns:file-manager:sort
                   type: CompositionTransition
                   toEntry: urn:ux-app-patterns:file-manager:entry-contents
+                  condition: urn:ux-app-patterns:file-manager:sort-requested
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-sort
                     type: Command
@@ -768,6 +771,17 @@ nodes:
         id: urn:ux-app-patterns:file-manager:cmd-commit-delete
         type: Command
         label: Delete
+# What the user intends. A Scenario Step declares one of these to say which way it is left. That the operation worked is
+# never concluded from them, only from what is observed afterwards. What is entered, the client of the suite says.
+- id: urn:ux-app-patterns:file-manager:search-requested
+  type: Condition
+  label: The user searches this folder
+- id: urn:ux-app-patterns:file-manager:filter-requested
+  type: Condition
+  label: The user restricts the contents to one type
+- id: urn:ux-app-patterns:file-manager:sort-requested
+  type: Condition
+  label: The user changes the order of the contents
 # The application evaluates these; no locator establishes them. The two name Conditions are prerequisites of the
 # successful commit and its Effect, not of an enabled button. Submitting an unacceptable name takes no Transition.
 - id: urn:ux-app-patterns:file-manager:restore-available

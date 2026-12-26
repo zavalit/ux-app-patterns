@@ -1,6 +1,11 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
 import type { Contract, Id } from "./core.ts";
-import type { Client, ContinuationGate, Executor } from "./executor.ts";
+import type {
+  Client,
+  ContinuationGate,
+  Executor,
+  TransitionValue,
+} from "./executor.ts";
 import type {
   Materialisation,
   RelationshipMaterialisation,
@@ -69,6 +74,8 @@ export type PrepareJourneyRequest = Readonly<{
   resolver: Readonly<{ plugin: ResolverPlugin; options: Settings }>;
   checks: readonly BoundCheck[];
   continuation?: ContinuationGate;
+  /** What the client enters, by transition. */
+  transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }>;
 
 export type PreparedJourney = Readonly<{

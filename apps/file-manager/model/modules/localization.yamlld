@@ -303,3 +303,44 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-notes-file
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Notes.txt
+- id: urn:ux-app-patterns:file-manager:text-report-file
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-report-file-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-report-file
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Report.pdf
+- id: urn:ux-app-patterns:file-manager:text-transcript-file
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-transcript-file-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-transcript-file
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Transcript.txt
+# What is entered: a search term, and the names of two options.
+- id: urn:ux-app-patterns:file-manager:input-search-report
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:input-search-report-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:input-search-report
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Report
+- id: urn:ux-app-patterns:file-manager:option-type-text
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:option-type-text-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:option-type-text
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Text
+- id: urn:ux-app-patterns:file-manager:option-order-descending
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:option-order-descending-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:option-order-descending
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Z–A

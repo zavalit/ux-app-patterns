@@ -42,6 +42,29 @@ test("the url client opens the configured address and refuses anything else", ()
   );
 });
 
+test("the url client takes one value for each transition, a text or a resource", () => {
+  const valuesOf = (transitionValues: unknown) =>
+    urlClientPlugin.create({ url: "http://localhost:1", transitionValues })
+      .transitionValues;
+  assert.deepEqual(
+    valuesOf({ "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" }),
+    { "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" },
+  );
+  for (const given of ["Report", ["Report"], null])
+    assert.throws(() => valuesOf(given), /transitionValues must be a mapping/);
+  for (const value of [
+    1,
+    ["Report", "Notes"],
+    {},
+    { resource: "" },
+    { resource: "urn:term", locale: "de" },
+  ])
+    assert.throws(
+      () => valuesOf({ "urn:search": value }),
+      /the value of urn:search must be a text or name one resource/,
+    );
+});
+
 test("canonicalKey produces identical keys regardless of nested property order", () => {
   const first = {
     kind: "accessible",

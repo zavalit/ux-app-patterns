@@ -389,12 +389,14 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         ...(fallback && { fallback }),
       });
 
+      const { transitionValues } = configuredExecutor.client;
       const prepared = modelBinding.prepare({
         source,
         select,
         resolver: { plugin: resolverPlugin, options: resolverOptions },
         checks: boundChecks,
         continuation: continuationGate,
+        ...(transitionValues && { transitionValues }),
       });
 
       for (const item of prepared) {

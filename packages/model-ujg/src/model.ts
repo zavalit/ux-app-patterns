@@ -3,7 +3,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertNever, type Id } from "@ux-app-patterns/execution-model";
+import {
+  assertNever,
+  type Id,
+  type TransitionValue,
+} from "@ux-app-patterns/execution-model";
 import { parse } from "yaml";
 export { assertNever, type Id } from "@ux-app-patterns/execution-model";
 
@@ -387,6 +391,25 @@ function messageOf(model: Model, meta: Id): string {
   if (!message) throw new Error(`${meta} has no message in its default locale`);
   return message.messageValue;
 }
+
+/** The text that each transition enters. Only a MessageMeta can stand for it so far. */
+export const inputsOf = (
+  model: Model,
+  values: Readonly<Record<Id, TransitionValue>>,
+): ReadonlyMap<Id, string> =>
+  new Map(
+    Object.entries(values).map(([id, value]) => {
+      const trigger = triggerOf(nodeOf(model, id, ...edgeTypes));
+      if (trigger.kind !== "command" || trigger.command === undefined)
+        throw new Error(`${id} has no Command, so nothing can be entered`);
+      if (typeof value === "string") return [id, value];
+      if (!isNodeOf(model, value.resource, "MessageMeta"))
+        throw new Error(
+          `Unsupported: the value of ${id} is ${value.resource}, which is no MessageMeta`,
+        );
+      return [id, messageOf(model, value.resource)];
+    }),
+  );
 
 export type LocatorDescriptor =
   | Readonly<{

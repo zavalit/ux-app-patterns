@@ -106,6 +106,12 @@ export const hasInvocation = (frame: Frame) =>
 export const isSuspended = (frame: Frame, item: Stay) =>
   subtree(frame, item.id).some((child) => child !== item && child.invocation);
 
+/** Where `vertex` is experienced. While an invocation suspends it, it is not. */
+export const experiencedAt = (frame: Frame, vertex: Id): Stay | undefined =>
+  staysOf(frame).find(
+    (stay) => stay.vertex === vertex && !isSuspended(frame, stay),
+  );
+
 export function locatorKey(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(locatorKey).join(",")}]`;

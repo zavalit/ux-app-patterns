@@ -33,6 +33,7 @@ export {
   type RecoveryResult,
   type Session,
   type TargetTracking,
+  type TransitionValue,
 } from "./executor.ts";
 export { awaitRead, during, Missing } from "./reading.ts";
 export type {
