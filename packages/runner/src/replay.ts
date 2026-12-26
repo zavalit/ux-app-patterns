@@ -16,6 +16,7 @@ import {
   type MaterialisationResult,
   type PerformedAction,
   type RecordedInteraction,
+  type RelationshipMaterialisation,
   type Session,
   type TakenStep,
   type View,
@@ -61,9 +62,18 @@ function validateExpectations(
   }
 }
 
-function validateInteraction(interaction: RecordedInteraction) {
-  if (!isNonEmptyString(interaction.inputMode))
-    throw new Error("Missing interaction inputMode");
+/** One artifact is performed through one session, so everything recorded in it has the inputMode of that session. */
+function validateInteraction(
+  plan: Materialisation,
+  item: RelationshipMaterialisation,
+  part: "interaction" | "fallback",
+) {
+  const interaction = item[part];
+  if (!interaction) return;
+  if (interaction.inputMode !== plan.inputMode)
+    throw new Error(
+      `${item.relationship}: ${part} inputMode ${interaction.inputMode} does not match materialisation inputMode ${plan.inputMode}`,
+    );
   if (!Array.isArray(interaction.steps) || !interaction.steps.length)
     throw new Error("Missing physical steps");
   let hasTarget = false;
@@ -133,8 +143,8 @@ export function requirePerformable(plan: Materialisation) {
       validateExpectations(item.effect.expectations, true);
     if (item.temporary && !item.interaction)
       throw new Error("Missing temporary interaction");
-    if (item.interaction) validateInteraction(item.interaction);
-    if (item.fallback) validateInteraction(item.fallback);
+    validateInteraction(plan, item, "interaction");
+    validateInteraction(plan, item, "fallback");
   }
   validateChecks(plan.checks, plan.relationships.length);
 }

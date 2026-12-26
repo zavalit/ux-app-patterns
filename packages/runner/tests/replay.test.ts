@@ -194,6 +194,61 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
   assert.equal(opened, false);
 });
 
+test("an interaction or fallback of another inputMode is refused before a session is opened", async () => {
+  const replayWith = async (interaction: string, fallback: string) => {
+    let opened = false;
+    const executor = stubExecutor({});
+    const recorded = (inputMode: string) => ({
+      inputMode,
+      steps: [{ kind: "press", target: [loc("button")] }],
+    });
+    const replay = executeMaterialisation(
+      {
+        ...executor,
+        withSession(...session) {
+          opened = true;
+          return executor.withSession(...session);
+        },
+      },
+      {
+        version: 4,
+        entry: "urn:entry",
+        inputMode: "keyboard",
+        opening: [exp("urn:open")],
+        relationships: [
+          {
+            relationship: "urn:rel:open",
+            destination: "urn:dest",
+            before: [],
+            interaction: recorded(interaction),
+            fallback: recorded(fallback),
+            after: [exp("urn:after")],
+          },
+        ],
+      },
+    );
+    const failure = await replay.then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+    return { opened, failure };
+  };
+  const refused = {
+    opened: false,
+    failure:
+      "urn:rel:open: interaction inputMode touch does not match materialisation inputMode keyboard",
+  };
+  assert.deepEqual(await replayWith("touch", "keyboard"), refused);
+  assert.deepEqual(await replayWith("keyboard", "touch"), {
+    ...refused,
+    failure: refused.failure.replace("interaction", "fallback"),
+  });
+  assert.deepEqual(await replayWith("keyboard", "keyboard"), {
+    opened: true,
+    failure: undefined,
+  });
+});
+
 test("intermediate move steps omit target and final targeted step fails closed when not unique", async () => {
   const replayed: PhysicalStep[] = [];
   const plan: Materialisation = {

@@ -1,6 +1,7 @@
 // All observation is local to one executor read using authored/portable locators only.
 import {
   holds,
+  meetsCount,
   Missing,
   observe,
   type Description,
@@ -299,6 +300,7 @@ async function narrowGroup(
   return check.kind === "matched" && check.count === 1 ? narrowed : undefined;
 }
 
+/** The members that are shown. A binding finds none unless it finds as many objects as it expects. */
 export async function candidates(
   reading: Reading,
   collection: Id,
@@ -312,12 +314,7 @@ export async function candidates(
   }[] = [];
   for (const state of memberStatesOf(model, collection)) {
     for (const binding of memberBindingsOf(model, state)) {
-      const compiled = compilePredicate(
-        model,
-        binding.locators,
-        context.scope,
-        binding.expectedMatchCount,
-      );
+      const compiled = compilePredicate(model, binding.locators, context.scope);
       if (compiled !== "unmatched") {
         specs.push({
           state,
@@ -341,12 +338,19 @@ export async function candidates(
         groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1);
     }
     const result: Candidate[] = [];
+    const isMet = (group: number) =>
+      meetsCount(
+        specs[group]!.binding.expectedMatchCount,
+        groupCounts.get(group) ?? 0,
+      );
     for (const item of ordered.items) {
-      const matchedSpecs = item.groups.map((index) => specs[index]!);
+      const groups = item.groups.filter(isMet);
+      const [primaryIndex] = groups;
+      if (primaryIndex === undefined) continue;
+      const matchedSpecs = groups.map((index) => specs[index]!);
       const states = new Set(matchedSpecs.map((spec) => spec.state));
       if (states.size > 1)
         throw new Error(`One object represents two States of ${collection}`);
-      const primaryIndex = item.groups[0]!;
       const primary = specs[primaryIndex]!;
       const base = primary.query.locators[0]!;
       const locator = await narrowLocator(
@@ -378,7 +382,11 @@ export async function candidates(
   const result: Candidate[] = [];
   for (const spec of specs) {
     const matched = await view.match(spec.query);
-    if (matched.kind !== "matched") continue;
+    if (
+      matched.kind !== "matched" ||
+      !meetsCount(spec.binding.expectedMatchCount, matched.count)
+    )
+      continue;
     for (const description of matched.items) {
       const locator = await narrowLocator(
         view,
@@ -416,6 +424,26 @@ async function hasRecognizedMember(
   return false;
 }
 
+/** How many objects `binding` and the locator of `member` both find; none unless the binding is met as a whole. */
+async function sharedWith(
+  reading: Reading,
+  binding: BindingDescriptor,
+  member: Member,
+  scope: Scope,
+): Promise<number> {
+  const { model, view } = reading;
+  const count = binding.expectedMatchCount;
+  const compiled = compilePredicate(model, binding.locators, scope, count);
+  if (compiled === "unmatched") return 0;
+  // Without a count, the shared object alone shows that the binding is met.
+  if (count !== undefined && (await observe(view, compiled)).kind !== "matched")
+    return 0;
+  const shared = await view.match({
+    locators: [...compiled.locators, member.locator],
+  });
+  return shared.kind === "matched" ? shared.count : 0;
+}
+
 async function assertExclusiveMember(
   reading: Reading,
   member: Member,
@@ -423,17 +451,11 @@ async function assertExclusiveMember(
 ): Promise<void> {
   for (const state of memberStatesOf(reading.model, member.collection)) {
     if (state === member.state) continue;
-    for (const binding of memberBindingsOf(reading.model, state)) {
-      const compiled = compilePredicate(reading.model, binding.locators, scope);
-      if (compiled === "unmatched") continue;
-      const overlap = await reading.view.match({
-        locators: [...compiled.locators, member.locator],
-      });
-      if (overlap.kind === "matched" && overlap.count > 0)
+    for (const binding of memberBindingsOf(reading.model, state))
+      if ((await sharedWith(reading, binding, member, scope)) > 0)
         throw new Error(
           `One object represents two States of ${member.collection}`,
         );
-    }
   }
 }
 
@@ -731,19 +753,9 @@ export async function situationOf(
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
     await assertExclusiveMember(reading, member, context.scope);
     const matchingBindings: BindingDescriptor[] = [];
-    for (const binding of memberBindingsOf(reading.model, member.state)) {
-      const compiled = compilePredicate(
-        reading.model,
-        binding.locators,
-        context.scope,
-      );
-      if (compiled === "unmatched") continue;
-      const hit = await reading.view.match({
-        locators: [...compiled.locators, member.locator],
-      });
-      if (hit.kind === "matched" && hit.count === 1)
+    for (const binding of memberBindingsOf(reading.model, member.state))
+      if ((await sharedWith(reading, binding, member, context.scope)) === 1)
         matchingBindings.push(binding);
-    }
     if (!matchingBindings.length)
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
     const candidate: Candidate = { member, bindings: matchingBindings };

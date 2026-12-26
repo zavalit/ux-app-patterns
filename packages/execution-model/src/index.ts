@@ -2,6 +2,7 @@ export { assertNever, contract, type Contract, type Id } from "./core.ts";
 export {
   holds,
   holdsAll,
+  meetsCount,
   observe,
   type AccessibleLocator,
   type CustomLocator,
