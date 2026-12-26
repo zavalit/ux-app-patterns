@@ -97,6 +97,43 @@ test("focus/invocations finds a return for each of two openers of one dialog", (
   );
 });
 
+test("focus/invocations finds a dialog that only an empty collection offers", () => {
+  const journey = (id: string, state: string): readonly Node[] => [
+    {
+      id,
+      type: "Journey",
+      entries: [`entry-${id}`],
+      defaultEntry: `entry-${id}`,
+      states: [state],
+      transitions: ["cancel"],
+    },
+    { id: `entry-${id}`, type: "JourneyEntry", state },
+  ];
+  const nodes: readonly Node[] = [
+    ...journey("app", "rows"),
+    {
+      id: "rows",
+      type: "StateCollection",
+      memberState: ["row"],
+      emptyState: "no-rows",
+    },
+    { id: "row", type: "State" },
+    { id: "no-rows", type: "State", toEntryTransitions: ["create-first"] },
+    { id: "create-first", type: "InvokingTransition", toEntry: "entry-dialog" },
+    ...journey("dialog", "confirm"),
+    { id: "confirm", type: "State" },
+    { id: "cancel", type: "Transition", from: "confirm", to: "cancelled" },
+    { id: "cancelled", type: "JourneyExit" },
+  ];
+  assert.deepEqual(
+    discoverInvocationCases(
+      { nodes: new Map(nodes.map((node) => [node.id, node])) },
+      "app",
+    ).map(({ caseId }) => caseId),
+    ["create-first -> cancel"],
+  );
+});
+
 test("focus/restore pairs invocation returns with invoking steps, skips gone sources, and fails closed if unmatched", () => {
   const makeStep = (overrides: Partial<Step>): Step => ({
     stepIndex: 0,

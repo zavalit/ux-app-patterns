@@ -16,9 +16,9 @@ import {
 import {
   classifyCondition,
   conditionOf,
-  describeVertex,
   enters,
   isComposite,
+  memberStatesOf,
   nodeOf,
   nodesOf,
   type Id,
@@ -118,15 +118,11 @@ const experiencedAt = (frame: Frame, subject: Id): Stay | undefined =>
 const isWithin = (frame: Frame, id: string, { id: outer }: Stay) =>
   presentationOf(frame, id).some((stay) => stay.id === outer);
 
-/** Whether a member of `collection`, or its empty State, is or contains `subject`. */
-function leadsInto(model: Model, collection: Id, subject: Id, entry: Id) {
-  const vertex = describeVertex(model, collection);
-  if (vertex.kind !== "collection") return false;
-  const { memberStates, emptyState } = vertex;
-  return [...memberStates, ...(emptyState ? [emptyState] : [])].some((state) =>
+/** Whether a member of `collection` is or contains `subject`. */
+const leadsInto = (model: Model, collection: Id, subject: Id, entry: Id) =>
+  memberStatesOf(model, collection).some((state) =>
     enters(model, state, subject, entry),
   );
-}
 
 /** The offers that lead to the experience in one movement, by the Graph alone. */
 function waysTo(

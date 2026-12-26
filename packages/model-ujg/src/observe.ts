@@ -12,16 +12,19 @@ import {
   type View,
 } from "@ux-app-patterns/execution-model";
 import {
-  entryFor,
+  arrivalsAt,
+  isStay,
   locatorKey,
   presentationOf,
   sameMember,
   stayOf,
+  type Arrival,
+  type childEntriesOf,
   type Direction,
+  type Edit,
   type Entry,
   type Frame,
   type Member,
-  type Occurrence,
   type OccurrenceId,
   type Stay,
 } from "./frame.ts";
@@ -31,7 +34,7 @@ import {
   bindingsOf,
   classifyCondition,
   describeVertex,
-  entriesInto,
+  isCollection,
   locatorOf,
   memberBindingsOf,
   memberLocatorsOf,
@@ -709,16 +712,12 @@ async function isTargetRecognized(
   }
 }
 
+/** The entry with which `journey` begins on the page. */
 export async function selectEntry(
   reading: Reading,
-  journey: Id,
-  explicit: Id | undefined,
+  { journey, entries }: ReturnType<typeof childEntriesOf>[number],
   context: Context,
 ): Promise<Entry> {
-  const { model } = reading;
-  const entries = entriesInto(model, journey, explicit).map((id) =>
-    entryFor(model, journey, id),
-  );
   const [single] = entries;
   if (entries.length === 1 && single) return single;
   const probes = await Promise.all(
@@ -877,22 +876,36 @@ export async function affordancesOf(
   return [...byKey.values(), ...unaddressable];
 }
 
+/** The State of an arrival that is no member: the target itself, or the empty State of a collection. */
+function plainStateOf(arrival: Arrival): Id | undefined {
+  switch (arrival.kind) {
+    case "state":
+      return arrival.vertex;
+    case "current":
+      return arrival.stay.member ? undefined : arrival.stay.vertex;
+    case "member":
+    case "open":
+      return undefined;
+    default:
+      return assertNever(arrival, "Unexpected arrival");
+  }
+}
+
+/** Which arrival of `plan` the page shows, with the context for what lies inside it. */
 export async function arrive(
   reading: Reading,
-  entry: Entry,
+  plan: Edit,
   context: Context,
-  fresh: () => OccurrenceId,
   choice?: Choice,
-  current?: Member,
   accepts?: (member: Member) => boolean,
   expectations?: Expectations,
-): Promise<{ at: Occurrence; context: Context }> {
+): Promise<{ arrival: Arrival; context: Context }> {
   const { model } = reading;
-  const { target, entry: journeyEntry, ...location } = entry;
-  const at = { ...location, id: fresh(), slot: entry.slot ?? fresh() };
-  let vertex = target;
-  const descriptor = describeVertex(model, target);
-  if (descriptor.kind === "collection") {
+  const { target } = plan.into;
+  const from = plan.remove && isStay(plan.remove) ? plan.remove : undefined;
+  const arrivals = arrivalsAt(model, plan);
+  const plain = arrivals.find((arrival) => plainStateOf(arrival));
+  if (isCollection(model, target)) {
     const found = (await candidates(reading, target, context)).filter(
       ({ member }) => !accepts || accepts(member),
     );
@@ -901,54 +914,43 @@ export async function arrive(
       context,
       target,
       found,
-      current,
+      from?.member,
       choice,
       expectations,
     );
     if (selected) {
       await recordMember(reading, expectations, selected, context);
+      const { member } = selected;
       return {
-        at: {
-          kind: "stay",
-          ...at,
-          vertex: selected.member.state,
-          member: selected.member,
-        },
+        arrival:
+          plan.retain && from && sameMember(member, from.member)
+            ? { kind: "current", stay: from }
+            : { kind: "member", state: member.state, member },
         context: extend(model, context, selected),
       };
     }
-    if (found.length && !current && !accepts && journeyEntry) {
+    const open = arrivals.find(({ kind }) => kind === "open");
+    if (found.length && open) {
       await record(
         reading,
         expectations,
         target,
-        matchedPredicateOf(
-          reading.model,
-          found[0]!.bindings[0]!,
-          context.scope,
-        ),
+        matchedPredicateOf(model, found[0]!.bindings[0]!, context.scope),
       );
-      return {
-        at: {
-          kind: "unresolved",
-          ...at,
-          entry: journeyEntry,
-          collection: target,
-        },
-        context,
-      };
+      return { arrival: open, context };
     }
-    if (!descriptor.emptyState || current || choice || accepts)
+    if (found.length || !plain || choice)
       throw new NotRecognized(`No member of ${target} is recognized`);
-    vertex = descriptor.emptyState;
   }
+  const vertex = plain && plainStateOf(plain);
+  if (!vertex) throw new Error(`${target} leads to no State`);
   const [recognized] = await matches(reading, vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${vertex} is not recognized`);
   await record(
     reading,
     expectations,
     vertex,
-    matchedPredicateOf(reading.model, recognized.binding, context.scope),
+    matchedPredicateOf(model, recognized.binding, context.scope),
   );
-  return { at: { kind: "stay", ...at, vertex }, context };
+  return { arrival: plain, context };
 }

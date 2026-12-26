@@ -16,14 +16,16 @@ import {
   type View,
 } from "@ux-app-patterns/execution-model";
 import {
+  childEntriesOf,
   empty,
   entryFor,
   isStay,
+  occupy,
   occurrenceOf,
   permittedIn,
+  resolutionOf,
   route,
   sameMember,
-  sameState,
   splice,
   stayOf,
   staysOf,
@@ -46,7 +48,6 @@ import {
   hasApplicationExit,
   isCollection,
   isObservableCondition,
-  subjourneysOf,
   triggerOf,
   type Id,
   type Model,
@@ -227,12 +228,8 @@ async function descendants(
 ): Promise<readonly Occurrence[]> {
   const { model } = reading;
   const children: Entry[] = [];
-  if (isStay(at))
-    for (const journey of subjourneysOf(model, at.vertex))
-      children.push({
-        ...(await selectEntry(reading, journey, via.entry, context)),
-        parent: at.id,
-      });
+  for (const child of childEntriesOf(model, at, via.entry))
+    children.push(await selectEntry(reading, child, context));
   const selected =
     choice &&
     children.filter((child) =>
@@ -247,18 +244,16 @@ async function descendants(
     const wanted = selected && selected[0] === child ? choice : undefined;
     const arrived = await arrive(
       reading,
-      child,
+      { kind: "enter", into: child },
       context,
-      fresh,
       wanted,
-      undefined,
       undefined,
       expectations,
     );
     items.push(
       ...(await descendants(
         reading,
-        arrived.at,
+        occupy(child, arrived.arrival, fresh),
         child,
         arrived.context,
         fresh,
@@ -356,31 +351,29 @@ async function establish(
       const context = into.invocation
         ? alone
         : await situationOf(reading, frame, into.parent, expectations);
-      let next = frame.next;
-      const fresh = () => `o${next++}`;
-      const arrival = await arrive(
+      const { arrival, context: inside } = await arrive(
         reading,
-        into,
+        plan,
         context,
-        fresh,
         choice,
-        current?.member,
         acceptsFor(plan.membership, current?.member, expectedMember),
         expectations,
       );
-      const { at } = arrival;
       const childChoice =
         choice?.collection === into.target ? undefined : choice;
-      if (plan.retain && current && isStay(at) && sameState(current, at)) {
+      if (arrival.kind === "current") {
         if (childChoice)
           throw new NotRecognized("The requested collection was not entered");
-        return { successor: frame, at: current, outcome: "retained" };
+        return { successor: frame, at: arrival.stay, outcome: "retained" };
       }
+      let next = frame.next;
+      const fresh = () => `o${next++}`;
+      const at = occupy(into, arrival, fresh);
       const added = await descendants(
         reading,
         at,
         into,
-        arrival.context,
+        inside,
         fresh,
         childChoice,
         expectations,
@@ -600,17 +593,7 @@ async function realizeResolve(
     waiting.collection !== intent.choice.collection
   )
     throw new Refused("Not an unresolved entry of the chosen collection");
-  const plan: Route = {
-    kind: "enter",
-    remove: waiting,
-    into: {
-      ...entryFor(model, waiting.journey, waiting.entry),
-      parent: waiting.parent,
-      invocation: waiting.invocation,
-      invokedBy: waiting.invokedBy,
-      slot: waiting.slot,
-    },
-  };
+  const plan = resolutionOf(model, waiting);
   const { value, expectations } = await recognizedView(
     session,
     waiting.entry,
@@ -666,6 +649,8 @@ async function realizeTake(
   if (!offer) throw new Refused("The Graph does not permit the relationship");
   const { relationship: edge, source, direction } = offer;
   const plan = route(model, frame, offer, stepIndex);
+  if (plan.kind === "enter" && plan.membership && !stayOf(frame, source).member)
+    throw new Refused(`${edge.id} needs an established member`);
   const trigger = triggerOf(edge);
   if (
     intent.choice &&
