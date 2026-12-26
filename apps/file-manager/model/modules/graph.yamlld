@@ -205,14 +205,14 @@ nodes:
                     label: New folder
                 - id: urn:ux-app-patterns:file-manager:move-selected
                   type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-move
+                  toEntry: urn:ux-app-patterns:file-manager:entry-bulk-move
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-move-selected
                     type: Command
                     label: Move selected
                 - id: urn:ux-app-patterns:file-manager:delete-selected
                   type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-delete
+                  toEntry: urn:ux-app-patterns:file-manager:entry-bulk-delete
                   command:
                     id: urn:ux-app-patterns:file-manager:cmd-delete-selected
                     type: Command
@@ -262,43 +262,13 @@ nodes:
                 type: State
                 label: File row
                 toEntryTransitions:
-                - id: urn:ux-app-patterns:file-manager:invoke-details
+                - id: urn:ux-app-patterns:file-manager:open-file-menu
                   type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-details
+                  toEntry: urn:ux-app-patterns:file-manager:entry-file-actions
                   command:
-                    id: urn:ux-app-patterns:file-manager:cmd-details
+                    id: urn:ux-app-patterns:file-manager:cmd-open-file-menu
                     type: Command
-                    label: Details
-                - id: urn:ux-app-patterns:file-manager:offer-move
-                  type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-move
-                  command:
-                    id: urn:ux-app-patterns:file-manager:cmd-offer-move
-                    type: Command
-                    label: Choose destination…
-                - id: urn:ux-app-patterns:file-manager:offer-rename
-                  type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-rename
-                  command:
-                    id: urn:ux-app-patterns:file-manager:cmd-offer-rename
-                    type: Command
-                    label: Rename
-                - id: urn:ux-app-patterns:file-manager:offer-delete
-                  type: InvokingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-delete
-                  command:
-                    id: urn:ux-app-patterns:file-manager:cmd-offer-delete
-                    type: Command
-                    label: Delete
-                - id: urn:ux-app-patterns:file-manager:quick-archive
-                  type: OutgoingTransition
-                  toEntry: urn:ux-app-patterns:file-manager:entry-browse
-                  condition: urn:ux-app-patterns:file-manager:archive-available
-                  effect: urn:ux-app-patterns:file-manager:membership-change
-                  command:
-                    id: urn:ux-app-patterns:file-manager:cmd-quick-archive
-                    type: Command
-                    label: Move to Archive
+                    label: Open the actions of this file
               - id: urn:ux-app-patterns:file-manager:empty-contents
                 type: State
                 label: No rows in the current view, an empty folder or an empty search or filter result
@@ -517,19 +487,6 @@ nodes:
   - id: urn:ux-app-patterns:file-manager:file-details
     type: State
     label: File kind, size and folder
-  transitions:
-  - id: urn:ux-app-patterns:file-manager:close-details
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:file-details
-    to: urn:ux-app-patterns:file-manager:details-closed
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-close-details
-      type: Command
-      label: Close
-  exits:
-  - id: urn:ux-app-patterns:file-manager:details-closed
-    type: JourneyExit
-    label: Details closed
 - id: urn:ux-app-patterns:file-manager:move
   type: Journey
   label: Move addressed or selected files
@@ -552,19 +509,222 @@ nodes:
         id: urn:ux-app-patterns:file-manager:cmd-commit-move
         type: Command
         label: Move
+# Everything a row's menu leads to is one invocation, so closing a dialog returns to the row that opened the menu.
+- id: urn:ux-app-patterns:file-manager:file-actions
+  type: Journey
+  label: Act on one file
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-file-actions
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-file-actions
+    type: JourneyEntry
+    state: urn:ux-app-patterns:file-manager:file-menu
+  states:
+  - id: urn:ux-app-patterns:file-manager:file-menu
+    type: CompositeState
+    label: Actions menu of the file
+    subjourneys:
+    - id: urn:ux-app-patterns:file-manager:file-menu-items
+      type: Journey
+      label: Items of the menu
+      defaultEntry: urn:ux-app-patterns:file-manager:entry-file-menu-items
+      entries:
+      - id: urn:ux-app-patterns:file-manager:entry-file-menu-items
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:file-options
+      states:
+      - id: urn:ux-app-patterns:file-manager:file-option
+        type: State
+        label: One action of the menu
+  - id: urn:ux-app-patterns:file-manager:move-menu
+    type: CompositeState
+    label: Move submenu of the file
+    subjourneys:
+    - id: urn:ux-app-patterns:file-manager:move-menu-items
+      type: Journey
+      label: Items of the Move submenu
+      defaultEntry: urn:ux-app-patterns:file-manager:entry-move-menu-items
+      entries:
+      - id: urn:ux-app-patterns:file-manager:entry-move-menu-items
+        type: JourneyEntry
+        state: urn:ux-app-patterns:file-manager:move-options
+      states:
+      - id: urn:ux-app-patterns:file-manager:move-option
+        type: State
+        label: One action of the Move submenu
+        toEntryTransitions:
+        - id: urn:ux-app-patterns:file-manager:quick-archive
+          type: OutgoingTransition
+          toEntry: urn:ux-app-patterns:file-manager:entry-browse
+          condition: urn:ux-app-patterns:file-manager:archive-available
+          effect: urn:ux-app-patterns:file-manager:membership-change
+          command:
+            id: urn:ux-app-patterns:file-manager:cmd-quick-archive
+            type: Command
+            label: Move to Archive
+  - id: urn:ux-app-patterns:file-manager:details-dialog
+    type: CompositeState
+    label: Details dialog
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:details
+  - id: urn:ux-app-patterns:file-manager:move-dialog
+    type: CompositeState
+    label: Move dialog
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:move
+  - id: urn:ux-app-patterns:file-manager:rename-dialog
+    type: CompositeState
+    label: Rename dialog
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:rename
+  - id: urn:ux-app-patterns:file-manager:delete-dialog
+    type: CompositeState
+    label: Delete dialog
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:delete
   transitions:
+  - id: urn:ux-app-patterns:file-manager:choose-details
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:file-menu
+    to: urn:ux-app-patterns:file-manager:details-dialog
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-details
+      type: Command
+      label: Details
+  - id: urn:ux-app-patterns:file-manager:open-move-menu
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:file-menu
+    to: urn:ux-app-patterns:file-manager:move-menu
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-open-move-menu
+      type: Command
+      label: Move
+  - id: urn:ux-app-patterns:file-manager:choose-move
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:move-menu
+    to: urn:ux-app-patterns:file-manager:move-dialog
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-offer-move
+      type: Command
+      label: Choose destination…
+  - id: urn:ux-app-patterns:file-manager:choose-rename
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:file-menu
+    to: urn:ux-app-patterns:file-manager:rename-dialog
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-offer-rename
+      type: Command
+      label: Rename
+  - id: urn:ux-app-patterns:file-manager:choose-delete
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:file-menu
+    to: urn:ux-app-patterns:file-manager:delete-dialog
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-offer-delete
+      type: Command
+      label: Delete
+  - id: urn:ux-app-patterns:file-manager:close-details
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:details-dialog
+    to: urn:ux-app-patterns:file-manager:file-actions-closed
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-close-details
+      type: Command
+      label: Close
   - id: urn:ux-app-patterns:file-manager:cancel-move
     type: Transition
-    from: urn:ux-app-patterns:file-manager:destination
-    to: urn:ux-app-patterns:file-manager:move-cancelled
+    from: urn:ux-app-patterns:file-manager:move-dialog
+    to: urn:ux-app-patterns:file-manager:file-actions-closed
     command:
       id: urn:ux-app-patterns:file-manager:cmd-cancel-move
       type: Command
       label: Cancel
+  - id: urn:ux-app-patterns:file-manager:cancel-rename
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:rename-dialog
+    to: urn:ux-app-patterns:file-manager:file-actions-closed
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-cancel-rename
+      type: Command
+      label: Cancel
+  - id: urn:ux-app-patterns:file-manager:cancel-delete
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:delete-dialog
+    to: urn:ux-app-patterns:file-manager:file-actions-closed
+    command:
+      id: urn:ux-app-patterns:file-manager:cmd-cancel-delete
+      type: Command
+      label: Cancel
   exits:
-  - id: urn:ux-app-patterns:file-manager:move-cancelled
+  - id: urn:ux-app-patterns:file-manager:file-actions-closed
+    type: JourneyExit
+    label: Back at the file
+- id: urn:ux-app-patterns:file-manager:file-options
+  type: StateCollection
+  label: Actions of the file
+  memberState: urn:ux-app-patterns:file-manager:file-option
+  memberTransitions:
+  - id: urn:ux-app-patterns:file-manager:file-options-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:file-manager:file-options
+    to: urn:ux-app-patterns:file-manager:file-options
+- id: urn:ux-app-patterns:file-manager:move-options
+  type: StateCollection
+  label: Actions of the Move submenu
+  memberState: urn:ux-app-patterns:file-manager:move-option
+  memberTransitions:
+  - id: urn:ux-app-patterns:file-manager:move-options-adjacent
+    type: AdjacentTransition
+    from: urn:ux-app-patterns:file-manager:move-options
+    to: urn:ux-app-patterns:file-manager:move-options
+# The same dialogs for the selected files, invoked from the result controls.
+- id: urn:ux-app-patterns:file-manager:bulk-move
+  type: Journey
+  label: Move the selected files
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-bulk-move
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-bulk-move
+    type: JourneyEntry
+    state: urn:ux-app-patterns:file-manager:bulk-move-dialog
+  states:
+  - id: urn:ux-app-patterns:file-manager:bulk-move-dialog
+    type: CompositeState
+    label: Move dialog for the selected files
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:move
+  transitions:
+  - id: urn:ux-app-patterns:file-manager:cancel-bulk-move
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:bulk-move-dialog
+    to: urn:ux-app-patterns:file-manager:bulk-move-cancelled
+    command: urn:ux-app-patterns:file-manager:cmd-cancel-move
+  exits:
+  - id: urn:ux-app-patterns:file-manager:bulk-move-cancelled
     type: JourneyExit
     label: Move cancelled
+- id: urn:ux-app-patterns:file-manager:bulk-delete
+  type: Journey
+  label: Delete the selected files
+  defaultEntry: urn:ux-app-patterns:file-manager:entry-bulk-delete
+  entries:
+  - id: urn:ux-app-patterns:file-manager:entry-bulk-delete
+    type: JourneyEntry
+    state: urn:ux-app-patterns:file-manager:bulk-delete-dialog
+  states:
+  - id: urn:ux-app-patterns:file-manager:bulk-delete-dialog
+    type: CompositeState
+    label: Delete dialog for the selected files
+    subjourneys:
+    - urn:ux-app-patterns:file-manager:delete
+  transitions:
+  - id: urn:ux-app-patterns:file-manager:cancel-bulk-delete
+    type: Transition
+    from: urn:ux-app-patterns:file-manager:bulk-delete-dialog
+    to: urn:ux-app-patterns:file-manager:bulk-delete-cancelled
+    command: urn:ux-app-patterns:file-manager:cmd-cancel-delete
+  exits:
+  - id: urn:ux-app-patterns:file-manager:bulk-delete-cancelled
+    type: JourneyExit
+    label: Delete cancelled
 - id: urn:ux-app-patterns:file-manager:rename
   type: Journey
   label: Rename file
@@ -587,19 +747,6 @@ nodes:
         id: urn:ux-app-patterns:file-manager:cmd-commit-rename
         type: Command
         label: Rename
-  transitions:
-  - id: urn:ux-app-patterns:file-manager:cancel-rename
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:rename-form
-    to: urn:ux-app-patterns:file-manager:rename-cancelled
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-cancel-rename
-      type: Command
-      label: Cancel
-  exits:
-  - id: urn:ux-app-patterns:file-manager:rename-cancelled
-    type: JourneyExit
-    label: Rename cancelled
 - id: urn:ux-app-patterns:file-manager:delete
   type: Journey
   label: Confirm deletion
@@ -621,19 +768,6 @@ nodes:
         id: urn:ux-app-patterns:file-manager:cmd-commit-delete
         type: Command
         label: Delete
-  transitions:
-  - id: urn:ux-app-patterns:file-manager:cancel-delete
-    type: Transition
-    from: urn:ux-app-patterns:file-manager:delete-confirmation
-    to: urn:ux-app-patterns:file-manager:delete-cancelled
-    command:
-      id: urn:ux-app-patterns:file-manager:cmd-cancel-delete
-      type: Command
-      label: Cancel
-  exits:
-  - id: urn:ux-app-patterns:file-manager:delete-cancelled
-    type: JourneyExit
-    label: Delete cancelled
 # The application evaluates these; no locator establishes them. The two name Conditions are prerequisites of the
 # successful commit and its Effect, not of an enabled button. Submitting an unacceptable name takes no Transition.
 - id: urn:ux-app-patterns:file-manager:restore-available

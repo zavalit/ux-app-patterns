@@ -9,10 +9,12 @@ import {
   type Offer,
   type UnresolvedEntry,
 } from "./frame.ts";
-import { enters, type Id } from "./model.ts";
+import { enters, triggerOf, type Id } from "./model.ts";
 import {
+  affordancesOf,
   describeStay,
   evaluate,
+  NotRecognized,
   observeMembers,
   situationOf,
   type Observed,
@@ -39,6 +41,8 @@ export type Situation = Readonly<{
     stay: OccurrenceId,
   ): Promise<readonly (Description & Readonly<{ binding: Id }>)[]>;
   evaluate(condition: Id, stay: OccurrenceId): Promise<Outcome>;
+  /** Those of `offers` that the page offers now: their Command is shown, or they need none. Awaits at least one. */
+  offered(offers: readonly Offer[]): Promise<readonly Offer[]>;
 }>;
 
 export interface Resolver {
@@ -78,6 +82,30 @@ function situate(experience: Experience, frame: Frame): Situation {
       recognized(experience, condition, async (reading) =>
         evaluate(reading, condition, await situationOf(reading, frame, id)),
       ),
+    offered: (offers) =>
+      recognized(experience, "An offered relationship", async (reading) => {
+        const shown: Offer[] = [];
+        for (const offer of offers) {
+          const trigger = triggerOf(offer.relationship);
+          if (
+            trigger.kind !== "command" ||
+            (trigger.command !== undefined &&
+              (
+                await affordancesOf(
+                  reading,
+                  trigger.command,
+                  await situationOf(reading, frame, offer.source),
+                )
+              ).length)
+          )
+            shown.push(offer);
+        }
+        if (!shown.length)
+          throw new NotRecognized(
+            `none of ${offers.map(({ relationship }) => relationship.id).join(", ")} is offered`,
+          );
+        return shown;
+      }),
   };
 }
 

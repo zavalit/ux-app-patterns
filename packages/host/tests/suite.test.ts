@@ -4,7 +4,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
-import { contract, type Plugin } from "@ux-app-patterns/execution-model";
+import {
+  contract,
+  type ExecutorCreateInput,
+  type ExecutorPlugin,
+  type MaterialiserPlugin,
+  type Plugin,
+} from "@ux-app-patterns/execution-model";
 import { loadSuite, type Registry } from "../src/index.ts";
 
 const modelContract = contract("test-model/v1");
@@ -112,18 +118,21 @@ test("preflight enforces check id bindings, check kinds, observer inputMode, and
     checkKind: "test/other-kind",
   };
   const wrongPlatformCanonical: Plugin = {
-    kind: "canonical-materialiser",
+    kind: "materialiser",
+    role: "canonical",
     platformContract: contract("other-platform/v1"),
     create: () => ({}),
   };
   const keyboardOnlyCanonical: Plugin = {
-    kind: "canonical-materialiser",
+    kind: "materialiser",
+    role: "canonical",
     platformContract,
     requiredInputModes: ["keyboard"],
     create: () => ({}),
   };
-  const keyboardOnlyFallback: Plugin = {
-    kind: "fallback-materialiser",
+  const keyboardOnlyFallback: MaterialiserPlugin = {
+    kind: "materialiser",
+    role: "fallback",
     platformContract,
     requiredInputModes: ["keyboard"],
     create: () => ({}),
@@ -178,31 +187,6 @@ executors:
       testRegistry,
     ).length,
     1,
-  );
-
-  // Checks have to pass unless the journey says otherwise, in words the suite knows.
-  const withExpected = (setting: string) =>
-    yamlWith({
-      executorChecks:
-        "checks:\n      returned:\n        observer: test/observer",
-      journeyMat: setting,
-    });
-  assert.deepEqual(
-    ["", "expectedChecks: failed"].map(
-      (setting) => load(withExpected(setting), testRegistry)[0]?.expectedChecks,
-    ),
-    ["passed", "failed"],
-  );
-  assert.throws(
-    () => load(withExpected("expectedChecks: broken"), testRegistry),
-    /must be passed or failed, got broken/,
-  );
-  assert.throws(
-    () =>
-      load(
-        suite.replace("resolver:", "expectedChecks: failed\n        resolver:"),
-      ),
-    /declares no checks/,
   );
 
   // Unbound check id on executor fails closed.
@@ -296,5 +280,46 @@ executors:
         testRegistry,
       ),
     /fallback test\/keyboard-fallback requires inputMode keyboard, got touch/,
+  );
+
+  // Canonical takes one materialiser or a list in the declared order, fallback takes one, and each only its own role.
+  const received: unknown[] = [];
+  const listening: Registry = {
+    ...testRegistry,
+    "test/executor": {
+      ...(testRegistry["test/executor"] as ExecutorPlugin),
+      create: (input: ExecutorCreateInput) => {
+        received.push([
+          input.canonical.map(({ options }) => options.at),
+          input.fallback?.plugin.role,
+        ]);
+        return (testRegistry["test/executor"] as ExecutorPlugin).create(input);
+      },
+    },
+  };
+  const at = (n: number) =>
+    `{ use: test/keyboard-canonical, options: { at: ${n} } }`;
+  for (const materialisation of [
+    `{ canonical: [${at(1)}, ${at(2)}], fallback: test/keyboard-fallback }`,
+    `{ canonical: ${at(3)} }`,
+  ])
+    load(
+      noCheckYaml("keyboard", `materialisation: ${materialisation}`),
+      listening,
+    );
+  assert.deepEqual(received, [
+    [[1, 2], "fallback"],
+    [[3], undefined],
+  ]);
+  assert.throws(
+    () =>
+      load(
+        noCheckYaml(
+          "keyboard",
+          "materialisation: { fallback: test/keyboard-canonical }",
+        ),
+        testRegistry,
+      ),
+    /test\/keyboard-canonical is no fallback/,
   );
 });

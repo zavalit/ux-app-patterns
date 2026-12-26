@@ -1,26 +1,23 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
-import type { CheckResult } from "./checks.ts";
 import type { Contract, Id } from "./core.ts";
 import type { Client, ContinuationGate, Executor } from "./executor.ts";
 import type {
-  CanonicalFailure,
   Materialisation,
   RelationshipMaterialisation,
+  TakenStep,
 } from "./materialisation.ts";
 
 export type Settings = Readonly<Record<string, unknown>>;
 
 /** Traceable step emitted during live execution or materialisation. */
-export type ExecutionStep = Readonly<{
-  relationship: Id;
-  outcome: string;
-  materialisation?: RelationshipMaterialisation;
-  checks?: readonly CheckResult[];
-  canonicalFailure?: CanonicalFailure;
-  trace(): string;
-  /** Model-specific step payload, opaque to host and runner. */
-  detail?: unknown;
-}>;
+export type ExecutionStep = TakenStep &
+  Readonly<{
+    outcome: string;
+    materialisation?: RelationshipMaterialisation;
+    trace(): string;
+    /** Model-specific step payload, opaque to host and runner. */
+    detail?: unknown;
+  }>;
 
 export type ResolverPlugin<M = unknown> = Readonly<{
   kind: "resolver";
@@ -43,15 +40,13 @@ export type ObserverPlugin<P = unknown> = Readonly<{
   create(options: Settings): unknown;
 }>;
 
-export type CanonicalMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "canonical-materialiser";
-  platformContract: Contract<P>;
-  requiredInputModes?: readonly Id[];
-  create(options: Settings): unknown;
-}>;
+/** Canonical is the intended route, fallback the one that works for now. */
+export type MaterialiserRole = "canonical" | "fallback";
 
-export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "fallback-materialiser";
+/** One way to find a route. */
+export type MaterialiserPlugin<P = unknown> = Readonly<{
+  kind: "materialiser";
+  role: MaterialiserRole;
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
   create(options: Settings): unknown;
@@ -106,19 +101,19 @@ export type BoundExecutorCheck<P = unknown> = Readonly<{
   options: Settings;
 }>;
 
+export type BoundMaterialiser<P = unknown> = Readonly<{
+  plugin: MaterialiserPlugin<P>;
+  options: Settings;
+}>;
+
 export type ExecutorCreateInput<P = unknown> = Readonly<{
   inputMode: Id;
   options: Settings;
   client: Client;
   checks: readonly BoundExecutorCheck<P>[];
-  canonical?: Readonly<{
-    plugin: CanonicalMaterialiserPlugin<P>;
-    options: Settings;
-  }>;
-  fallback?: Readonly<{
-    plugin: FallbackMaterialiserPlugin<P>;
-    options: Settings;
-  }>;
+  /** In the order in which they are asked; the first that has a route wins. */
+  canonical: readonly BoundMaterialiser<P>[];
+  fallback?: BoundMaterialiser<P>;
 }>;
 
 export type ExecutorPlugin<P = unknown> = Readonly<{
@@ -134,6 +129,5 @@ export type Plugin =
   | CheckProviderPlugin
   | ExecutorPlugin
   | ObserverPlugin
-  | CanonicalMaterialiserPlugin
-  | FallbackMaterialiserPlugin
+  | MaterialiserPlugin
   | ClientPlugin;

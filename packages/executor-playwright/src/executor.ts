@@ -27,6 +27,7 @@ import type {
   MaterialisationContext,
 } from "./input-modes/types.ts";
 import { Look, readOnce, type LocatorAdapters } from "./locators.ts";
+import { canonicalOf } from "./materialisers.ts";
 import { PlaywrightRecognition } from "./recognition.ts";
 
 export type PlaywrightInputMode = "default" | "keyboard" | "touch";
@@ -42,7 +43,7 @@ export type PlaywrightOptions = Readonly<{
   timeoutMs?: number;
   phone?: "portrait" | "landscape";
   observers?: Readonly<Record<string, BoundPlaywrightObserver>>;
-  canonical?: PlaywrightCanonicalMaterialiser;
+  canonical?: Required<PlaywrightCanonicalMaterialiser>;
   fallback?: PlaywrightFallbackMaterialiser;
 }>;
 
@@ -80,6 +81,10 @@ export const playwrightExecutor = (
   adapters: LocatorAdapters = {},
 ): Executor => {
   const driver = driverFor(inputMode);
+  if (!driver.interact && !canonical)
+    throw new Error(
+      `Playwright inputMode ${driver.id} has no route of its own, so it needs a canonical materialiser`,
+    );
   if (fallback && !canonical)
     throw new Error(
       "Playwright fallback materialiser requires a canonical materialiser",
@@ -144,7 +149,7 @@ export const playwrightExecutor = (
           timeoutMs,
           read: (read) => readOnce(page, () => read(new Look(page, adapters))),
           interact: (target, intent, record) =>
-            driver.interact(context, target, intent, record),
+            driver.interact!(context, target, intent, record),
           ...(mat && derive
             ? {
                 derive: (target, intent) =>
@@ -210,16 +215,10 @@ export function createPlaywrightExecutorPlugin(
           },
         ]),
       );
-      const createdCanonical = canonical
-        ? (canonical.plugin.create(
-            canonical.options,
-          ) as PlaywrightCanonicalMaterialiser)
-        : undefined;
-      const createdFallback = fallback
-        ? (fallback.plugin.create(
-            fallback.options,
-          ) as PlaywrightFallbackMaterialiser)
-        : undefined;
+      const routes = canonical.map(
+        ({ plugin, options: settings }) =>
+          plugin.create(settings) as PlaywrightCanonicalMaterialiser,
+      );
       return playwrightExecutor(
         {
           inputMode: driverFor(inputMode).id as PlaywrightInputMode,
@@ -227,8 +226,12 @@ export function createPlaywrightExecutorPlugin(
           timeoutMs,
           ...(phone ? { phone } : {}),
           observers,
-          ...(createdCanonical ? { canonical: createdCanonical } : {}),
-          ...(createdFallback ? { fallback: createdFallback } : {}),
+          ...(routes.length && { canonical: canonicalOf(routes) }),
+          ...(fallback && {
+            fallback: fallback.plugin.create(
+              fallback.options,
+            ) as PlaywrightFallbackMaterialiser,
+          }),
         },
         client,
         adapters,

@@ -10,6 +10,7 @@ import materialisationFallbackPlugin from "@ux-app-patterns/focus/materialisatio
 import navigationTreeMaterialiserPlugin from "@ux-app-patterns/focus/navigation-tree";
 import focusRestoreObserverPlugin from "@ux-app-patterns/focus/observer";
 import focusRestoreCheckPlugin from "@ux-app-patterns/focus/restore";
+import shortcutsPlugin from "@ux-app-patterns/focus/shortcuts";
 import {
   createUjgModelPlugin,
   scenarioResolverPlugin,
@@ -31,6 +32,7 @@ export const registry: Registry = {
   "@ux-app-patterns/focus/restore": focusRestoreCheckPlugin,
   "@ux-app-patterns/focus/observer": focusRestoreObserverPlugin,
   "@ux-app-patterns/focus/navigation-tree": navigationTreeMaterialiserPlugin,
+  "@ux-app-patterns/focus/shortcuts": shortcutsPlugin,
   "@ux-app-patterns/focus/materialisation-fallback":
     materialisationFallbackPlugin,
 };

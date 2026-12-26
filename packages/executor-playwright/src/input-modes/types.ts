@@ -23,7 +23,7 @@ export type CanonicalState = {
 };
 
 export type MaterialisationContext = Readonly<{
-  canonical: PlaywrightCanonicalMaterialiser;
+  canonical: Required<PlaywrightCanonicalMaterialiser>;
   fallback?: PlaywrightFallbackMaterialiser;
   recognition: PlaywrightRecognition;
   state: CanonicalState;
@@ -50,7 +50,8 @@ export async function sendAttempt(
 export interface InputModeDriver {
   readonly id: Id;
   readonly supportsMaterialisers?: true;
-  interact(
+  /** Finds and takes a route by itself. Without it, a canonical materialiser has to say the route. */
+  interact?(
     context: DriverContext,
     target: InteractionTarget,
     intent: InteractionIntent,

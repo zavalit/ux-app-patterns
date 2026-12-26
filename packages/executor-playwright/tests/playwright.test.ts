@@ -9,7 +9,10 @@ import {
   playwrightExecutorPlugin,
   supportedPlaywrightInputModes,
 } from "../src/executor.ts";
+import type { CanonicalRequest, CanonicalResult } from "../src/contract.ts";
+import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
 import { canonicalKey, isInterrupted, readSnapshot } from "../src/locators.ts";
+import { canonicalOf } from "../src/materialisers.ts";
 
 const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
 
@@ -122,9 +125,9 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
     "touch",
   ]);
   const client = { urlOf: () => "http://localhost:4520/" };
-  assert.equal(
-    playwrightExecutor({ inputMode: "keyboard" }, client).inputMode,
-    "keyboard",
+  assert.throws(
+    () => playwrightExecutor({ inputMode: "keyboard" }, client),
+    /needs a canonical materialiser/,
   );
   assert.equal(
     playwrightExecutor({ inputMode: "touch" }, client).inputMode,
@@ -137,6 +140,7 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
         options: {},
         client,
         checks: [],
+        canonical: [],
       }),
     /Unsupported Playwright inputMode/,
   );
@@ -146,7 +150,8 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
   const { playwrightContract } = await import("../src/index.ts");
   const client = { urlOf: () => "http://localhost:4520/" };
   const stubCanonical = {
-    kind: "canonical-materialiser" as const,
+    kind: "materialiser" as const,
+    role: "canonical" as const,
     platformContract: playwrightContract,
     create: () => ({
       derive: () => ({ kind: "unknown", reason: "stub" }),
@@ -154,7 +159,8 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
     }),
   };
   const stubFallback = {
-    kind: "fallback-materialiser" as const,
+    kind: "materialiser" as const,
+    role: "fallback" as const,
     platformContract: playwrightContract,
     create: () => ({
       recover: async () => ({ kind: "none", reason: "stub" }),
@@ -167,9 +173,10 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
         options: {},
         client,
         checks: [],
+        canonical: [],
         fallback: { plugin: stubFallback, options: {} },
       }),
-    /fallback materialiser requires a canonical materialiser/,
+    /needs a canonical materialiser/,
   );
   assert.throws(
     () =>
@@ -178,7 +185,7 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
         options: {},
         client,
         checks: [],
-        canonical: { plugin: stubCanonical, options: {} },
+        canonical: [{ plugin: stubCanonical, options: {} }],
       }),
     /does not support canonical\/fallback materialisers/,
   );
@@ -187,8 +194,60 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
     options: {},
     client,
     checks: [],
-    canonical: { plugin: stubCanonical, options: {} },
+    canonical: [{ plugin: stubCanonical, options: {} }],
     fallback: { plugin: stubFallback, options: {} },
   });
   assert.equal(ok.inputMode, "keyboard");
+});
+
+test("a saved keyboard step is refused when it says anything that the executor does not know", () => {
+  const press = (params: Record<string, unknown>) => () =>
+    keyboardStepOf({ kind: "press", params });
+  assert.deepEqual(press({ key: "Tab", focus: "moves" })(), {
+    kind: "press",
+    params: { key: "Tab", focus: "moves" },
+  });
+  assert.throws(press({ key: "Tab", focus: "movs" }), /Unknown focus movs/);
+  assert.throws(press({ key: "Tab", focsu: "moves" }), /setting focsu/);
+  assert.throws(press({ key: "Enter", focus: "at" }), /Missing target/);
+  assert.throws(press({}), /Missing key/);
+  assert.throws(
+    () => keyboardStepOf({ kind: "type", params: { text: "a", key: "b" } }),
+    /setting key/,
+  );
+  assert.throws(() => keyboardStepOf({ kind: "tap" }), /Unsupported step tap/);
+});
+
+test("canonical materialisers are asked in order, and the first route wins", () => {
+  const request = {} as CanonicalRequest;
+  const unknown = (reason: string) => ({ kind: "unknown", reason }) as const;
+  const steps = (key: string) =>
+    ({
+      kind: "steps",
+      steps: [{ kind: "press", target: [], params: { key } }],
+    }) as const;
+  const startAfter = () => ({ kind: "document" }) as const;
+
+  const canonical = (...results: readonly CanonicalResult[]) =>
+    canonicalOf(
+      results.map((result, index) => ({
+        derive: () => result,
+        ...(index === 0 && { startAfter }),
+      })),
+    ).derive(request);
+  assert.deepEqual(canonical(steps("a"), steps("b")), steps("a"));
+  assert.deepEqual(canonical(unknown("a"), steps("b")), steps("b"));
+  assert.deepEqual(canonical(unknown("a"), unknown("b")), unknown("a; b"));
+
+  // Without one source for the expected position, or with two, nothing says where a route starts.
+  const derive = () => unknown("stub");
+  assert.throws(() => canonicalOf([{ derive }]), /Exactly one canonical/);
+  assert.throws(
+    () =>
+      canonicalOf([
+        { derive, startAfter },
+        { derive, startAfter },
+      ]),
+    /Exactly one canonical/,
+  );
 });

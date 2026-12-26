@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type { CheckResult } from "@ux-app-patterns/execution-model";
+import type {
+  CheckResult,
+  ExecutionStep,
+} from "@ux-app-patterns/execution-model";
 import type { Run } from "@ux-app-patterns/host";
 import {
   artifactFileName,
@@ -12,6 +15,7 @@ import {
   parseCliArgs,
   performRuns,
   runCli,
+  type ReportedRun,
 } from "../src/index.ts";
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
@@ -107,7 +111,6 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   ): Run => ({
     ...fields,
     checks: [],
-    expectedChecks: "passed",
     execute: () => Promise.resolve("ok"),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () => Promise.reject(new Error("unused")),
@@ -141,11 +144,12 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   );
 });
 
-test("performRuns rejects after all runs when a run crashes or a check differs from what the suite expects", async () => {
+test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and reports what was executed", async () => {
   const performed: string[] = [];
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
   const run = (
     name: string,
-    expectedChecks: CheckResult["status"],
     status?: CheckResult["status"],
     declared = true,
   ): Run => {
@@ -158,11 +162,11 @@ test("performRuns rejects after all runs when a run crashes or a check differs f
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
-      expectedChecks,
       async execute(record) {
         performed.push(name);
         await record({
           relationship: "r",
+          performed: [],
           outcome: "entered",
           checks,
           trace: () => name,
@@ -183,11 +187,7 @@ test("performRuns rejects after all runs when a run crashes or a check differs f
   console.log = () => {};
   try {
     await performRuns(
-      [
-        run("undeclared", "passed", undefined, false),
-        run("regular", "passed", "passed"),
-        run("defect-detected", "failed", "failed"),
-      ],
+      [run("undeclared", undefined, false), run("regular", "passed")],
       options,
     );
     performed.length = 0;
@@ -195,27 +195,142 @@ test("performRuns rejects after all runs when a run crashes or a check differs f
       performRuns(
         [
           {
-            ...run("crash", "passed"),
+            ...run("crash"),
             execute: () => Promise.reject(new Error("no way through")),
           },
-          run("regression", "passed", "failed"),
-          run("defect-missed", "failed", "passed"),
-          run("never-checked", "passed"),
-          run("defect-unchecked", "failed"),
-          run("regular", "passed", "passed"),
+          run("finding", "failed"),
+          run("never-checked"),
+          run("regular", "passed"),
         ],
-        options,
+        { ...options, report },
       ),
       (error: Error) =>
-        /5 of 6 runs/.test(error.message) &&
-        /crash[^]*no way through[^]*regression[^]*defect-missed[^]*never-checked[^]*defect-unchecked/.test(
+        /3 of 4 runs/.test(error.message) &&
+        /crash[^]*no way through[^]*finding[^]*never-checked/.test(
           error.message,
         ) &&
         !/regular/.test(error.message),
     );
-    assert.equal(performed.length, 5);
+    assert.equal(performed.length, 3);
+    const reported = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly ReportedRun[];
+    assert.deepEqual(
+      reported.map(({ test, steps, error }) => [
+        test,
+        steps.flatMap(({ checks = [] }) => checks.map(({ status }) => status)),
+        error,
+      ]),
+      [
+        ["crash", [], "no way through"],
+        ["finding", ["failed"], undefined],
+        ["never-checked", [], undefined],
+        ["regular", ["passed"], undefined],
+      ],
+    );
   } finally {
     console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("a live run says when the canonical route failed and the fallback stepped in", async () => {
+  const lines: string[] = [];
+  const originalLog = console.log;
+  console.log = (line: string) => lines.push(line);
+  const step = (relationship: string, message?: string): ExecutionStep => ({
+    relationship,
+    performed: [],
+    outcome: "entered",
+    trace: () => relationship,
+    ...(message !== undefined && {
+      canonicalFailure: {
+        stepIndex: 0,
+        relationship,
+        message,
+      },
+    }),
+  });
+  try {
+    await performRuns(
+      [
+        {
+          test: "t",
+          journey: "j",
+          executor: "e",
+          inputMode: "keyboard",
+          checks: [],
+          async execute(record) {
+            await record(step("walked"));
+            await record(step("recovered", "no focus"));
+            return "done";
+          },
+          materialise: () => Promise.reject(new Error("unused")),
+          verify: () => Promise.reject(new Error("unused")),
+        },
+      ],
+      { materialise: false, replay: false, outDir: "", pauseMs: 0 },
+    );
+  } finally {
+    console.log = originalLog;
+  }
+  assert.deepEqual(lines.slice(1), [
+    "walked",
+    "recovered",
+    "   canonical failed (no focus): continued with the fallback",
+    "✓ done",
+  ]);
+});
+
+test("the report of a replay holds its path, also when it fails", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
+  const run = (test: string, fails: boolean): Run => ({
+    test,
+    journey: "j",
+    executor: "e",
+    inputMode: "keyboard",
+    checks: [],
+    execute: () => Promise.reject(new Error("unused")),
+    materialise: () => Promise.reject(new Error("unused")),
+    verify(_, record) {
+      record?.({ relationship: "taken", performed: [{ kind: "press" }] });
+      return fails
+        ? Promise.reject(new Error("stuck"))
+        : Promise.resolve({
+            unverified: [],
+            assumed: [],
+            checks: [],
+            canonicalFailures: [],
+          });
+    },
+  });
+  const runs = [run("passes", false), run("fails", true)];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    for (const item of runs)
+      writeFileSync(join(directory, artifactFileName(item)), "{}");
+    await assert.rejects(
+      performRuns(runs, {
+        materialise: false,
+        replay: true,
+        outDir: directory,
+        pauseMs: 0,
+        report,
+      }),
+      /1 of 2 runs/,
+    );
+    const steps = [{ relationship: "taken", performed: [{ kind: "press" }] }];
+    const [passes, fails] = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly ReportedRun[];
+    assert.deepEqual(passes?.replayed, { steps, unverified: [], assumed: [] });
+    assert.deepEqual(fails?.replayed, { steps });
+    assert.equal(fails?.error, "stuck");
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
   }
 });
 

@@ -1,14 +1,13 @@
 // Pure WAI-ARIA focus-tree canonical materialiser (`@ux-app-patterns/focus/navigation-tree`).
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright/contract.
 // Never reads live focus or execution failures: derives intended steps solely from RecognizedStructure + ExpectedStart.
-import type { CanonicalMaterialiserPlugin } from "@ux-app-patterns/execution-model";
+import type { MaterialiserPlugin } from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
   type CanonicalEnd,
   type CanonicalRequest,
   type CanonicalResult,
   type ExpectedStart,
-  type KeyboardMoveKind,
   type PlaywrightCanonicalMaterialiser,
   type PlaywrightPlatform,
   type RecognizedObject,
@@ -17,6 +16,7 @@ import {
   type RecognizedSurface,
   type RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
+import { holdsUser, moveKeys, type MoveKind } from "./keys.ts";
 import {
   activeSurface,
   buildPhysicalSteps,
@@ -25,6 +25,7 @@ import {
   findObject,
   objectsOf,
   openContainers,
+  widgetsOf,
 } from "./tree.ts";
 
 const describeSurface = ({ container }: RecognizedSurface): string =>
@@ -38,11 +39,11 @@ const entryItem = ({
 }: RecognizedWidget): RecognizedObject | undefined =>
   items.find(({ key }) => key === current) ?? items[0];
 
-const repeat = (kind: KeyboardMoveKind, count: number): KeyboardMoveKind[] =>
+const repeat = (kind: MoveKind, count: number): MoveKind[] =>
   Array.from({ length: count }, () => kind);
 
 type MovesResult =
-  | Readonly<{ kind: "moves"; moveKinds: readonly KeyboardMoveKind[] }>
+  | Readonly<{ kind: "moves"; moveKinds: readonly MoveKind[] }>
   | Readonly<{ kind: "unknown"; reason: string }>;
 
 const positionOf = (
@@ -168,7 +169,7 @@ function openerAfterClose(
   return { kind: "unknown", reason: cause };
 }
 
-export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
+export const navigationTreeMaterialiser: Required<PlaywrightCanonicalMaterialiser> =
   Object.freeze({
     derive(request: CanonicalRequest): CanonicalResult {
       const { target, targetLocators, intent, start, structure } = request;
@@ -196,6 +197,16 @@ export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
         };
       }
       const to = positionOf(order, target);
+      const left = from < 0 ? undefined : order[from];
+      if (
+        from !== to &&
+        left?.kind === "widget" &&
+        holdsUser(left.container.role)
+      )
+        return {
+          kind: "unknown",
+          reason: `${describeObject(target)} is outside the open ${describeObject(left.container)}, which closes when it is left`,
+        };
       const arrival = order[to]!;
       const moves =
         arrival.kind === "object"
@@ -209,7 +220,12 @@ export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
               start.kind === "object" ? start.object : undefined,
             );
       if (moves.kind === "unknown") return moves;
-      const steps = buildPhysicalSteps(moves.moveKinds, targetLocators, intent);
+      const steps = buildPhysicalSteps(
+        moves.moveKinds.map((kind) => moveKeys[kind].key),
+        target,
+        targetLocators,
+        intent,
+      );
       if (intent.kind === "reach" && steps.length === 0) {
         return {
           kind: "unknown",
@@ -228,6 +244,12 @@ export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
         end.kind === "entry" ? undefined : openContainers(end.before);
       if (end.kind === "entry" || !before?.has(surface.container.key))
         return initialFocus(surface);
+      const menu = widgetsOf(surface).find(
+        ({ container }) =>
+          holdsUser(container.role) && !before.has(container.key),
+      );
+      if (menu)
+        return { kind: "object", object: entryItem(menu) ?? menu.container };
       const acted = findObject(surface, end.target.key);
       return acted
         ? { kind: "object", object: acted }
@@ -235,9 +257,10 @@ export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
     },
   });
 
-export const navigationTreeMaterialiserPlugin: CanonicalMaterialiserPlugin<PlaywrightPlatform> =
+export const navigationTreeMaterialiserPlugin: MaterialiserPlugin<PlaywrightPlatform> =
   {
-    kind: "canonical-materialiser",
+    kind: "materialiser",
+    role: "canonical",
     platformContract: playwrightContract,
     requiredInputModes: ["keyboard"],
     create(options) {

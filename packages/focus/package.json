@@ -13,6 +13,7 @@
     "./restore": "./src/restore.ts",
     "./observer": "./src/observer.ts",
     "./navigation-tree": "./src/navigation-tree.ts",
+    "./shortcuts": "./src/shortcuts.ts",
     "./materialisation-fallback": "./src/materialisation-fallback.ts"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 // Pure data contract for a saved, model-free execution artifact. Replay lives in @ux-app-patterns/runner.
 import type { CheckResult, DeclaredCheck } from "./checks.ts";
 import type { Id } from "./core.ts";
-import type { PhysicalStep } from "./executor.ts";
+import type { PerformedAction, PhysicalStep } from "./executor.ts";
 import type { Expectation } from "./observation.ts";
 
 export type RecordedInteraction = Readonly<{
@@ -16,7 +16,7 @@ export type RelationshipMaterialisation = Readonly<{
   direction?: "forward" | "backward";
   before: readonly Expectation[];
   interaction?: RecordedInteraction;
-  fallbacks?: readonly RecordedInteraction[];
+  fallback?: RecordedInteraction;
   after: readonly Expectation[];
   temporary?: true;
   assumed?: readonly Id[];
@@ -28,7 +28,7 @@ export type RelationshipMaterialisation = Readonly<{
 }>;
 
 export type Materialisation = Readonly<{
-  version: 3;
+  version: 4;
   entry: Id;
   inputMode: Id;
   opening: readonly Expectation[];
@@ -40,7 +40,14 @@ export type CanonicalFailure = Readonly<{
   stepIndex: number;
   relationship: Id;
   message: string;
-  continuedWithFallbackIndex: number;
+}>;
+
+/** One relationship that was taken, live or on replay: what was done, and what was found there. */
+export type TakenStep = Readonly<{
+  relationship: Id;
+  performed: readonly PerformedAction[];
+  canonicalFailure?: CanonicalFailure;
+  checks?: readonly CheckResult[];
 }>;
 
 export type MaterialisationResult = Readonly<{

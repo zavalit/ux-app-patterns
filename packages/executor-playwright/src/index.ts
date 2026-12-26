@@ -9,7 +9,6 @@ export {
   type ExpectedStart,
   type FallbackRequest,
   type FallbackResult,
-  type KeyboardMoveKind,
   type KeyboardProbe,
   type MoveProbeResult,
   type PlaywrightCanonicalMaterialiser,

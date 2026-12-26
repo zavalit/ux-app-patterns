@@ -16,3 +16,32 @@ nodes:
   subject: urn:ux-app-patterns:file-manager:established-contents
   conditions:
   - urn:ux-app-patterns:file-manager:unselected-file
+- id: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  type: Scenario
+  label: A cancelled move keeps the file and its selection
+- id: urn:ux-app-patterns:file-manager:step-notes-unselected
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:notes-unselected
+- id: urn:ux-app-patterns:file-manager:step-notes-selected
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  previous: urn:ux-app-patterns:file-manager:step-notes-unselected
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:notes-selected
+# Without destination-available: the Scenario does not intend the move, so its guarded commit is not a way on.
+- id: urn:ux-app-patterns:file-manager:step-bulk-move-dialog
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  previous: urn:ux-app-patterns:file-manager:step-notes-selected
+  subject: urn:ux-app-patterns:file-manager:bulk-move-dialog
+- id: urn:ux-app-patterns:file-manager:step-notes-still-selected
+  type: Step
+  scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  previous: urn:ux-app-patterns:file-manager:step-bulk-move-dialog
+  subject: urn:ux-app-patterns:file-manager:established-contents
+  conditions:
+  - urn:ux-app-patterns:file-manager:notes-selected

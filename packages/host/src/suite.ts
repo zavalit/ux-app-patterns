@@ -5,14 +5,14 @@ import { dirname, resolve as resolvePath } from "node:path";
 import type {
   BoundCheck,
   BoundExecutorCheck,
-  CanonicalMaterialiserPlugin,
+  BoundMaterialiser,
   CheckProviderPlugin,
   CheckResult,
   Client,
   ClientPlugin,
   ExecutionStep,
   ExecutorPlugin,
-  FallbackMaterialiserPlugin,
+  MaterialiserRole,
   Id,
   Materialisation,
   MaterialisationResult,
@@ -21,6 +21,7 @@ import type {
   Plugin,
   ResolverPlugin,
   Settings,
+  TakenStep,
 } from "@ux-app-patterns/execution-model";
 import {
   continuationGate,
@@ -156,20 +157,21 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  /** The status every check of this journey has to report; `failed` belongs to a deliberately defective application. */
-  expectedChecks: CheckResult["status"];
   execute(
     record: (step: ExecutionStep) => void | Promise<void>,
   ): Promise<string>;
   materialise(
     record?: (step: ExecutionStep) => void | Promise<void>,
   ): Promise<Materialisation>;
-  verify(materialisation: Materialisation): Promise<MaterialisationResult>;
+  verify(
+    materialisation: Materialisation,
+    record?: (step: TakenStep) => void,
+  ): Promise<MaterialisationResult>;
 }>;
 
-/** Says how `results` differ from what the suite expects of `run`; empty when they agree. */
-export function unexpectedChecks(
-  run: Pick<Run, "checks" | "expectedChecks">,
+/** The findings among `results`, and the declared checks of `run` that have no result; empty when all of them passed. */
+export function findingsOf(
+  run: Pick<Run, "checks">,
   results: readonly CheckResult[],
 ): readonly string[] {
   // Later results of one check are numbered: `id`, `id#2`, ...
@@ -180,14 +182,14 @@ export function unexpectedChecks(
           ({ checkId }) => checkId === id || checkId.startsWith(`${id}#`),
         ),
     )
-    .map((id) => `${id} never ran, expected ${run.expectedChecks}`);
-  const different = results
-    .filter(({ status }) => status !== run.expectedChecks)
+    .map((id) => `${id} never ran`);
+  const failed = results
+    .filter(({ status }) => status === "failed")
     .map(
-      ({ checkId, status, message }) =>
-        `${checkId} ${status}, expected ${run.expectedChecks}${message ? `: ${message}` : ""}`,
+      ({ checkId, message }) =>
+        `${checkId} failed${message ? `: ${message}` : ""}`,
     );
-  return [...missing, ...different];
+  return [...missing, ...failed];
 }
 
 function parseExecutor(
@@ -297,81 +299,42 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
         );
 
-      let canonical:
-        | Readonly<{ plugin: CanonicalMaterialiserPlugin; options: Settings }>
-        | undefined;
-      let fallback:
-        | Readonly<{ plugin: FallbackMaterialiserPlugin; options: Settings }>
-        | undefined;
+      const materialiser = (
+        role: MaterialiserRole,
+        declared: unknown,
+      ): BoundMaterialiser => {
+        const { use, options } = parseComponentRef(
+          declared,
+          `tests.${test}.${journeyId}.materialisation.${role}`,
+        );
+        const plugin = lookUp(registry, use, "materialiser");
+        const { platformContract } = configuredExecutor.plugin;
+        if (plugin.role !== role)
+          throw new Error(`Journey ${journeyId}: ${use} is no ${role}`);
+        if (plugin.platformContract.id !== platformContract.id)
+          throw new Error(
+            `Journey ${journeyId}: ${role} ${use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${platformContract.id})`,
+          );
+        if (
+          plugin.requiredInputModes &&
+          !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+        )
+          throw new Error(
+            `Journey ${journeyId}: ${role} ${use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+          );
+        return { plugin, options };
+      };
+      let canonical: readonly BoundMaterialiser[] = [];
+      let fallback: BoundMaterialiser | undefined;
       if (journeySection.has("materialisation")) {
         const matSection = journeySection.section("materialisation");
-        if (matSection.has("canonical")) {
-          const ref = parseComponentRef(
-            matSection.take("canonical"),
-            `tests.${test}.${journeyId}.materialisation.canonical`,
-          );
-          const plugin: CanonicalMaterialiserPlugin = lookUp(
-            registry,
-            ref.use,
-            "canonical-materialiser",
-          );
-          if (
-            plugin.platformContract.id !==
-            configuredExecutor.plugin.platformContract.id
-          )
-            throw new Error(
-              `Journey ${journeyId}: canonical ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
-            );
-          if (
-            plugin.requiredInputModes &&
-            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
-          )
-            throw new Error(
-              `Journey ${journeyId}: canonical ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
-            );
-          canonical = { plugin, options: ref.options };
-        }
-        if (matSection.has("fallback")) {
-          const ref = parseComponentRef(
-            matSection.take("fallback"),
-            `tests.${test}.${journeyId}.materialisation.fallback`,
-          );
-          const plugin: FallbackMaterialiserPlugin = lookUp(
-            registry,
-            ref.use,
-            "fallback-materialiser",
-          );
-          if (
-            plugin.platformContract.id !==
-            configuredExecutor.plugin.platformContract.id
-          )
-            throw new Error(
-              `Journey ${journeyId}: fallback ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
-            );
-          if (
-            plugin.requiredInputModes &&
-            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
-          )
-            throw new Error(
-              `Journey ${journeyId}: fallback ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
-            );
-          fallback = { plugin, options: ref.options };
-        }
+        const declared = matSection.take("canonical") ?? [];
+        canonical = (Array.isArray(declared) ? declared : [declared]).map(
+          (item) => materialiser("canonical", item),
+        );
+        if (matSection.has("fallback"))
+          fallback = materialiser("fallback", matSection.take("fallback"));
         matSection.end();
-      }
-
-      let expectedChecks: CheckResult["status"] = "passed";
-      if (journeySection.has("expectedChecks")) {
-        const expected = journeySection.text("expectedChecks");
-        if (expected !== "passed" && expected !== "failed")
-          throw new Error(
-            `Journey ${journeyId}: expectedChecks must be passed or failed, got ${expected}`,
-          );
-        if (!journeySection.has("checks"))
-          throw new Error(
-            `Journey ${journeyId} sets expectedChecks but declares no checks`,
-          );
-        expectedChecks = expected;
       }
 
       const boundChecks: BoundCheck[] = [];
@@ -422,8 +385,8 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         options: configuredExecutor.options,
         client: configuredExecutor.client,
         checks: executorChecks,
-        ...(canonical ? { canonical } : {}),
-        ...(fallback ? { fallback } : {}),
+        canonical,
+        ...(fallback && { fallback }),
       });
 
       const prepared = modelBinding.prepare({
@@ -442,13 +405,12 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
           checks: boundChecks.map(({ id }) => id),
-          expectedChecks,
           execute: (record) => item.execute(executor, record),
           materialise: (record) => item.materialise(executor, record),
-          verify: (materialisation) => {
+          verify: (materialisation, record) => {
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation);
+            return executeMaterialisation(executor, materialisation, record);
           },
         });
       }

@@ -686,21 +686,61 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:locator-row-checkbox
   type: AccessibleLocator
   role: checkbox
-- id: urn:ux-app-patterns:file-manager:binding-file
+# A file row, ticked or not. The commands inside a row refer to it.
+- id: urn:ux-app-patterns:file-manager:locator-file
+  type: AccessibleLocator
+  role: listitem
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-contents-list
+  accessibleRelations:
+  - id: urn:ux-app-patterns:file-manager:relation-file-owns-checkbox
+    type: AccessibleRelation
+    accessibleRelationType: owns
+    targetLocator: urn:ux-app-patterns:file-manager:locator-row-checkbox
+- id: urn:ux-app-patterns:file-manager:binding-file-unticked
   type: ObservationBinding
-  observeSurface: urn:ux-app-patterns:file-manager:surface-file
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file-unticked
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
-  - id: urn:ux-app-patterns:file-manager:locator-file
+  - urn:ux-app-patterns:file-manager:locator-file
+  - id: urn:ux-app-patterns:file-manager:locator-file-unticked
     type: AccessibleLocator
     role: listitem
-    contextLocators:
-    - urn:ux-app-patterns:file-manager:locator-contents-list
     accessibleRelations:
-    - id: urn:ux-app-patterns:file-manager:relation-file-owns-checkbox
+    - id: urn:ux-app-patterns:file-manager:relation-file-owns-unticked
       type: AccessibleRelation
       accessibleRelationType: owns
-      targetLocator: urn:ux-app-patterns:file-manager:locator-row-checkbox
+      targetLocator:
+        id: urn:ux-app-patterns:file-manager:locator-unticked-checkbox
+        type: AccessibleLocator
+        role: checkbox
+        accessibleFeatures:
+        - id: urn:ux-app-patterns:file-manager:feature-unticked-checkbox
+          type: AccessibleFeature
+          accessibleFeatureName: checked
+          accessibleFeatureValue: 'false'
+- id: urn:ux-app-patterns:file-manager:binding-file-ticked
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file-ticked
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-file
+  - id: urn:ux-app-patterns:file-manager:locator-file-ticked
+    type: AccessibleLocator
+    role: listitem
+    accessibleRelations:
+    - id: urn:ux-app-patterns:file-manager:relation-file-owns-ticked
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator:
+        id: urn:ux-app-patterns:file-manager:locator-ticked-checkbox
+        type: AccessibleLocator
+        role: checkbox
+        accessibleFeatures:
+        - id: urn:ux-app-patterns:file-manager:feature-ticked-checkbox
+          type: AccessibleFeature
+          accessibleFeatureName: checked
+          accessibleFeatureValue: 'true'
 - id: urn:ux-app-patterns:file-manager:binding-folder-row
   type: ObservationBinding
   observeSurface: urn:ux-app-patterns:file-manager:surface-folder-row
@@ -1095,4 +1135,151 @@ nodes:
   observationEvent: urn:ux-app-patterns:file-manager:presence
   locators:
   - urn:ux-app-patterns:file-manager:locator-folders-expanded
+  expectedMatchCount: 1
+# The same dialog as for one row. Which files it concerns follows from the InvokingTransition that was taken.
+- id: urn:ux-app-patterns:file-manager:binding-bulk-move-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-bulk-move-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-destination
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:notes-unselected
+  type: ObservableCondition
+  label: Notes.txt is shown and not selected
+  collection: urn:ux-app-patterns:file-manager:folder-contents
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-notes-unselected
+    type: AccessibleLocator
+    role: checkbox
+    accessibleName: urn:ux-app-patterns:file-manager:text-notes-file
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-notes-unselected
+      type: AccessibleFeature
+      accessibleFeatureName: checked
+      accessibleFeatureValue: 'false'
+- id: urn:ux-app-patterns:file-manager:notes-selected
+  type: ObservableCondition
+  label: Notes.txt is shown and selected
+  collection: urn:ux-app-patterns:file-manager:folder-contents
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-notes-selected
+    type: AccessibleLocator
+    role: checkbox
+    accessibleName: urn:ux-app-patterns:file-manager:text-notes-file
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:file-manager:feature-notes-selected
+      type: AccessibleFeature
+      accessibleFeatureName: checked
+      accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:file-manager:binding-cmd-open-file-menu
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-file-menu
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-file-actions
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-file-menu
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file-menu
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-file-menu-only
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:locator-file-menu-only
+  type: AccessibleLocator
+  role: menu
+  contextLocators:
+  - urn:ux-app-patterns:file-manager:locator-file
+  accessibleRelations:
+  - id: urn:ux-app-patterns:file-manager:relation-file-menu-owns-closed-move
+    type: AccessibleRelation
+    accessibleRelationType: owns
+    targetLocator: urn:ux-app-patterns:file-manager:locator-part-closed-move
+- id: urn:ux-app-patterns:file-manager:locator-part-closed-move
+  type: AccessibleLocator
+  role: menuitem
+  accessibleName: urn:ux-app-patterns:file-manager:name-5
+  accessibleFeatures:
+  - id: urn:ux-app-patterns:file-manager:feature-part-closed-move
+    type: AccessibleFeature
+    accessibleFeatureName: expanded
+    accessibleFeatureValue: 'false'
+- id: urn:ux-app-patterns:file-manager:binding-file-option
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-file-option
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-file-option
+    type: AccessibleLocator
+    role: menuitem
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
+- id: urn:ux-app-patterns:file-manager:binding-cmd-open-move-menu
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-cmd-open-move-menu
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-cmd-open-move-menu
+    type: AccessibleLocator
+    role: menuitem
+    accessibleName: urn:ux-app-patterns:file-manager:name-5
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-file-menu
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-move-menu
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-move-menu
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-move-submenu
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-move-option
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-move-option
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - id: urn:ux-app-patterns:file-manager:locator-move-option
+    type: AccessibleLocator
+    role: menuitem
+    contextLocators:
+    - urn:ux-app-patterns:file-manager:locator-move-submenu
+- id: urn:ux-app-patterns:file-manager:binding-details-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-details-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-file-details
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-move-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-move-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-destination
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-rename-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-rename-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-rename-form
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-delete-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-delete-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-delete-confirmation
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:file-manager:binding-bulk-delete-dialog
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:file-manager:surface-bulk-delete-dialog
+  observationEvent: urn:ux-app-patterns:file-manager:presence
+  locators:
+  - urn:ux-app-patterns:file-manager:locator-delete-confirmation
   expectedMatchCount: 1

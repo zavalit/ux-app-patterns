@@ -295,3 +295,11 @@ nodes:
   messageMeta: urn:ux-app-patterns:file-manager:text-name-field
   locale: urn:ux-app-patterns:file-manager:en
   messageValue: Name
+- id: urn:ux-app-patterns:file-manager:text-notes-file
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:file-manager:en
+- id: urn:ux-app-patterns:file-manager:text-notes-file-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:file-manager:text-notes-file
+  locale: urn:ux-app-patterns:file-manager:en
+  messageValue: Notes.txt

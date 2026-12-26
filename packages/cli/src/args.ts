@@ -9,6 +9,7 @@ export type CliOptions = Readonly<{
   headed: boolean;
   pauseMs?: number;
   outDir: string;
+  report?: string;
   baseUrl?: string;
   serveDir?: string;
   tests: readonly string[];
@@ -39,6 +40,7 @@ Options:
   --headed                Run browser visibly (sets HEADLESS=false)
   --pause <ms>            Pause between live steps in ms (default: 700 with --headed, 0 headless)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
+  --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
   --base-url <url>        Override BASE_URL for suite interpolation
   --serve <dir>           Serve a static build directory locally and set BASE_URL
   --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
@@ -57,6 +59,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       headed: { type: "boolean", default: false },
       pause: { type: "string" },
       out: { type: "string", default: ".materialisations" },
+      report: { type: "string" },
       "base-url": { type: "string" },
       serve: { type: "string" },
       test: { type: "string", multiple: true, default: [] },
@@ -109,6 +112,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     headed: values.headed,
     ...(pauseMs !== undefined && { pauseMs }),
     outDir: values.out,
+    ...(values.report !== undefined && { report: values.report }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
     ...(values.serve !== undefined && { serveDir: values.serve }),
     tests: values.test,

@@ -6,7 +6,6 @@ import {
   type Locator,
 } from "@ux-app-patterns/execution-model";
 import type {
-  KeyboardMoveKind,
   PlaywrightKeyboardStep,
   RecognizedObject,
   RecognizedStop,
@@ -14,6 +13,7 @@ import type {
   RecognizedSurface,
   RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
+import { activationKeyOf } from "./keys.ts";
 
 export const describeObject = ({
   role,
@@ -62,37 +62,42 @@ export const openContainers = ({
   );
 
 /**
- * Converts typed KeyboardMoveKinds + interaction intent into minimal-targeting PlaywrightKeyboardSteps:
- * intermediate MoveSteps omit `target`; only the final MoveStep (or ActivationStep/MutationStep
- * when 0 moves) carries the modeled target locators.
+ * The keys that lead to the target, then what is done there. Only the last move names the target, or the action itself
+ * when there is no move.
  */
 export function buildPhysicalSteps(
-  moveKinds: readonly KeyboardMoveKind[],
+  keys: readonly string[],
+  { role }: RecognizedObject,
   targetLocators: readonly Locator[],
   intent: InteractionIntent,
 ): readonly PlaywrightKeyboardStep[] {
-  const moves: PlaywrightKeyboardStep[] = moveKinds.map((moveKind, index) => ({
-    kind: "MoveStep",
-    params: { moveKind },
-    ...(index === moveKinds.length - 1 ? { target: targetLocators } : {}),
+  const moves: PlaywrightKeyboardStep[] = keys.map((key, index) => ({
+    kind: "press",
+    params: { key, focus: "moves" },
+    ...(index === keys.length - 1 ? { target: targetLocators } : {}),
   }));
   switch (intent.kind) {
     case "reach":
       return moves;
-    case "activate":
+    case "activate": {
+      const key = activationKeyOf(role);
       return [
         ...moves,
-        {
-          kind: "ActivationStep",
-          ...(moves.length === 0 ? { target: targetLocators } : {}),
-        },
+        moves.length
+          ? { kind: "press", params: { key } }
+          : {
+              kind: "press",
+              params: { key, focus: "at" },
+              target: targetLocators,
+            },
       ];
+    }
     case "mutate":
       return [
         ...moves,
         {
-          kind: "MutationStep",
-          params: { value: intent.value },
+          kind: "type",
+          params: { text: intent.value },
           ...(moves.length === 0 ? { target: targetLocators } : {}),
         },
       ];

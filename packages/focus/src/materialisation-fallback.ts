@@ -1,7 +1,7 @@
 // Safe fallback materialiser (`@ux-app-patterns/focus/materialisation-fallback`).
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright/contract.
 // Invoked only after runner authorizes continuation; explores bounded, retracing keyboard routes from live focus.
-import type { FallbackMaterialiserPlugin } from "@ux-app-patterns/execution-model";
+import type { MaterialiserPlugin } from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
   type FallbackRequest,
@@ -12,6 +12,7 @@ import {
   type RecognizedObject,
   type RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
+import { moveKeys } from "./keys.ts";
 import {
   activeSurface,
   buildPhysicalSteps,
@@ -27,8 +28,8 @@ function routesTo(
   widget?: RecognizedWidget,
 ): readonly (readonly ProbeLeg[])[] {
   const direct: (readonly ProbeLeg[])[] = [
-    [{ moveKind: "nextStop", max: maxStops, stopAtKeys: [target.key] }],
-    [{ moveKind: "previousStop", max: maxStops, stopAtKeys: [target.key] }],
+    [{ ...moveKeys.nextStop, max: maxStops, stopAtKeys: [target.key] }],
+    [{ ...moveKeys.previousStop, max: maxStops, stopAtKeys: [target.key] }],
   ];
   if (!widget) return direct;
   const insideKeys = [
@@ -36,15 +37,15 @@ function routesTo(
     ...widget.items.map(({ key }) => key),
   ];
   const enter: ProbeLeg = {
-    moveKind: "nextStop",
+    ...moveKeys.nextStop,
     max: maxStops,
     stopAtKeys: insideKeys,
   };
   return [
-    [enter, { moveKind: "nextItem", max: maxItems, stopAtKeys: [target.key] }],
+    [enter, { ...moveKeys.nextItem, max: maxItems, stopAtKeys: [target.key] }],
     [
       enter,
-      { moveKind: "previousItem", max: maxItems, stopAtKeys: [target.key] },
+      { ...moveKeys.previousItem, max: maxItems, stopAtKeys: [target.key] },
     ],
     ...direct,
   ];
@@ -76,7 +77,7 @@ export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
         }
         return {
           kind: "steps",
-          steps: buildPhysicalSteps([], targetLocators, intent),
+          steps: buildPhysicalSteps([], target, targetLocators, intent),
         };
       }
 
@@ -90,14 +91,20 @@ export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
       if (probed.kind === "none") return probed;
       return {
         kind: "steps",
-        steps: buildPhysicalSteps(probed.moveKinds, targetLocators, intent),
+        steps: buildPhysicalSteps(
+          probed.pressed,
+          target,
+          targetLocators,
+          intent,
+        ),
       };
     },
   });
 
-export const materialisationFallbackPlugin: FallbackMaterialiserPlugin<PlaywrightPlatform> =
+export const materialisationFallbackPlugin: MaterialiserPlugin<PlaywrightPlatform> =
   {
-    kind: "fallback-materialiser",
+    kind: "materialiser",
+    role: "fallback",
     platformContract: playwrightContract,
     requiredInputModes: ["keyboard"],
     create(options) {

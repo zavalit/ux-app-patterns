@@ -6,11 +6,14 @@ import {
   type ElementSelectorRelation,
   type KeyboardProbe,
   type PlaywrightPlatform,
+  type CanonicalRequest,
   type RecognizedObject,
+  type RecognizedStop,
   type RecognizedStructure,
 } from "@ux-app-patterns/executor-playwright/contract";
 import type { Model, Step } from "@ux-app-patterns/model-ujg";
 import { focusRestoreCheckKind } from "../src/index.ts";
+import { shortcuts, shortcutsPlugin } from "../src/shortcuts.ts";
 import { focusInvocationsResolverPlugin } from "../src/invocations.ts";
 import {
   focusFallbackMaterialiser,
@@ -277,7 +280,7 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
   const entryStart = canonical.startAfter({ kind: "entry" }, structure);
   assert.deepEqual(entryStart, { kind: "document" });
 
-  // Reaching btnB from document requires 2 nextStop moves; only the final MoveStep carries target.
+  // Reaching btnB from document takes Tab twice; only the last one carries target.
   const toB = canonical.derive({
     inputMode: "keyboard",
     target: btnB,
@@ -288,13 +291,13 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
   });
   assert.equal(toB.kind, "steps");
   assert.deepEqual(toB.steps, [
-    { kind: "MoveStep", params: { moveKind: "nextStop" } },
+    { kind: "press", params: { key: "Tab", focus: "moves" } },
     {
-      kind: "MoveStep",
-      params: { moveKind: "nextStop" },
+      kind: "press",
+      params: { key: "Tab", focus: "moves" },
       target: loc("b", "Second"),
     },
-    { kind: "ActivationStep" },
+    { kind: "press", params: { key: "Enter" } },
   ]);
 
   // Moving from btnB into composite widget item tab2 takes 1 nextStop + 1 nextItem.
@@ -308,16 +311,16 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
   });
   assert.equal(toTab2.kind, "steps");
   assert.deepEqual(toTab2.steps, [
-    { kind: "MoveStep", params: { moveKind: "nextStop" } },
+    { kind: "press", params: { key: "Tab", focus: "moves" } },
     {
-      kind: "MoveStep",
-      params: { moveKind: "nextItem" },
+      kind: "press",
+      params: { key: "ArrowDown", focus: "moves" },
       target: loc("t2", "Two"),
     },
-    { kind: "ActivationStep" },
+    { kind: "press", params: { key: "Enter" } },
   ]);
 
-  // 0 moves attaches target directly to ActivationStep.
+  // Without a move, the activation names the target.
   const alreadyAtA = canonical.derive({
     inputMode: "keyboard",
     target: btnA,
@@ -328,7 +331,11 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
   });
   assert.equal(alreadyAtA.kind, "steps");
   assert.deepEqual(alreadyAtA.steps, [
-    { kind: "ActivationStep", target: loc("a", "First") },
+    {
+      kind: "press",
+      params: { key: "Enter", focus: "at" },
+      target: loc("a", "First"),
+    },
   ]);
 
   // Modal surface opening and closing updates startAfter purely from structure + openers.
@@ -368,6 +375,166 @@ test("focus/navigation-tree derives minimal-targeting canonical steps purely fro
     ),
     { kind: "object", object: btnA },
   );
+});
+
+test("focus/navigation-tree continues inside a menu that the last interaction opened", () => {
+  const object = (
+    key: string,
+    role: string,
+    focus: RecognizedObject["focus"],
+  ): RecognizedObject => ({ key, role, name: key, focus });
+  const opener = object("Actions", "button", "stop");
+  const next = object("Next", "button", "stop");
+  const items = ["Details", "Move", "Rename"].map((name) =>
+    object(name, "menuitem", "programmatic"),
+  );
+  const [details, move, rename] = items as [
+    RecognizedObject,
+    RecognizedObject,
+    RecognizedObject,
+  ];
+  const destination = object("Destination", "menuitem", "programmatic");
+  const widget = (
+    role: string,
+    key: string,
+    members: readonly RecognizedObject[],
+    by: RecognizedObject,
+  ): RecognizedStop => ({
+    kind: "widget",
+    container: object(key, role, "programmatic"),
+    items: members,
+    openers: [by],
+  });
+  const pageWith = (...open: RecognizedStop[]): RecognizedStructure => ({
+    surfaces: [
+      {
+        kind: "surface",
+        container: object("doc", "document", "none"),
+        openers: [],
+        stops: [
+          { kind: "object", object: opener },
+          ...open,
+          { kind: "object", object: next },
+        ],
+      },
+    ],
+  });
+  const closed = pageWith();
+  const menu = widget("menu", "menu", items, opener);
+  const opened = pageWith(menu);
+  const { startAfter, derive } = navigationTreeMaterialiser;
+
+  // Opening a menu moves the user to its first item, so its items are reached by item moves and never by Tab.
+  const inMenu = startAfter(
+    { kind: "interaction", target: opener, before: closed },
+    opened,
+  );
+  assert.deepEqual(inMenu, { kind: "object", object: details });
+  const toRename = derive({
+    inputMode: "keyboard",
+    target: rename,
+    targetLocators: [],
+    intent: { kind: "activate" },
+    start: inMenu,
+    structure: opened,
+  });
+  assert.equal(toRename.kind, "steps");
+  assert.deepEqual(
+    toRename.steps.map(({ params }) => params.key),
+    ["ArrowDown", "ArrowDown", "Enter"],
+  );
+
+  // A submenu does the same from the item that opened it.
+  assert.deepEqual(
+    startAfter(
+      { kind: "interaction", target: move, before: opened },
+      pageWith(menu, widget("menu", "submenu", [destination], move)),
+    ),
+    { kind: "object", object: destination },
+  );
+  // A menu that was open before does not, and neither does a widget that is only revealed.
+  assert.deepEqual(
+    startAfter({ kind: "interaction", target: next, before: opened }, opened),
+    { kind: "object", object: next },
+  );
+  assert.deepEqual(
+    startAfter(
+      { kind: "interaction", target: opener, before: closed },
+      pageWith(widget("tree", "tree", items, opener)),
+    ),
+    { kind: "object", object: opener },
+  );
+});
+
+test("focus/shortcuts leaves an open menu or dialog, but only where the path returns", () => {
+  const object = (key: string, role: string): RecognizedObject => ({
+    key,
+    role,
+    name: key,
+    focus: "stop",
+  });
+  const opener = object("Go to folder", "button");
+  const item = object("Documents", "menuitem");
+  const cancel = object("Cancel", "button");
+  const surface = (
+    role: string,
+    ...stops: readonly RecognizedStop[]
+  ): RecognizedStructure["surfaces"][number] => ({
+    kind: "surface",
+    container: object(role, role),
+    openers: [],
+    stops,
+  });
+  const page = surface(
+    "document",
+    { kind: "object", object: opener },
+    {
+      kind: "widget",
+      container: object("Folders", "menu"),
+      items: [item],
+      openers: [opener],
+    },
+  );
+  const targetLocators: readonly Locator[] = [];
+  const request = (
+    at: RecognizedObject,
+    target: RecognizedObject,
+    ...over: readonly RecognizedStructure["surfaces"][number][]
+  ): CanonicalRequest => ({
+    inputMode: "keyboard",
+    target,
+    targetLocators,
+    intent: { kind: "activate" },
+    start: { kind: "object", object: at },
+    structure: { surfaces: [page, ...over] },
+  });
+  const escape = {
+    kind: "steps",
+    steps: [
+      { kind: "press", target: targetLocators, params: { key: "Escape" } },
+    ],
+  };
+  const { derive } = shortcuts;
+  const inMenu = request(item, opener);
+  const inDialog = (role: string) =>
+    request(cancel, cancel, surface(role, { kind: "object", object: cancel }));
+
+  assert.deepEqual(derive({ ...inMenu, returns: true }), escape);
+  for (const role of ["dialog", "alertdialog"])
+    assert.deepEqual(derive({ ...inDialog(role), returns: true }), escape);
+  // The page alone cannot tell a button that leaves from one that confirms.
+  assert.equal(derive(inDialog("dialog")).kind, "unknown");
+  assert.equal(derive(inMenu).kind, "unknown");
+  // Nothing is open around the user, so there is nothing to leave.
+  assert.equal(
+    derive({ ...request(opener, opener), returns: true }).kind,
+    "unknown",
+  );
+  assert.equal(shortcutsPlugin.role, "canonical");
+  assert.throws(() => shortcutsPlugin.create({ extra: true }), /extra/);
+
+  // By walking there is no way back to the opener, because leaving a menu closes it.
+  assert.equal(navigationTreeMaterialiser.derive(inMenu).kind, "unknown");
 });
 
 test("focus/materialisation-fallback recovers via bounded KeyboardProbe and fails closed when no focus is observed", async () => {
@@ -423,7 +590,7 @@ test("focus/materialisation-fallback recovers via bounded KeyboardProbe and fail
   const probe: KeyboardProbe = {
     async explore({ fromKey }) {
       probeCalls.push(fromKey);
-      return { kind: "moves", moveKinds: ["nextStop", "nextStop"] };
+      return { kind: "arrived", pressed: ["Tab", "Tab"] };
     },
   };
 
@@ -452,12 +619,12 @@ test("focus/materialisation-fallback recovers via bounded KeyboardProbe and fail
   assert.deepEqual(probeCalls, ["b"]);
   assert.equal(recovered.kind, "steps");
   assert.deepEqual(recovered.steps, [
-    { kind: "MoveStep", params: { moveKind: "nextStop" } },
-    { kind: "MoveStep", params: { moveKind: "nextStop" }, target: locators },
-    { kind: "ActivationStep" },
+    { kind: "press", params: { key: "Tab", focus: "moves" } },
+    { kind: "press", params: { key: "Tab", focus: "moves" }, target: locators },
+    { kind: "press", params: { key: "Enter" } },
   ]);
 
-  // Already at target yields 0 moves with target attached to ActivationStep.
+  // Already at target yields 0 moves and the activation names the target.
   const direct = await focusFallbackMaterialiser.recover({
     inputMode: "keyboard",
     target: btnA,
@@ -469,6 +636,6 @@ test("focus/materialisation-fallback recovers via bounded KeyboardProbe and fail
   });
   assert.equal(direct.kind, "steps");
   assert.deepEqual(direct.steps, [
-    { kind: "ActivationStep", target: locators },
+    { kind: "press", params: { key: "Enter", focus: "at" }, target: locators },
   ]);
 });

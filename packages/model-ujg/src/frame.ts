@@ -102,7 +102,8 @@ export const subtree = (frame: Frame, id: OccurrenceId) =>
 export const hasInvocation = (frame: Frame) =>
   frame.items.some((item) => item.invocation);
 
-const suspended = (frame: Frame, item: Stay) =>
+/** Whether an invocation from `item`, or from within it, is still open. */
+export const isSuspended = (frame: Frame, item: Stay) =>
   subtree(frame, item.id).some((child) => child !== item && child.invocation);
 
 export function locatorKey(value: unknown): string {
@@ -124,7 +125,7 @@ export const sameMember = (a?: Member, b?: Member) =>
 
 export function permittedIn(model: Model, frame: Frame): readonly Offer[] {
   return staysOf(frame)
-    .filter((stay) => !suspended(frame, stay))
+    .filter((stay) => !isSuspended(frame, stay))
     .flatMap((stay) => {
       const collection = collectionOf(model, stay.vertex);
       return outgoingRelationshipsOf(

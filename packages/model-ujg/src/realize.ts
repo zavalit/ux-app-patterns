@@ -25,6 +25,7 @@ import {
   sameMember,
   splice,
   stayOf,
+  staysOf,
   subtree,
   type Entry,
   type Frame,
@@ -291,6 +292,26 @@ function acceptsFor(
   }
 }
 
+/** What is resumed was not chosen again, so the Conditions have to hold at the member that is still current. */
+async function holdAt(
+  reading: Reading,
+  frame: Frame,
+  { collection, conditions = [] }: Choice,
+  expectations?: Expectations,
+) {
+  const member = staysOf(frame).find(
+    (stay) => stay.member?.collection === collection,
+  );
+  if (!member) throw new NotRecognized(`No member of ${collection} is current`);
+  const context = await situationOf(reading, frame, member.id, expectations);
+  for (const condition of conditions)
+    if (
+      (await evaluateAndRecord(reading, expectations, condition, context)) !==
+      "holds"
+    )
+      throw new NotRecognized(`${condition} does not hold`);
+}
+
 async function establish(
   reading: Reading,
   frame: Frame,
@@ -309,6 +330,7 @@ async function establish(
         expectations,
         "The resumed State",
       );
+      if (choice) await holdAt(reading, successor, choice, expectations);
       const sourceCurrent = successor.items.some(
         (item) => item.id === plan.resume.id,
       );
@@ -559,6 +581,7 @@ async function prepare(
             role: picked.role,
             name: picked.name,
             stepIndex,
+            ...(plan.kind === "resume" && { returns: true as const }),
           },
           intent: interactionIntent,
         },
@@ -651,13 +674,8 @@ async function realizeTake(
   const trigger = triggerOf(edge);
   if (
     intent.choice &&
-    (plan.kind !== "enter" ||
-      !enters(
-        model,
-        plan.into.target,
-        intent.choice.collection,
-        plan.into.entry,
-      ))
+    plan.kind === "enter" &&
+    !enters(model, plan.into.target, intent.choice.collection, plan.into.entry)
   )
     throw new Refused("The relationship does not enter the chosen collection");
 
@@ -832,7 +850,6 @@ async function realizeTake(
             stepIndex,
             relationship: edge.id,
             message: canonicalFailureMessage,
-            continuedWithFallbackIndex: 0,
           }
         : undefined;
     return {
@@ -858,13 +875,12 @@ async function realizeTake(
                   inputMode: session.inputMode,
                   steps: canonicalSteps,
                 },
-                ...(fallbackSteps.length
-                  ? {
-                      fallbacks: [
-                        { inputMode: session.inputMode, steps: fallbackSteps },
-                      ],
-                    }
-                  : {}),
+                ...(fallbackSteps.length && {
+                  fallback: {
+                    inputMode: session.inputMode,
+                    steps: fallbackSteps,
+                  },
+                }),
               }),
               ...(temporary && { temporary: true as const }),
               ...(assumed.length && { assumed }),

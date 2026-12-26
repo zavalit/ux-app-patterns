@@ -6,7 +6,7 @@ import {
   type AttemptOutcome,
 } from "@ux-app-patterns/execution-model";
 
-export type AttemptCommand = "move" | "activate" | "mutate";
+export type AttemptCommand = "move" | "activate" | "mutate" | "press";
 
 export type AttemptChannel = Readonly<{
   /** Routes every physical input sent during an attempt so decisive actions and state changes are tracked. */

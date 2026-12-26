@@ -45,26 +45,24 @@ export type PlaywrightObserver = Readonly<{
   ): Promise<CheckResult>;
 }>;
 
-// --- Typed Playwright Keyboard Step & Move Protocol ---
+// --- Typed Playwright Keyboard Step Protocol ---
 
-export type KeyboardMoveKind =
-  "nextStop" | "previousStop" | "nextItem" | "previousItem";
-
-/** Typed physical steps exchanged between keyboard materialisers and executor-playwright. */
+/**
+ * All that the keyboard executor can do. Which key it is and what it means is known only to the materialiser.
+ * `focus: "moves"`: the key only moves the focus, onto `target` when there is one.
+ * `focus: "at"`: the focus has to be at `target` before. Without `focus`, `target` only has to be there.
+ * A press that does not only move the focus may take the transition, so no fallback follows it.
+ */
 export type PlaywrightKeyboardStep = (
   | Readonly<{
-      kind: "MoveStep";
+      kind: "press";
       target?: readonly Locator[];
-      params: Readonly<{ moveKind: KeyboardMoveKind }>;
+      params: Readonly<{ key: string; focus?: "moves" | "at" }>;
     }>
   | Readonly<{
-      kind: "ActivationStep";
+      kind: "type";
       target?: readonly Locator[];
-    }>
-  | Readonly<{
-      kind: "MutationStep";
-      target?: readonly Locator[];
-      params: Readonly<{ value: string }>;
+      params: Readonly<{ text: string }>;
     }>
 ) &
   PhysicalStep;
@@ -153,6 +151,8 @@ export type CanonicalRequest = Readonly<{
   intent: InteractionIntent;
   start: ExpectedStart;
   structure: RecognizedStructure;
+  /** This interaction leaves what an earlier one opened. */
+  returns?: true;
 }>;
 
 export type CanonicalResult =
@@ -165,17 +165,20 @@ export type CanonicalResult =
  */
 export type PlaywrightCanonicalMaterialiser = Readonly<{
   derive(request: CanonicalRequest): CanonicalResult;
-  startAfter(end: CanonicalEnd, structure: RecognizedStructure): ExpectedStart;
+  /** Only a materialiser that knows where the user is expected to be offers this. */
+  startAfter?(end: CanonicalEnd, structure: RecognizedStructure): ExpectedStart;
 }>;
 
 export type ProbeLeg = Readonly<{
-  moveKind: KeyboardMoveKind;
+  key: string;
+  /** The key that undoes it. */
+  back: string;
   max: number;
   stopAtKeys: readonly string[];
 }>;
 
 export type MoveProbeResult =
-  | Readonly<{ kind: "moves"; moveKinds: readonly KeyboardMoveKind[] }>
+  | Readonly<{ kind: "arrived"; pressed: readonly string[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
 /** Handle-free, bounded, retracing probe executed by executor-playwright under AttemptOutcome observation. */

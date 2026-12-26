@@ -531,12 +531,8 @@ export function memberBindingsOf(
   model: Model,
   state: Id,
 ): readonly BindingDescriptor[] {
-  // MVP: one Surface identifies a member; its other controls are modeled by locators.
-  if (
-    nodesOf(model, "Surface").filter(({ graphNode }) => graphNode === state)
-      .length !== 1
-  )
-    throw new Error(`Unsupported: ${state} requires one member Surface`);
+  if (!nodesOf(model, "Surface").some(({ graphNode }) => graphNode === state))
+    throw new Error(`${state} requires a member Surface`);
   return bindingsOf(model, state);
 }
 

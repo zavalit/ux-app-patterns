@@ -108,6 +108,10 @@ const focusSubpathAllowed: Readonly<Record<string, readonly string[]>> = {
     "@ux-app-patterns/execution-model",
     "@ux-app-patterns/executor-playwright/contract",
   ],
+  shortcuts: [
+    "@ux-app-patterns/execution-model",
+    "@ux-app-patterns/executor-playwright/contract",
+  ],
   "materialisation-fallback": [
     "@ux-app-patterns/execution-model",
     "@ux-app-patterns/executor-playwright/contract",
@@ -146,6 +150,15 @@ const directoriesIn = (dir: string) =>
   readdirSync(dir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map(({ name }) => name);
+
+test("the keyboard executor knows no key by name; only materialisers do", () => {
+  const mode = "executor-playwright/src/input-modes/";
+  for (const file of ["keyboard.ts", "keyboard-probe.ts"])
+    assert.doesNotMatch(
+      readFileSync(path.join(packagesDir, mode, file), "utf8"),
+      /["'`](?:Shift\+)?(?:Tab|Enter|Space|Escape|Home|End|Arrow\w+)["'`]/,
+    );
+});
 
 test("packages and tests/mesh know no example: neither its path, its model, its package nor a file of its own", () => {
   const apps = directoriesIn(path.join(repoRoot, "apps"));

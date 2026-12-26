@@ -24,6 +24,16 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+  cancelled-bulk-move:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
   focus-restore:
     journeys:
       - id: dialog-returns
@@ -32,13 +42,15 @@ tests:
         executor: web-keyboard
         resolver:
           use: "@ux-app-patterns/focus/invocations"
-        materialisation:
-          canonical: "@ux-app-patterns/focus/navigation-tree"
+        materialisation: &walk
+          canonical:
+            - "@ux-app-patterns/focus/navigation-tree"
+            - "@ux-app-patterns/focus/shortcuts"
           fallback: "@ux-app-patterns/focus/materialisation-fallback"
-        checks:
+        checks: &focus-returns
           - id: focus-restore
             use: "@ux-app-patterns/focus/restore"
-  # Runs against a page with a deliberate defect: the suite fails if the checks do not detect it.
+  # Runs against a page with a deliberate defect, so its paths complete with findings.
   focus-restore-broken:
     journeys:
       - id: dialog-returns
@@ -47,13 +59,43 @@ tests:
         executor: web-keyboard-broken-focus
         resolver:
           use: "@ux-app-patterns/focus/invocations"
-        materialisation:
-          canonical: "@ux-app-patterns/focus/navigation-tree"
-          fallback: "@ux-app-patterns/focus/materialisation-fallback"
-        expectedChecks: failed
-        checks:
-          - id: focus-restore
-            use: "@ux-app-patterns/focus/restore"
+        materialisation: *walk
+        checks: *focus-returns
+  # The same paths, but every dialog and menu is left by its shortcut. No fallback: the shortcut has to work.
+  shortcuts:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: &leave-by-shortcut
+          canonical:
+            - "@ux-app-patterns/focus/shortcuts"
+            - "@ux-app-patterns/focus/navigation-tree"
+        checks: *focus-returns
+  shortcuts-broken:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-broken-focus
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: *leave-by-shortcut
+        checks: *focus-returns
+  # Tab reaches the search box first there, so the canonical route misses and the fallback has to find the way.
+  fallback:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-broken-order
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: *walk
+        checks: *focus-returns
 
 executors:
   web-default:
@@ -71,7 +113,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
-    checks:
+    checks: &focus-observed
       focus-restore:
         observer: "@ux-app-patterns/focus/observer"
     client:
@@ -84,14 +126,24 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
-    checks:
-      focus-restore:
-        observer: "@ux-app-patterns/focus/observer"
+    checks: *focus-observed
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
         url: ${BASE_URL:-http://localhost:4520/}
         path: broken-focus-restore/
+
+  web-keyboard-broken-order:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+    checks: *focus-observed
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: broken-focus-order/
 
   phone-touch:
     use: "@ux-app-patterns/executor-playwright"

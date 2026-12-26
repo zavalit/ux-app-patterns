@@ -78,6 +78,7 @@ function asExecutionStep(
 ): ExecutionStep {
   return {
     relationship: step.took,
+    performed: step.interaction?.performed ?? [],
     outcome: step.outcome,
     ...(step.materialisation && { materialisation: step.materialisation }),
     ...(checks?.length ? { checks } : {}),
@@ -186,7 +187,7 @@ export function createUjgModelBinding(
                 }
               }
               const materialisation: Materialisation = {
-                version: 3,
+                version: 4,
                 entry,
                 inputMode: session.inputMode,
                 opening,

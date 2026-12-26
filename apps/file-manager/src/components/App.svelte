@@ -13,12 +13,15 @@
     declared = false,
     navigationTree = false,
     brokenFocusRestore = false,
+    brokenFocusOrder = false,
   }: {
     activeDescendant?: boolean;
     declared?: boolean;
     navigationTree?: boolean;
     /** Deliberate defect: a closed dialog never gives focus back to its opener. */
     brokenFocusRestore?: boolean;
+    /** Deliberate defect: Tab reaches the search box first, against the order of the page. */
+    brokenFocusOrder?: boolean;
   } = $props();
   let files = $state(freshFiles()),
     folders = $state([...initialFolders]),
@@ -450,6 +453,7 @@
               <label>
                 Search this folder <input
                   type="search"
+                  tabindex={brokenFocusOrder ? 1 : undefined}
                   value={query}
                   oninput={(e) => search(e.currentTarget.value)}
                 />

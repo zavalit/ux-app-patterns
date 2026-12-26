@@ -2,13 +2,14 @@
 
 A client-memory drive with nested folders, search, filter, sort, paging, selection, and move, rename, delete and undo. Reloading restores the fixtures.
 
-| Route                    | Variant                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| `/`                      | Computed tree properties, DOM-focus menus; activation keeps focus in the tree |
-| `/declared-tree/`        | Explicit tree levels, positions and set sizes                                 |
-| `/navigation-tree/`      | Activating a link focuses the content heading                                 |
-| `/active-descendant/`    | Menus keep focus on their container                                           |
-| `/broken-focus-restore/` | Deliberate defect: closing a dialog does not return focus to the opener       |
+| Route                    | Variant                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `/`                      | Computed tree properties, DOM-focus menus; activation keeps focus in the tree      |
+| `/declared-tree/`        | Explicit tree levels, positions and set sizes                                      |
+| `/navigation-tree/`      | Activating a link focuses the content heading                                      |
+| `/active-descendant/`    | Menus keep focus on their container                                                |
+| `/broken-focus-restore/` | Deliberate defect: closing a dialog does not return focus to the opener            |
+| `/broken-focus-order/`   | Deliberate defect: Tab reaches the search box first, against the order of the page |
 
 ## Commands
 
@@ -32,62 +33,49 @@ pnpm mesh:file-manager --headed --test unselected-file
 
 [mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: [tests/mesh/registry.ts](../../tests/mesh/registry.ts) only maps component names to packages. A resolver finds the way through the Graph:
 
-| Entries                                 | Resolver             | Where the way comes from |
-| --------------------------------------- | -------------------- | ------------------------ |
-| `unselected-file*`                      | `model-ujg/scenario` | A Scenario in the model  |
-| `focus-restore`, `focus-restore-broken` | `focus/invocations`  | Derived from the Graph   |
+| Entries                                   | Resolver             | Where the way comes from |
+| ----------------------------------------- | -------------------- | ------------------------ |
+| `unselected-file*`, `cancelled-bulk-move` | `model-ujg/scenario` | A Scenario in the model  |
+| `focus-restore`, `focus-restore-broken`   | `focus/invocations`  | Derived from the Graph   |
+| `shortcuts`, `shortcuts-broken`           | `focus/invocations`  | Derived from the Graph   |
+| `fallback`                                | `focus/invocations`  | Derived from the Graph   |
 
-Both focus entries search the whole Graph for dialogs and check that focus returns to the opener of each. `focus-restore-broken` does so on the defective route and sets `expectedChecks: failed`, so the suite fails if the defect goes undetected. Both also declare how the keyboard route is derived (`materialisation:`): canonically from the page structure, with a safe fallback.
+All but the Scenario entries search the whole Graph for dialogs and check that focus returns to the opener of each. The `-broken` ones do so on the defective route, so their paths complete with findings. They also declare how the keyboard route is derived (`materialisation:`):
 
-Of the nine dialog returns, only the two of New folder pass. **The suite stays red** for the other seven, which cannot run by keyboard yet:
+- **`focus-restore`** walks to the command that leaves the dialog, canonically from the page structure, with a safe fallback. Only Go to folder is left by Escape, because no walk leads back to its button.
+- **`shortcuts`** leaves every dialog and menu by Escape. It has no fallback: the shortcut has to work.
+- **`fallback`** walks like `focus-restore`, but on `/broken-focus-order/`. Wherever Tab starts before the search box, the canonical route misses, and the fallback has to find the way. Without it, those runs are red.
 
-- **Row Details, Move, Rename and Delete:** the command is in a closed menu, and nothing opens it.
-- **Move selected and Delete selected:** the command is disabled until a file is selected, and the derived way selects none.
-- **Go to folder:** Tab closes the menu before focus reaches the button that is modeled as its cancel command.
+The shortcuts of the row menu itself, Escape and the arrow keys of its submenu, are not tested, because the Graph has no Transitions for them.
+
+Of the nine dialog returns, seven pass, by walking and by shortcut: the two of New folder, Go to folder, and Details, Move, Rename and Delete of a row. **The suite stays red** for the findings of the defective route, and for the other two, where the path that the Graph describes cannot be walked on the page:
+
+- **Move selected and Delete selected:** the Graph offers them in every folder, but the page disables them until a file is selected.
 
 ## Not covered yet
 
 The suite does not test these behaviours, because neither `mesh.yaml` nor the model can declare them so far:
 
-| Behaviour           | What a test has to show                                                                          | Missing (see below) |
-| ------------------- | ------------------------------------------------------------------------------------------------ | ------------------- |
-| Search              | Searching for a file's name shows that file, and it can be selected                              | 1, 2, 3, 4, 6       |
-| Move                | A moved file is in the destination folder and no longer in the old one, also after coming back   | 1, 2, 3, 4, 5, 6    |
-| Sort and filter     | Sorting keeps the current file; a type filter leads to a matching one                            | 1, 3, 6             |
-| Cancel a bulk move  | After Cancel, the file is still selected. The `move-selected` return above covers only the focus | 3, 6                |
-| Neighbouring row    | Moving from a row reaches the row beside it                                                      | 3, 6                |
-| Effect of selecting | Select and Deselect change the checkbox of that file                                             | 6, 7                |
+| Behaviour        | What a test has to show                                                                        | Missing (see below) |
+| ---------------- | ---------------------------------------------------------------------------------------------- | ------------------- |
+| Search           | Searching for a file's name shows that file, and it can be selected                            | 1, 2, 4             |
+| Move             | A moved file is in the destination folder and no longer in the old one, also after coming back | 1, 2, 3, 5          |
+| Sort and filter  | Sorting keeps the current file; a type filter leads to a matching one                          | 1, 3                |
+| Neighbouring row | Moving from a row reaches the row beside it                                                    | 3                   |
 
 What is missing:
 
 1. **Input values:** a Scenario cannot say what is typed or chosen, such as `Z–A` or `PDF`.
 2. **Remembered values:** “search for the name of this file” or “return to the first folder”.
-3. **Several Steps and a choice of member:** UJG Scenarios can order Steps, but the `scenario` resolver supports one. A Step cannot say which of several matching rows is meant.
-4. **Assumed Conditions:** `current-search-completed` and `destination-available` cannot be observed, and nothing declares that a run may assume them.
+3. **More than one way:** the `scenario` resolver takes the one transition that leads from a Step to the next, and refuses if there is none or more than one. If both Steps have the same subject, only a transition that stays at the same member counts. A guarded transition counts only if the Step it leaves declares its Condition, which the run then assumes.
+4. **Plain States:** a Step can only name a CompositeState, so none can stand for a pending search.
 5. **Different ways per layout:** on a phone, the navigation has to be expanded before a folder in the tree can be opened.
-6. **Outcome checks:** `focus/restore` is the only check. Others would have to be declared under `checks:`, so that they also run on replay.
-7. **Proof of an Effect:** the pinned UJG Effect names resources, but no Condition that shows that it happened. The suite reports such an Effect as unverified.
 
-### Open: which keyboard route is expected
+The executed path is the evidence: each State on it was recognized by its Surface, and the observable Conditions of each Step were observed there. An Effect stays unverified, because the pinned UJG Effect names no Condition that shows that it happened.
 
-Both focus entries declare a canonical route and a fallback, but `mesh.yaml` cannot say which of them a run should use. Three cases are therefore not tested in a browser:
+### Which keyboard route was taken
 
-| Case                                                                        | What is missing                                                                                 |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| The canonical route works on its own                                        | A run stays green when the fallback had to step in, and a live run does not report it           |
-| The canonical route misses, the page is unchanged, and the fallback goes on | A deliberately broken route such as `/broken-focus-order/`, where Tab leaves the expected order |
-| The page may have changed, so the fallback is refused                       | A deliberately broken route such as `/changing-on-tab/`, where Tab changes the page             |
-
-A possible setting, not implemented:
-
-```yaml
-materialisation:
-  canonical: "@ux-app-patterns/focus/navigation-tree"
-  fallback: "@ux-app-patterns/focus/materialisation-fallback"
-  expected: fallback # canonical (default) | fallback | refused
-```
-
-To consider: `focus/invocations` searches the whole Graph, so each new entry would also find the seven dialogs that cannot run yet. Two entries would raise the suite from 20 to 38 runs, and the red ones from 14 to 28.
+A run prints when the canonical route failed and the fallback stepped in. `--report <file>` saves that, with every executed or replayed path and its findings. The suite does not state which route is expected.
 
 ### Open: `tests/` is in the wrong place
 
@@ -108,7 +96,10 @@ The model uses the [pinned UJG Editor's Draft](../../vendor/ujg-ed/README.md). D
 - **Navigation and browsing** are sibling Journeys, so opening the Folders panel does not affect the browsed folder. Navigation has two entries and no default; the one that is recognized is established.
 - **Search** leads to `pending-contents`. The application, not the user, takes `search-completed`.
 - **Filter, sort and paging** enter the row collection again. Targeting `established-contents`, which is already current, would establish nothing.
+- **A file row** is one State with two Surfaces, ticked and not ticked. Ticking is a self-transition, so the row stays the same.
 - **Dialogs** are invoked Journeys. Cancel resumes the source; Confirm enters the affected experience afresh. New folder has one Journey per source, because the results differ.
+- **A row's menu** and the dialogs it leads to are one invoked Journey, `file-actions`. Choosing an item closes the menu, so the dialog replaces it, and Cancel returns to the row that opened the menu. If an item invoked its dialog, Cancel would return to a menu that is closed.
+- **The contents of Move and Delete** are Journeys that the row and the bulk commands share. The CompositeState around them has the Cancel, because `model-ujg` does not follow `fromExit` yet.
 - **Go to folder** is an invoked Journey too, but not modal: a search can complete while it is open.
 - **Name validation** is not topology. An unacceptable name keeps the dialog open and shows an error.
 - **Plain Conditions** name rules that only the application knows, such as `destination-available`.

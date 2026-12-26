@@ -13,6 +13,8 @@ export type InteractionTarget = Description &
     locators: readonly Locator[];
     /** Step index when the executor tracks out-of-band check targets during live runs. */
     stepIndex?: number;
+    /** This interaction leaves what an earlier one opened. */
+    returns?: true;
   }>;
 
 /** Modality-owned description of one physical action performed, for traces and diagnostics. */
