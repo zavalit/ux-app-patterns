@@ -11,10 +11,13 @@ import {
   type RecognizedStop,
   type RecognizedStructure,
 } from "@ux-app-patterns/executor-playwright/contract";
-import type { Model, Step } from "@ux-app-patterns/model-ujg";
+import type { Model, Node, Step } from "@ux-app-patterns/model-ujg";
 import { focusRestoreCheckKind } from "../src/index.ts";
 import { shortcuts, shortcutsPlugin } from "../src/shortcuts.ts";
-import { focusInvocationsResolverPlugin } from "../src/invocations.ts";
+import {
+  discoverInvocationCases,
+  focusInvocationsResolverPlugin,
+} from "../src/invocations.ts";
 import {
   focusFallbackMaterialiser,
   materialisationFallbackPlugin,
@@ -44,6 +47,53 @@ test("focus/invocations takes no options", () => {
         `${files}journey`,
       ),
     /unknown options witness/,
+  );
+});
+
+test("focus/invocations finds a return for each of two openers of one dialog", () => {
+  const nodes: readonly Node[] = [
+    {
+      id: "app",
+      type: "Journey",
+      entries: ["entry-app"],
+      defaultEntry: "entry-app",
+      states: ["settings"],
+    },
+    { id: "entry-app", type: "JourneyEntry", state: "settings" },
+    {
+      id: "settings",
+      type: "State",
+      toEntryTransitions: ["open-from-toolbar", "open-from-menu"],
+    },
+    {
+      id: "open-from-toolbar",
+      type: "InvokingTransition",
+      toEntry: "entry-dialog",
+    },
+    {
+      id: "open-from-menu",
+      type: "InvokingTransition",
+      toEntry: "entry-dialog",
+    },
+    {
+      id: "dialog",
+      type: "Journey",
+      entries: ["entry-dialog"],
+      defaultEntry: "entry-dialog",
+      states: ["confirm"],
+      transitions: ["cancel"],
+    },
+    { id: "entry-dialog", type: "JourneyEntry", state: "confirm" },
+    { id: "confirm", type: "State" },
+    { id: "cancel", type: "Transition", from: "confirm", to: "cancelled" },
+    { id: "cancelled", type: "JourneyExit" },
+  ];
+  assert.deepEqual(
+    discoverInvocationCases(
+      { nodes: new Map(nodes.map((node) => [node.id, node])) },
+      "app",
+    ).map(({ caseId }) => caseId),
+    ["open-from-menu -> cancel", "open-from-toolbar -> cancel"],
   );
 });
 

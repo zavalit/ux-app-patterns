@@ -23,6 +23,7 @@ import {
   permittedIn,
   route,
   sameMember,
+  sameState,
   splice,
   stayOf,
   staysOf,
@@ -370,13 +371,7 @@ async function establish(
       const { at } = arrival;
       const childChoice =
         choice?.collection === into.target ? undefined : choice;
-      if (
-        plan.retain &&
-        current &&
-        isStay(at) &&
-        current.vertex === at.vertex &&
-        sameMember(current.member, at.member)
-      ) {
+      if (plan.retain && current && isStay(at) && sameState(current, at)) {
         if (childChoice)
           throw new NotRecognized("The requested collection was not entered");
         return { successor: frame, at: current, outcome: "retained" };

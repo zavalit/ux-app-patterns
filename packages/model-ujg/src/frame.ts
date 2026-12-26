@@ -123,6 +123,11 @@ export const sameMember = (a?: Member, b?: Member) =>
   a.name === b.name &&
   locatorKey(a.locator) === locatorKey(b.locator);
 
+/** Whether two stays are at one State: at the same member inside a collection, at the same vertex outside of one. */
+export const sameState = (a: Stay, b: Stay) =>
+  a.vertex === b.vertex &&
+  ((!a.member && !b.member) || sameMember(a.member, b.member));
+
 export function permittedIn(model: Model, frame: Frame): readonly Offer[] {
   return staysOf(frame)
     .filter((stay) => !isSuspended(frame, stay))
@@ -490,6 +495,14 @@ export function applyStructural(
       route: plan,
     };
   }
+  // A current target is retained with everything inside it. Which member of a collection is entered stays open here.
+  if (
+    plan.retain &&
+    plan.remove &&
+    isStay(plan.remove) &&
+    plan.remove.vertex === plan.into.target
+  )
+    return { kind: "applied", frames: [frame], route: plan };
   const frames = structuralExpand(model, plan.into, frame.next).map((branch) =>
     splice(frame, plan.remove, branch.items, branch.next),
   );
