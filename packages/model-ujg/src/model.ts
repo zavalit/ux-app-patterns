@@ -60,7 +60,8 @@ type Properties = {
   };
   AccessibleFeature: {
     accessibleFeatureName: string;
-    accessibleFeatureValue: string;
+    accessibleFeatureValue?: string;
+    accessibleFeatureValueMessageMeta?: Id;
   };
   AccessibleRelation: { accessibleRelationType: string; targetLocator: Id };
   MessageMeta: { defaultLocale: Id };
@@ -392,6 +393,21 @@ function messageOf(model: Model, meta: Id): string {
   return message.messageValue;
 }
 
+/** A feature has either a literal value, such as `true`, or a message for a value that people read. */
+function featureValueOf(
+  model: Model,
+  {
+    id,
+    accessibleFeatureValue: literal,
+    accessibleFeatureValueMessageMeta: meta,
+  }: Node<"AccessibleFeature">,
+): string {
+  if (literal !== undefined && meta === undefined) return literal;
+  if (literal === undefined && meta !== undefined)
+    return messageOf(model, meta);
+  throw new Error(`${id} needs either a literal value or a message`);
+}
+
 /** The text that each transition enters. Only a MessageMeta can stand for it so far. */
 export const inputsOf = (
   model: Model,
@@ -448,7 +464,7 @@ export function locatorOf(model: Model, id: Id): LocatorDescriptor {
             const feature = nodeOf(model, featureId, "AccessibleFeature");
             return [
               feature.accessibleFeatureName,
-              feature.accessibleFeatureValue,
+              featureValueOf(model, feature),
             ];
           }),
         ),

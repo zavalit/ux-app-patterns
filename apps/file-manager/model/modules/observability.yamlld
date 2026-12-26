@@ -1304,7 +1304,7 @@ nodes:
     - id: urn:ux-app-patterns:file-manager:feature-search-holds-report
       type: AccessibleFeature
       accessibleFeatureName: value
-      accessibleFeatureValue: Report
+      accessibleFeatureValueMessageMeta: urn:ux-app-patterns:file-manager:input-search-report
 - id: urn:ux-app-patterns:file-manager:type-is-text
   type: ObservableCondition
   label: The type filter is Text

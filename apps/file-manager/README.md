@@ -141,7 +141,6 @@ The model uses the [pinned UJG Editor's Draft](../../vendor/ujg-ed/README.md). D
 
 - **Names with a variable part:** a locator cannot match “Move Report.pdf” against a message with an argument. The Move dialog is recognized, but not which file it concerns.
 - **Instances:** members have no identity across replacement. An observed name narrows a choice but does not prove that it is the same file.
-- **Text of a control:** an accessible feature has a literal value, not a message. So `Report` stands in the model twice: as the message that is entered and as the value that the search box has to hold.
 - **Exclusion:** a locator cannot say “not this name”. The ancestor breadcrumb therefore uses a CustomLocator.
 - **Presence and absence together:** one binding cannot require a Contents region without rows. Recognize `established-contents` first, then `empty-contents`.
 - **`owns`:** the relation is not defined. The model uses the WAI-ARIA meaning.
