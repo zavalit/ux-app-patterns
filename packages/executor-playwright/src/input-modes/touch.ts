@@ -2,7 +2,7 @@
 import { assertNever } from "@ux-app-patterns/execution-model";
 import { acquireUniqueElement, withUniqueElement } from "../locators.ts";
 import {
-  editText,
+  mutateControl,
   sendAttempt,
   type DriverContext,
   type InputModeDriver,
@@ -59,7 +59,7 @@ export const touchInputMode: InputModeDriver = {
               performed: { kind: "tap", role, name },
               step: { kind: "tap", target: locators },
             });
-            await editText(page, handle, intent.value);
+            await mutateControl(page, handle, intent.value, timeoutMs);
             await record({
               performed: { kind: "mutate", role, name, value: intent.value },
               step: {
@@ -99,7 +99,7 @@ export const touchInputMode: InputModeDriver = {
               if (typeof value !== "string")
                 throw new Error("Missing mutation value");
               await sendAttempt(attempt, "mutate", () =>
-                editText(page, handle, value),
+                mutateControl(page, handle, value, timeoutMs),
               );
               if (record) await record({ kind: "mutate", value });
               return;

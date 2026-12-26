@@ -86,6 +86,51 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  # The same Scenarios and values by other input modes.
+  search-then-filter-keyboard:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-inputs
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+        materialisation: &enter-by-keyboard
+          canonical:
+            - "@ux-app-patterns/focus/navigation-tree"
+  search-then-filter-touch:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-touch
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  sort-within-media-keyboard:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-media
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+        materialisation: *enter-by-keyboard
+  sort-within-media-touch:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: phone-touch-media
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
   focus-restore:
     journeys:
       - id: dialog-returns
@@ -263,3 +308,40 @@ executors:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
         url: ${BASE_URL:-http://localhost:4520/}
+        transitionValues: *inputs
+
+  phone-touch-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: touch
+    options:
+      headless: ${HEADLESS:-true}
+      phone: portrait
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs
+
+  web-keyboard-inputs:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        transitionValues: *inputs
+
+  web-keyboard-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs

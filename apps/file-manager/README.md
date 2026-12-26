@@ -53,6 +53,8 @@ The Scenario says what the user intends, the client of the suite says what is en
 
 Their `-broken` entries run the same Scenarios on the defective routes, so they have to be red.
 
+Both also run by keyboard and by touch, as `-keyboard` and `-touch`. Scenario, model and values are the same. Only the executor differs, and the keyboard entries name how the route is derived. By pointer and touch, the option of a select is set directly after the control is activated, because the browser's own list is not part of the page. By keyboard, the control is reached with Tab, and the name of the option is typed until it is chosen.
+
 **One value for each transition:** a client binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
 
 **Observing the opening is not supported:** a Scenario is refused if observable Conditions of its first Step already hold where the Journey opens. No relationship leads there, so a replay would not check them. A first Step that still has to choose a row, as in `unselected-file`, records its Conditions with that choice. Plain Conditions, which say how the Step is left, are no problem.
@@ -83,7 +85,6 @@ The suite does not test these behaviours, because neither `mesh.yaml` nor the mo
 | Move             | A moved file is in the destination folder and no longer in the old one, also after coming back | 1, 2, 3             |
 | Sort             | Sorting keeps the current file; the whole order is right                                       | 1, 2                |
 | Neighbouring row | Moving from a row reaches the row beside it                                                    | 2                   |
-| Keyboard, touch  | Search, filter and order by another input mode than the pointer                                | not declared yet    |
 
 What is missing:
 

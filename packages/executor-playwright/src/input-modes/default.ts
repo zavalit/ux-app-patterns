@@ -3,7 +3,7 @@ import type { ElementHandle, Page } from "@playwright/test";
 import { assertNever } from "@ux-app-patterns/execution-model";
 import { acquireUniqueElement, withUniqueElement } from "../locators.ts";
 import {
-  editText,
+  mutateControl,
   sendAttempt,
   type DriverContext,
   type InputModeDriver,
@@ -31,22 +31,6 @@ async function activatePointed(
     throw new Error("The pointer is not at the object to activate");
   await page.mouse.down();
   await page.mouse.up();
-}
-
-async function mutateControl(
-  page: Page,
-  element: ElementHandle<HTMLElement>,
-  value: string,
-  timeout: number,
-): Promise<void> {
-  const isSelect = await element.evaluate(
-    (node) => node instanceof HTMLSelectElement,
-  );
-  if (isSelect) {
-    await element.selectOption({ label: value }, { timeout });
-    return;
-  }
-  await editText(page, element, value);
 }
 
 async function trackIfNeeded(

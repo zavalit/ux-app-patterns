@@ -51,6 +51,7 @@ export type PlaywrightObserver = Readonly<{
  * All that the keyboard executor can do. Which key it is and what it means is known only to the materialiser.
  * `focus: "moves"`: the key only moves the focus, onto `target` when there is one.
  * `focus: "at"`: the focus has to be at `target` before. Without `focus`, `target` only has to be there.
+ * `type`: replaces the text of a text control, or chooses the option of a select that has this name.
  * A press that does not only move the focus may take the transition, so no fallback follows it.
  */
 export type PlaywrightKeyboardStep = (
