@@ -1,9 +1,8 @@
 // UJG ModelBinding & plugin contracts so host composes UJG purely through execution-model.
 import {
   contract,
-  type CheckResult,
+  verifyCheck,
   type DeclaredCheck,
-  type ExecutionStep,
   type Expectation,
   type Id,
   type Materialisation,
@@ -14,15 +13,17 @@ import {
   type ResolverPlugin,
   type Settings,
 } from "@ux-app-patterns/execution-model";
+import { telling } from "./events.ts";
 import { defaultEntryOf, inputsOf, loadModel, type Model } from "./model.ts";
 import { open, type EffectVerifier, type Step } from "./realize.ts";
 import { resolve, type Resolver } from "./resolve.ts";
-import { traceOf } from "./trace.ts";
 
 export const ujgModelContract = contract<Model>("@ux-app-patterns/ujg/v1");
 
 export type NamedResolverCase = Readonly<{
   caseId: string;
+  /** The relationships that it has to take, in this order. Which members it chooses on the way, only a page can tell. */
+  path?: readonly Id[];
   create(): Resolver;
 }>;
 
@@ -72,22 +73,6 @@ function nextDeclaredCheck(
   };
 }
 
-function asExecutionStep(
-  step: Step,
-  checks?: readonly CheckResult[],
-): ExecutionStep {
-  return {
-    relationship: step.took,
-    performed: step.interaction?.performed ?? [],
-    outcome: step.outcome,
-    ...(step.materialisation && { materialisation: step.materialisation }),
-    ...(checks?.length ? { checks } : {}),
-    ...(step.canonicalFailure && { canonicalFailure: step.canonicalFailure }),
-    trace: () => traceOf(step),
-    detail: step,
-  };
-}
-
 export function createUjgModelBinding(
   effects?: Readonly<Record<Id, EffectVerifier>>,
 ): ModelBinding<Model> {
@@ -109,7 +94,8 @@ export function createUjgModelBinding(
         resolver.options,
         select,
       ) as UjgResolverOutput | Resolver;
-      const cases: readonly { caseId?: string; create(): Resolver }[] =
+      const cases: readonly (Omit<NamedResolverCase, "caseId"> &
+        Readonly<{ caseId?: string }>)[] =
         "kind" in created
           ? created.kind === "single"
             ? [{ create: created.create }]
@@ -120,13 +106,14 @@ export function createUjgModelBinding(
         provider: plugin.create(options) as CheckProvider,
       }));
 
-      return cases.map(({ caseId, create }): PreparedJourney => {
+      return cases.map(({ caseId, path, create }): PreparedJourney => {
         // Validate resolver creation upfront during preflight.
         create();
         return {
           ...(caseId !== undefined && { caseId }),
           entry,
-          execute: (executor, record) =>
+          ...(path && { path }),
+          execute: (executor, emit, pace) =>
             executor.withSession(
               entry,
               async (session) => {
@@ -140,33 +127,33 @@ export function createUjgModelBinding(
                 const frame = await open(experience, select);
                 const realizedSteps: Step[] = [];
                 const checkCounts = new Map<string, number>();
-                return resolve(experience, create(), frame, async (step) => {
-                  realizedSteps.push(step);
-                  const stepResults: CheckResult[] = [];
-                  for (const { id, provider } of boundChecks) {
-                    const proposed = provider.checks(realizedSteps, model);
-                    for (const proposal of proposed) {
-                      if (proposal.atStep !== step.stepIndex) continue;
-                      const declared = nextDeclaredCheck(
-                        checkCounts,
-                        id,
-                        proposal,
-                      );
-                      if (!session.verifyCheck)
-                        throw new Error(
-                          `No observer available to verify check ${declared.id} (${declared.kind})`,
+                return resolve(
+                  experience,
+                  create(),
+                  frame,
+                  async (step) => {
+                    realizedSteps.push(step);
+                    for (const { id, provider } of boundChecks) {
+                      const proposed = provider.checks(realizedSteps, model);
+                      for (const proposal of proposed) {
+                        if (proposal.atStep !== step.stepIndex) continue;
+                        await verifyCheck(
+                          emit,
+                          session,
+                          nextDeclaredCheck(checkCounts, id, proposal),
                         );
-                      stepResults.push(await session.verifyCheck(declared));
+                      }
                     }
-                  }
-                  await record(asExecutionStep(step, stepResults));
-                });
+                    await pace?.();
+                  },
+                  telling(emit),
+                );
               },
               boundChecks.length
                 ? { trackTargets: { kind: "all" } }
                 : undefined,
             ),
-          materialise: (executor, record) =>
+          materialise: (executor, emit) =>
             executor.withSession(entry, async (session) => {
               const experience = {
                 model,
@@ -182,11 +169,16 @@ export function createUjgModelBinding(
               });
               const realizedSteps: Step[] = [];
               const relationships: RelationshipMaterialisation[] = [];
-              await resolve(experience, create(), frame, async (step) => {
-                realizedSteps.push(step);
-                relationships.push(step.materialisation!);
-                await record?.(asExecutionStep(step));
-              });
+              await resolve(
+                experience,
+                create(),
+                frame,
+                (step) => {
+                  realizedSteps.push(step);
+                  relationships.push(step.materialisation!);
+                },
+                telling(emit),
+              );
               const declaredChecks: DeclaredCheck[] = [];
               const checkCounts = new Map<string, number>();
               for (const { id, provider } of boundChecks) {

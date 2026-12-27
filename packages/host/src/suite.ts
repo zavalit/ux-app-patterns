@@ -10,7 +10,7 @@ import type {
   CheckResult,
   Client,
   ClientPlugin,
-  ExecutionStep,
+  Emit,
   ExecutorPlugin,
   MaterialiserRole,
   Id,
@@ -21,7 +21,6 @@ import type {
   Plugin,
   ResolverPlugin,
   Settings,
-  TakenStep,
 } from "@ux-app-patterns/execution-model";
 import {
   continuationGate,
@@ -155,17 +154,16 @@ export type Run = Readonly<{
   caseId?: string;
   executor: string;
   inputMode: Id;
-  /** The ids of the checks this journey declares; each of them has to run. */
-  checks: readonly string[];
-  execute(
-    record: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<string>;
-  materialise(
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
+  /** The checks this journey declares, by their id in the suite; each of them has to run. */
+  checks: readonly Readonly<{ id: string; kind: string }>[];
+  /** The relationships that it has to take, in this order, where that is known before a session is opened. */
+  path?: readonly Id[];
+  /** `pace` is awaited after each step, for a person who follows along. */
+  execute(emit: Emit, pace?: () => Promise<void>): Promise<string>;
+  materialise(emit: Emit): Promise<Materialisation>;
   verify(
     materialisation: Materialisation,
-    record?: (step: TakenStep) => void,
+    emit: Emit,
   ): Promise<MaterialisationResult>;
 }>;
 
@@ -177,12 +175,12 @@ export function findingsOf(
   // Later results of one check are numbered: `id`, `id#2`, ...
   const missing = run.checks
     .filter(
-      (id) =>
+      ({ id }) =>
         !results.some(
           ({ checkId }) => checkId === id || checkId.startsWith(`${id}#`),
         ),
     )
-    .map((id) => `${id} never ran`);
+    .map(({ id }) => `${id} never ran`);
   const failed = results
     .filter(({ status }) => status === "failed")
     .map(
@@ -406,13 +404,17 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           ...(item.caseId !== undefined && { caseId: item.caseId }),
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
-          checks: boundChecks.map(({ id }) => id),
-          execute: (record) => item.execute(executor, record),
-          materialise: (record) => item.materialise(executor, record),
-          verify: (materialisation, record) => {
+          checks: boundChecks.map(({ id, plugin }) => ({
+            id,
+            kind: plugin.checkKind,
+          })),
+          ...(item.path && { path: item.path }),
+          execute: (emit, pace) => item.execute(executor, emit, pace),
+          materialise: (emit) => item.materialise(executor, emit),
+          verify: (materialisation, emit) => {
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation, record);
+            return executeMaterialisation(executor, materialisation, emit);
           },
         });
       }

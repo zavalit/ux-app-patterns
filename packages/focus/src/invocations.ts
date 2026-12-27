@@ -261,6 +261,9 @@ export function discoverInvocationCases(
     const witness = findWitness(model, journey, target);
     return {
       caseId,
+      path: witness.flatMap((action) =>
+        action.kind === "take" ? [action.relationship] : [],
+      ),
       create: () => replayPlannedActions(caseId, witness),
     };
   });

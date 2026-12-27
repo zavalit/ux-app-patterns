@@ -4,16 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type {
-  CheckResult,
-  ExecutionStep,
-} from "@ux-app-patterns/execution-model";
+import type { CheckResult, RunEvent } from "@ux-app-patterns/execution-model";
 import type { Run } from "@ux-app-patterns/host";
 import {
   artifactFileName,
   filterRuns,
   parseCliArgs,
   performRuns,
+  printing,
   runCli,
   type ReportedRun,
 } from "../src/index.ts";
@@ -32,6 +30,8 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "http://localhost:4321/",
     "--serve",
     "suites/dist",
+    "--report",
+    "tmp/report.json",
     "--test",
     "moved-file",
     "--test",
@@ -59,6 +59,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     outDir: "tmp/mats",
     baseUrl: "http://localhost:4321/",
     serveDir: "suites/dist",
+    report: "tmp/report.json",
     tests: ["moved-file", "searched-file"],
     journeys: ["move"],
     executors: ["web-keyboard"],
@@ -144,6 +145,18 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   );
 });
 
+const taken = (
+  index: number,
+  relationship: string,
+  more: Partial<Extract<RunEvent, { kind: "step-taken" }>> = {},
+): RunEvent => ({
+  kind: "step-taken",
+  step: { index, relationship },
+  destination: "d",
+  attempts: [],
+  ...more,
+});
+
 test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and reports what was executed", async () => {
   const performed: string[] = [];
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
@@ -161,16 +174,18 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       journey: "j",
       executor: "e",
       inputMode: "keyboard",
-      checks: declared ? ["check"] : [],
-      async execute(record) {
+      checks: declared ? [{ id: "check", kind: "kind" }] : [],
+      async execute(emit) {
         performed.push(name);
-        await record({
-          relationship: "r",
-          performed: [],
-          outcome: "entered",
-          checks,
-          trace: () => name,
-        });
+        emit(taken(0, "r"));
+        for (const result of checks) {
+          const { checkId: id, kind } = result;
+          emit({
+            kind: "checked",
+            check: { id, binding: id, kind, atStep: 0 },
+            result,
+          });
+        }
         return name;
       },
       materialise: () => Promise.reject(new Error("unused")),
@@ -183,12 +198,11 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
     outDir: "",
     pauseMs: 0,
   };
-  const originalLog = console.log;
-  console.log = () => {};
   try {
     await performRuns(
       [run("undeclared", undefined, false), run("regular", "passed")],
       options,
+      [],
     );
     performed.length = 0;
     await assert.rejects(
@@ -203,6 +217,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
           run("regular", "passed"),
         ],
         { ...options, report },
+        [],
       ),
       (error: Error) =>
         /3 of 4 runs/.test(error.message) &&
@@ -229,52 +244,42 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       ],
     );
   } finally {
-    console.log = originalLog;
     rmSync(directory, { recursive: true });
   }
 });
 
 test("a live run says when the canonical route failed and the fallback stepped in", async () => {
-  const lines: string[] = [];
-  const originalLog = console.log;
-  console.log = (line: string) => lines.push(line);
-  const step = (relationship: string, message?: string): ExecutionStep => ({
-    relationship,
-    performed: [],
-    outcome: "entered",
-    trace: () => relationship,
-    ...(message !== undefined && {
-      canonicalFailure: {
-        stepIndex: 0,
-        relationship,
-        message,
-      },
-    }),
-  });
-  try {
-    await performRuns(
-      [
-        {
-          test: "t",
-          journey: "j",
-          executor: "e",
-          inputMode: "keyboard",
-          checks: [],
-          async execute(record) {
-            await record(step("walked"));
-            await record(step("recovered", "no focus"));
-            return "done";
-          },
-          materialise: () => Promise.reject(new Error("unused")),
-          verify: () => Promise.reject(new Error("unused")),
+  const lines: unknown[] = [];
+  await performRuns(
+    [
+      {
+        test: "t",
+        journey: "j",
+        executor: "e",
+        inputMode: "keyboard",
+        checks: [],
+        async execute(emit) {
+          emit(taken(0, "walked", { trace: "walked" }));
+          emit(
+            taken(1, "recovered", {
+              trace: "recovered",
+              attempts: [
+                { route: "canonical", performed: [], failed: "no focus" },
+                { route: "fallback", performed: [] },
+              ],
+            }),
+          );
+          return "done";
         },
-      ],
-      { materialise: false, replay: false, outDir: "", pauseMs: 0 },
-    );
-  } finally {
-    console.log = originalLog;
-  }
-  assert.deepEqual(lines.slice(1), [
+        materialise: () => Promise.reject(new Error("unused")),
+        verify: () => Promise.reject(new Error("unused")),
+      },
+    ],
+    { materialise: false, replay: false, outDir: "", pauseMs: 0 },
+    [printing((line) => lines.push(line))],
+  );
+  assert.deepEqual(lines, [
+    "\n── t / j (e · keyboard)",
     "walked",
     "recovered",
     "   canonical failed (no focus): continued with the fallback",
@@ -293,8 +298,12 @@ test("the report of a replay holds its path, also when it fails", async () => {
     checks: [],
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
-    verify(_, record) {
-      record?.({ relationship: "taken", performed: [{ kind: "press" }] });
+    verify(_, emit) {
+      emit(
+        taken(0, "taken", {
+          attempts: [{ route: "canonical", performed: [{ kind: "press" }] }],
+        }),
+      );
       return fails
         ? Promise.reject(new Error("stuck"))
         : Promise.resolve({
@@ -306,19 +315,21 @@ test("the report of a replay holds its path, also when it fails", async () => {
     },
   });
   const runs = [run("passes", false), run("fails", true)];
-  const originalLog = console.log;
-  console.log = () => {};
   try {
     for (const item of runs)
       writeFileSync(join(directory, artifactFileName(item)), "{}");
     await assert.rejects(
-      performRuns(runs, {
-        materialise: false,
-        replay: true,
-        outDir: directory,
-        pauseMs: 0,
-        report,
-      }),
+      performRuns(
+        runs,
+        {
+          materialise: false,
+          replay: true,
+          outDir: directory,
+          pauseMs: 0,
+          report,
+        },
+        [],
+      ),
       /1 of 2 runs/,
     );
     const steps = [{ relationship: "taken", performed: [{ kind: "press" }] }];
@@ -329,7 +340,6 @@ test("the report of a replay holds its path, also when it fails", async () => {
     assert.deepEqual(fails?.replayed, { steps });
     assert.equal(fails?.error, "stuck");
   } finally {
-    console.log = originalLog;
     rmSync(directory, { recursive: true });
   }
 });

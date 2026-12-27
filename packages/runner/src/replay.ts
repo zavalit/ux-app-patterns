@@ -1,24 +1,33 @@
 // Model-free Materialisation replay, continuation gate, and check dispatch.
 import {
+  attempt,
   awaitRead,
   during,
   holds,
   holdsAll,
+  messageOf,
   Missing,
-  type CanonicalFailure,
-  type CheckResult,
+  resultOf,
+  StepError,
+  takeStep,
+  verifyCheck,
+  type Attempt,
   type DeclaredCheck,
+  type Emit,
   type Executor,
   type Expectation,
-  type Id,
   type Locator,
   type Materialisation,
   type MaterialisationResult,
+  type MaterialiserRole,
   type PerformedAction,
   type RecordedInteraction,
   type RelationshipMaterialisation,
+  type RunEvent,
   type Session,
-  type TakenStep,
+  type StepFailure,
+  type StepRef,
+  type Taken,
   type View,
 } from "@ux-app-patterns/execution-model";
 import { attemptOutcomeOf, authorizeContinuation } from "./continuation.ts";
@@ -149,9 +158,6 @@ export function requirePerformable(plan: Materialisation) {
   validateChecks(plan.checks, plan.relationships.length);
 }
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 async function verify(view: View, expectations: readonly Expectation[]) {
   for (const expectation of expectations)
     if (!(await holds(view, expectation)))
@@ -185,15 +191,101 @@ async function replayInteraction(
   await session.replay(interaction.steps, stepIndex, record);
 }
 
+const stepOf = (
+  index: number,
+  { relationship, source, direction }: RelationshipMaterialisation,
+): StepRef => ({
+  index,
+  relationship,
+  ...(source !== undefined && { source }),
+  ...(direction && { direction }),
+});
+
+const takenOf = (
+  { destination, assumed, effect }: RelationshipMaterialisation,
+  attempts: readonly Attempt[],
+): Taken => ({
+  destination,
+  attempts,
+  ...(assumed && { assumed }),
+  ...(effect && { effect: { id: effect.id, standing: effect.standing } }),
+});
+
+/** Takes one recorded relationship, by its fallback only where the continuation gate authorizes that. */
+async function takeRecorded(
+  session: Session,
+  item: RelationshipMaterialisation,
+  stepIndex: number,
+): Promise<readonly Attempt[]> {
+  await awaitRead(session, (view) => verify(view, item.before));
+  const attempts: Attempt[] = [];
+  let phase: StepFailure["phase"] = "perform";
+  const see = (view: View) =>
+    verify(view, [
+      ...item.after,
+      ...(item.effect?.standing === "verified" ? item.effect.expectations : []),
+    ]);
+  const runWith = async (
+    route: MaterialiserRole,
+    interaction?: RecordedInteraction,
+  ) => {
+    const perform = async () => {
+      if (interaction)
+        await attempt(
+          route,
+          (record) =>
+            replayInteraction(session, interaction, stepIndex, record),
+          (tried) => attempts.push(tried),
+        );
+      phase = "arrive";
+    };
+    if (item.temporary) await during(session, perform, see);
+    else {
+      await perform();
+      await awaitRead(session, see);
+    }
+  };
+
+  try {
+    try {
+      await runWith("canonical", item.interaction);
+    } catch (canonicalError) {
+      if (!item.fallback) throw canonicalError;
+      const message = messageOf(canonicalError);
+      const auth = await authorizeContinuation(
+        attemptOutcomeOf(canonicalError),
+        () => confirmExpectations(session, item.before),
+      );
+      if (auth.kind === "refused")
+        throw new Error(
+          `Canonical interaction failed (${message}); fallback refused: ${auth.reason}`,
+          { cause: canonicalError },
+        );
+      try {
+        await runWith("fallback", item.fallback);
+      } catch (fallbackError) {
+        throw new Error(
+          `Canonical interaction failed (${message}); fallback failed: ${messageOf(fallbackError)}`,
+          { cause: fallbackError },
+        );
+      }
+    }
+  } catch (cause) {
+    const reason = messageOf(cause);
+    throw new StepError(reason, { phase, attempts, reason }, { cause });
+  }
+  return attempts;
+}
+
 /**
  * Replays a saved Materialisation without any model or resolver.
  * Never rediscovers routes; falls back only when authorized by the continuation gate.
- * `record` receives every relationship that was taken, so the path is known even if a later one fails.
+ * `emit` hears every step, so the path is known even if a later one fails.
  */
 export async function executeMaterialisation(
   executor: Executor,
   materialisation: Materialisation,
-  record?: (step: TakenStep) => void,
+  emit: Emit = () => {},
 ): Promise<MaterialisationResult> {
   requirePerformable(materialisation);
   if (executor.inputMode !== materialisation.inputMode)
@@ -221,97 +313,25 @@ export async function executeMaterialisation(
         throw new Error(
           `Session inputMode ${session.inputMode} does not match materialisation inputMode ${materialisation.inputMode}`,
         );
-      const unverified: Id[] = [];
-      const assumed: Id[] = [];
-      const checks: CheckResult[] = [];
-      const canonicalFailures: CanonicalFailure[] = [];
+      const { opening, relationships, checks = [] } = materialisation;
+      const events: RunEvent[] = [];
+      const tell: Emit = (event) => {
+        events.push(event);
+        emit(event);
+      };
 
-      await awaitRead(session, (view) => verify(view, materialisation.opening));
+      await awaitRead(session, (view) => verify(view, opening));
 
-      for (
-        let stepIndex = 0;
-        stepIndex < materialisation.relationships.length;
-        stepIndex++
-      ) {
-        const item = materialisation.relationships[stepIndex]!;
-        const performed: PerformedAction[] = [];
-        let canonicalFailure: CanonicalFailure | undefined;
+      for (const [index, item] of relationships.entries()) {
         try {
-          await awaitRead(session, (view) => verify(view, item.before));
-          const see = (view: View) =>
-            verify(view, [
-              ...item.after,
-              ...(item.effect?.standing === "verified"
-                ? item.effect.expectations
-                : []),
-            ]);
-          const runWith = async (interaction?: RecordedInteraction) => {
-            const perform = async () => {
-              if (interaction)
-                await replayInteraction(
-                  session,
-                  interaction,
-                  stepIndex,
-                  (action) => performed.push(action),
-                );
-            };
-            if (item.temporary) await during(session, perform, see);
-            else {
-              await perform();
-              await awaitRead(session, see);
-            }
-          };
-
-          try {
-            await runWith(item.interaction);
-          } catch (canonicalError) {
-            if (!item.fallback) throw canonicalError;
-            const message = messageOf(canonicalError);
-            const auth = await authorizeContinuation(
-              attemptOutcomeOf(canonicalError),
-              () => confirmExpectations(session, item.before),
-            );
-            if (auth.kind === "refused")
-              throw new Error(
-                `Canonical interaction failed (${message}); fallback refused: ${auth.reason}`,
-                { cause: canonicalError },
-              );
-            try {
-              await runWith(item.fallback);
-            } catch (fallbackError) {
-              throw new Error(
-                `Canonical interaction failed (${message}); fallback failed: ${messageOf(fallbackError)}`,
-                { cause: fallbackError },
-              );
-            }
-            canonicalFailure = {
-              stepIndex,
-              relationship: item.relationship,
-              message,
-            };
-            canonicalFailures.push(canonicalFailure);
-          }
-
-          if (item.effect?.standing === "unverified")
-            unverified.push(item.effect.id);
-          assumed.push(...(item.assumed ?? []));
-
-          const results: CheckResult[] = [];
-          for (const check of materialisation.checks ?? []) {
-            if (check.atStep !== stepIndex) continue;
-            if (!session.verifyCheck)
-              throw new Error(
-                `No observer available to verify check ${check.id} (${check.kind})`,
-              );
-            results.push(await session.verifyCheck(check));
-          }
-          checks.push(...results);
-          record?.({
-            relationship: item.relationship,
-            performed,
-            ...(canonicalFailure && { canonicalFailure }),
-            ...(results.length && { checks: results }),
-          });
+          await takeStep(
+            tell,
+            stepOf(index, item),
+            () => takeRecorded(session, item, index),
+            (attempts) => takenOf(item, attempts),
+          );
+          for (const check of checks)
+            if (check.atStep === index) await verifyCheck(tell, session, check);
         } catch (cause) {
           throw new Error(`${item.relationship}: ${messageOf(cause)}`, {
             cause,
@@ -319,7 +339,7 @@ export async function executeMaterialisation(
         }
       }
 
-      return { unverified, assumed, checks, canonicalFailures };
+      return resultOf(events);
     },
     (() => {
       const targetSteps = (materialisation.checks ?? []).flatMap((check) =>

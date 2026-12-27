@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import {
   contract,
+  type Emit,
   type ExecutorCreateInput,
   type ExecutorPlugin,
   type MaterialiserPlugin,
   type Plugin,
 } from "@ux-app-patterns/execution-model";
-import { loadSuite, type Registry } from "../src/index.ts";
+import { findingsOf, loadSuite, type Registry } from "../src/index.ts";
 
 const modelContract = contract("test-model/v1");
 const platformContract = contract("test-platform/v1");
@@ -117,6 +118,66 @@ test("the values of the client reach the model that has to enter them", () => {
       },
     });
   assert.deepEqual(given, [transitionValues, undefined]);
+});
+
+test("a run says beforehand what it will take and check, and passes on who hears and who paces it", async () => {
+  const passed: unknown[] = [];
+  const [run] = load(
+    suite
+      .replace(
+        "use: test/resolver",
+        "use: test/resolver\n        checks: [{ id: returned, use: test/check-provider }]",
+      )
+      .replace(
+        "inputMode: default",
+        "inputMode: default\n    checks: { returned: { observer: test/observer } }",
+      ),
+    {
+      ...registry,
+      "test/model": {
+        kind: "model",
+        modelContract,
+        create: () => ({
+          modelContract,
+          prepare: ({ select }) => [
+            {
+              entry: select,
+              path: ["urn:open", "urn:close"],
+              async execute(_executor, emit, pace) {
+                passed.push(emit, pace);
+                return "done";
+              },
+              async materialise(_executor, emit) {
+                passed.push(emit);
+                return unused();
+              },
+            },
+          ],
+        }),
+      },
+      "test/check-provider": {
+        kind: "check-provider",
+        modelContract,
+        checkKind: "test/kind",
+        create: () => ({}),
+      },
+      "test/observer": {
+        kind: "observer",
+        platformContract,
+        checkKind: "test/kind",
+        create: () => ({}),
+      },
+    },
+  );
+  assert.deepEqual(run?.path, ["urn:open", "urn:close"]);
+  assert.deepEqual(run?.checks, [{ id: "returned", kind: "test/kind" }]);
+  assert.deepEqual(findingsOf(run!, []), ["returned never ran"]);
+
+  const emit: Emit = () => {};
+  const pace = async () => {};
+  assert.equal(await run?.execute(emit, pace), "done");
+  await assert.rejects(run!.materialise(emit), /unused/);
+  assert.deepEqual(passed, [emit, pace, emit]);
 });
 
 test("preflight enforces check id bindings, check kinds, observer inputMode, and platform contracts", () => {

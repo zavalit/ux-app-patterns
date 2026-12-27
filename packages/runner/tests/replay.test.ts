@@ -9,7 +9,7 @@ import {
   type Locator,
   type Materialisation,
   type PhysicalStep,
-  type TakenStep,
+  type RunEvent,
   type View,
 } from "@ux-app-patterns/execution-model";
 import { executeMaterialisation } from "../src/index.ts";
@@ -305,11 +305,11 @@ test("intermediate move steps omit target and final targeted step fails closed w
   );
 });
 
-test("a replay records every relationship that it took, also when a later one fails", async () => {
-  const relationship = (name: string) => ({
+test("a replay tells every relationship that it takes, and how far it came with one that fails", async () => {
+  const relationship = (name: string, before: readonly Expectation[] = []) => ({
     relationship: `urn:rel:${name}`,
     destination: "urn:dest",
-    before: [],
+    before,
     interaction: {
       inputMode: "keyboard",
       steps: [{ kind: name, target: [loc("button")] }],
@@ -321,31 +321,97 @@ test("a replay records every relationship that it took, also when a later one fa
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
-    relationships: [relationship("first"), relationship("second")],
+    relationships: [
+      relationship("first"),
+      relationship("second", [exp("urn:before")]),
+    ],
   };
-  const pathOf = async (failing?: string) => {
-    const path: TakenStep[] = [];
-    const replay = executeMaterialisation(
-      stubExecutor({
-        onReplay(step) {
-          if (step.kind === failing) throw new Error("stuck");
-        },
-      }),
-      plan,
-      (step) => path.push(step),
+  const toldBy = async (
+    config: Parameters<typeof stubExecutor>[0],
+    failure?: RegExp,
+  ) => {
+    const events: RunEvent[] = [];
+    const replay = executeMaterialisation(stubExecutor(config), plan, (event) =>
+      events.push(event),
     );
-    if (failing) await assert.rejects(replay, /urn:rel:second: stuck/);
+    if (failure) await assert.rejects(replay, failure);
     else await replay;
-    return path.map(({ relationship: id, performed }) => [
-      id,
-      performed.map(({ kind }) => kind),
-    ]);
+    return events;
   };
-  assert.deepEqual(await pathOf(), [
-    ["urn:rel:first", ["first"]],
-    ["urn:rel:second", ["second"]],
+  const first = { index: 0, relationship: "urn:rel:first" };
+  const second = { index: 1, relationship: "urn:rel:second" };
+  const performed = (kind: string, failed?: string) => [
+    {
+      route: "canonical",
+      performed: [{ kind }],
+      ...(failed !== undefined && { failed }),
+    },
+  ];
+  const taken = [
+    { kind: "step-started", step: first },
+    {
+      kind: "step-taken",
+      step: first,
+      destination: "urn:dest",
+      attempts: performed("first"),
+    },
+    { kind: "step-started", step: second },
+  ];
+  assert.deepEqual(await toldBy({}), [
+    ...taken,
+    {
+      kind: "step-taken",
+      step: second,
+      destination: "urn:dest",
+      attempts: performed("second"),
+    },
   ]);
-  assert.deepEqual(await pathOf("second"), [["urn:rel:first", ["first"]]]);
+
+  assert.deepEqual(
+    await toldBy(
+      {
+        onReplay(step) {
+          if (step.kind === "second") throw new Error("stuck");
+        },
+      },
+      /urn:rel:second: stuck/,
+    ),
+    [
+      ...taken,
+      {
+        kind: "step-failed",
+        step: second,
+        phase: "perform",
+        attempts: [{ route: "canonical", performed: [], failed: "stuck" }],
+        reason: "stuck",
+      },
+    ],
+  );
+
+  // What a step needs is gone before anything is performed, or its destination does not show afterwards.
+  for (const [gone, phase, attempts] of [
+    ["before", "offer", []],
+    ["after", "arrive", performed("second")],
+  ] as const) {
+    const counts: Record<string, number> = {};
+    const events = await toldBy(
+      {
+        counts,
+        onReplay(step) {
+          if (step.kind === (gone === "before" ? "first" : "second"))
+            counts[`urn:loc:urn:${gone}`] = 0;
+        },
+      },
+      new RegExp(`urn:rel:second: urn:${gone} did not hold`),
+    );
+    assert.deepEqual(events.at(-1), {
+      kind: "step-failed",
+      step: second,
+      phase,
+      attempts,
+      reason: `urn:${gone} did not hold`,
+    });
+  }
 });
 
 test("fallback runs only when AttemptOutcome is unchanged and before expectations still hold, keeping canonical failure recorded", async () => {
@@ -373,7 +439,7 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
   };
 
   // 1. Unchanged + before holds -> continues via fallback and records canonical failure honestly.
-  const path: TakenStep[] = [];
+  const events: RunEvent[] = [];
   const ok = await executeMaterialisation(
     stubExecutor({
       onReplay(step) {
@@ -382,7 +448,7 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
       },
     }),
     plan,
-    (step) => path.push(step),
+    (event) => events.push(event),
   );
   assert.deepEqual(ok.canonicalFailures, [
     {
@@ -391,13 +457,15 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
       message: "focus order mismatch",
     },
   ]);
-  assert.deepEqual(path, [
-    {
-      relationship: "urn:rel:move",
-      performed: [{ kind: "fallback-step" }],
-      canonicalFailure: ok.canonicalFailures[0],
-    },
-  ]);
+  assert.deepEqual(events.at(-1), {
+    kind: "step-taken",
+    step: { index: 0, relationship: "urn:rel:move" },
+    destination: "urn:dest",
+    attempts: [
+      { route: "canonical", performed: [], failed: "focus order mismatch" },
+      { route: "fallback", performed: [{ kind: "fallback-step" }] },
+    ],
+  });
 
   await assert.rejects(
     executeMaterialisation(
@@ -491,7 +559,8 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     /expects other\/kind, got @ux-app-patterns\/focus\/restore/,
   );
 
-  const result = await executeMaterialisation(
+  const events: RunEvent[] = [];
+  const { checks } = await executeMaterialisation(
     stubExecutor({
       boundChecks: { "focus-restore": "@ux-app-patterns/focus/restore" },
       async verifyCheck(check) {
@@ -503,12 +572,16 @@ test("declared checks execute at atStep and fail closed if no observer is attach
       },
     }),
     plan,
+    (event) => events.push(event),
   );
-  assert.deepEqual(result.checks, [
-    {
-      checkId: "focus-restore",
-      kind: "@ux-app-patterns/focus/restore",
-      status: "passed",
-    },
-  ]);
+  const result = {
+    checkId: "focus-restore",
+    kind: "@ux-app-patterns/focus/restore",
+    status: "passed",
+  };
+  assert.deepEqual(checks, [result]);
+  assert.deepEqual(
+    events.filter(({ kind }) => kind !== "step-started").at(-1),
+    { kind: "checked", check: plan.checks?.[0], result },
+  );
 });

@@ -6,7 +6,7 @@ Use separate workspace packages to isolate independent concerns along a strict a
 
 ### Target Package DAG
 
-- `execution-model` → `[]` — pure contracts and portable locator observation predicates; zero Node built-ins, zero Playwright, zero UJG, zero platform UX concepts (`focus`, `pointer`, `keyboard`, `tap`), zero execution loop, zero `Ref` or synthetic locator derivation.
+- `execution-model` → `[]` — pure contracts, portable locator observation predicates, and run events; zero Node built-ins, zero Playwright, zero UJG, zero platform UX concepts (`focus`, `pointer`, `keyboard`, `tap`), zero execution loop, zero `Ref` or synthetic locator derivation.
 - `runner` → `[execution-model]` — model-free `Materialisation` replay, continuation gate, and check dispatch; zero Playwright, zero UJG.
 - `model-ujg` → `[execution-model, yaml]` — UJG `ModelBinding` and topology/frame semantics; zero Playwright, zero input modes or gestures, zero focus.
 - `executor-playwright` → `[execution-model, @playwright/test, yaml]` — Web executor, isolated input modes, and `playwrightContract`; zero UJG.
@@ -15,7 +15,7 @@ Use separate workspace packages to isolate independent concerns along a strict a
   - `./invocations` → `[model-ujg]`
   - `./restore` → `[model-ujg, execution-model]`
   - `./observer`, `./navigation-tree`, `./shortcuts`, `./materialisation-fallback` → `[execution-model, executor-playwright/contract]`
-- `cli` → `[execution-model, host, sirv-cli]` — loads a suite through `host` and runs it; zero `model-ujg`, zero `executor-playwright`, zero `focus`. The components a suite names come from its own registry through `--plugins`.
+- `cli` → `[execution-model, host, sirv-cli]` — loads a suite through `host`, performs its runs and lets listeners hear them; zero `model-ujg`, zero `executor-playwright`, zero `focus`. The components a suite names come from its own registry through `--plugins`.
 - `inspector` → dev-server-only, framework-agnostic tooling, never in builds or runner runs:
   - `./manifest` → `[model-ujg, execution-model]` — compiles model `ObservationBinding`s into portable locator manifests and exact source file lists; zero Astro, zero DOM
   - `./overlay` → `[execution-model, dom-accessibility-api]` — browser overlay; zero UJG, zero Astro
@@ -32,6 +32,9 @@ Use separate workspace packages to isolate independent concerns along a strict a
 - **`Condition`** stays strictly a UJG ontology term inside `model-ujg` (using normative `ObservableCondition.collection` directly, never heuristic locator scans).
 - **`Expectation`** is the `execution-model` portable locator predicate (`opening`, `before`, `after`, `effect`).
 - **`Check`** is a concern-declared behavioral requirement persisted in `Materialisation` and verified by an `Observer`.
+- **`RunEvent`** is what a run tells about itself, as data: that a step starts, was taken or failed, and what a check found. A live run and a replay take steps and verify checks through the same `takeStep` and `verifyCheck`, so they tell the same. An event names what happened and never what to think of it.
+- **`Listener`** only hears; an `Observer` verifies. Telling is one-way: no run waits for a listener or learns that one failed, so listening never changes what is observed. The pause of `--headed` is therefore an explicit `pace`, not a listener.
+- **Everything the CLI says and saves is made from the log** of what was told: console, `--report` and exit code. `log`, `report` and `verdict` are pure functions of it. Only the edge (`index`, `listeners`) prints, writes or reads the clock, and nothing below `cli` does.
 - **No bare `policy`**: `canonical` (intended derivation from UI structure) and `fallback` (safe recovery) are separate roles, and a materialiser has one of them. `canonical` takes a list, asked in the declared order; `fallback` takes one. A shortcut is neither a role nor a fallback: it has to work at its place. `focus/shortcuts` knows the key, the page shows the place, and the path says with `returns` that a step leaves what an earlier one opened.
 - **Suite configuration**: one composite `inputMode` per executor (e.g. `default` = pointer + text-entry, `keyboard`, `touch` = tap + text-entry); singular `executor:` on journeys; the suite never states an expected finding or route, and every declared check has to run; direct in-place `use:` everywhere (no `model.extensions` table, no `modalitySelectors`, no `model.effects`, no hardcoded `"scenario"` or speculative resolver knobs).
 - **Input values**: what a transition enters is configuration of the client (`transitionValues`, a text or a `resource:` of the model), one value per transition and client. A Scenario names only the intent, and a value never travels from one transition to another.

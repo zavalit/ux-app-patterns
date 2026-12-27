@@ -431,6 +431,53 @@ test("executor-playwright exposes no focus-verification contracts and contract m
   assert.deepEqual(violations, []);
 });
 
+test("a live run and a replay tell the same, because only execution-model/src/step.ts makes their events", () => {
+  const makers = directoriesIn(packagesDir)
+    .flatMap((pkg) => {
+      const srcDir = path.join(packagesDir, pkg, "src");
+      return existsSync(srcDir) ? tsFilesOf(srcDir) : [];
+    })
+    .filter((file) =>
+      /\bemit\(\{|\bkind:\s*["'](?:step-\w+|checked)["']\s*,/.test(
+        readFileSync(file, "utf8"),
+      ),
+    )
+    .map((file) => path.relative(packagesDir, file));
+  assert.deepEqual(makers, ["execution-model/src/step.ts"]);
+});
+
+test("what happens in a run is told, not printed or written: only the edge of the CLI does that", () => {
+  const madeFromLog = ["log.ts", "report.ts", "verdict.ts"].map((file) =>
+    path.join(packagesDir, "cli", "src", file),
+  );
+  const silent = [
+    ...[
+      "execution-model",
+      "runner",
+      "model-ujg",
+      "executor-playwright",
+      "focus",
+      "host",
+    ].flatMap((pkg) => tsFilesOf(path.join(packagesDir, pkg, "src"))),
+    ...madeFromLog,
+  ];
+  const violations = silent.flatMap((file) => {
+    const relative = path.relative(packagesDir, file);
+    const source = readFileSync(file, "utf8");
+    return [
+      ...(/\bconsole\.|\bprocess\.std|\b(?:write|append)File/.test(source)
+        ? [`${relative} prints or writes`]
+        : []),
+      ...(madeFromLog.includes(file)
+        ? specifiersOf(source)
+            .filter((specifier) => specifier.startsWith("node:"))
+            .map((specifier) => `${relative} uses node built-in ${specifier}`)
+        : []),
+    ];
+  });
+  assert.deepEqual(violations, []);
+});
+
 test("execution-model, runner, and model-ujg manifests have no Playwright dependency", () => {
   for (const pkg of ["execution-model", "runner", "model-ujg"]) {
     const manifestPath = path.join(packagesDir, pkg, "package.json");

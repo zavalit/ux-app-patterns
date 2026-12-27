@@ -1,18 +1,21 @@
 // Recognition constructs the affected occurrence subtree directly. Zero modality or platform knowledge.
 import {
+  attempt,
   awaitRead,
   during,
   holdsAll,
+  messageOf,
   Missing,
-  type CanonicalFailure,
+  StepError,
+  type Attempt,
   type ContinuationGate,
   type Expectation,
   type InteractionIntent,
   type InteractionTarget,
-  type PerformedAction,
   type PhysicalStep,
   type RelationshipMaterialisation,
   type Session,
+  type StepFailure,
   type View,
 } from "@ux-app-patterns/execution-model";
 import {
@@ -145,11 +148,7 @@ export type Step = Readonly<{
   direction?: Offer["direction"];
   conditions: readonly ConditionRecord[];
   effect?: Readonly<{ id: Id; standing: "verified" | "unverified" }>;
-  interaction?: Readonly<{
-    inputMode: Id;
-    performed: readonly PerformedAction[];
-  }>;
-  canonicalFailure?: CanonicalFailure;
+  interaction?: Readonly<{ inputMode: Id; attempts: readonly Attempt[] }>;
   outcome: "entered" | "retained" | "resumed";
   destination: Destination;
   entered: readonly Named[];
@@ -162,19 +161,19 @@ export class Refused extends Error {
   override name = "Refused";
 }
 
-export class Unrealized extends Error {
+export class Unrealized extends StepError {
   override name = "Unrealized";
-  readonly performed: readonly PerformedAction[];
   constructor(
     relationship: Id,
-    performed: readonly PerformedAction[],
+    progress: Pick<StepFailure, "phase" | "attempts">,
     cause: unknown,
   ) {
+    const reason = messageOf(cause);
     super(
-      `${relationship} was not realized: ${cause instanceof Error ? cause.message : cause}`,
+      `${relationship} was not realized: ${reason}`,
+      { ...progress, reason },
       { cause },
     );
-    this.performed = performed;
   }
 }
 
@@ -463,7 +462,7 @@ async function destinationOf(
   }
 }
 
-const destinationId = (destination: Destination): Id =>
+export const destinationId = (destination: Destination): Id =>
   destination.kind === "stay" ? destination.vertex : destination.unresolved;
 
 async function resultOf(reading: Reading, before: Frame, reached: Reached) {
@@ -731,27 +730,28 @@ async function realizeTake(
     },
   );
 
-  const performed: PerformedAction[] = [];
+  const attempts: Attempt[] = [];
+  const keep = (tried: Attempt) => {
+    attempts.push(tried);
+  };
+  let phase: StepFailure["phase"] = "perform";
   let canonicalSteps: PhysicalStep[] = [];
   let fallbackSteps: PhysicalStep[] = [];
-  let canonicalFailureMessage: string | undefined;
-  const recordPerformed = (action: PerformedAction) => {
-    performed.push(action);
-  };
-  const act = async () => {
+  const perform = async () => {
     if (!prepared.interaction) return;
     const { target, intent: interactionIntent } = prepared.interaction;
     if (session.derive) {
       canonicalSteps = [...(await session.derive(target, interactionIntent))];
       try {
-        await session.replay(canonicalSteps, stepIndex, recordPerformed);
+        await attempt(
+          "canonical",
+          (record) => session.replay(canonicalSteps, stepIndex, record),
+          keep,
+        );
         return;
       } catch (canonicalError) {
         if (!session.recover) throw canonicalError;
-        const canonicalMessage =
-          canonicalError instanceof Error
-            ? canonicalError.message
-            : String(canonicalError);
+        const canonicalMessage = messageOf(canonicalError);
         if (!experience.continuation)
           throw new Error(
             `Canonical interaction failed (${canonicalMessage}); fallback refused: no continuation gate configured`,
@@ -773,17 +773,29 @@ async function realizeTake(
             `Canonical interaction failed (${canonicalMessage}); fallback found no safe route: ${recovered.reason}`,
             { cause: canonicalError },
           );
-        await session.replay(recovered.steps, stepIndex, recordPerformed);
+        await attempt(
+          "fallback",
+          (record) => session.replay(recovered.steps, stepIndex, record),
+          keep,
+        );
         fallbackSteps = [...recovered.steps];
-        canonicalFailureMessage = canonicalMessage;
         return;
       }
     }
-    await session.interact(target, interactionIntent, (event) => {
-      performed.push(event.performed);
-      if (experience.materialising && event.step)
-        canonicalSteps.push(event.step);
-    });
+    await attempt(
+      "canonical",
+      (record) =>
+        session.interact(target, interactionIntent, (event) => {
+          record(event.performed);
+          if (experience.materialising && event.step)
+            canonicalSteps.push(event.step);
+        }),
+      keep,
+    );
+  };
+  const act = async () => {
+    await perform();
+    phase = "arrive";
   };
   const see = async (
     reading: Reading,
@@ -878,14 +890,6 @@ async function realizeTake(
     const assumed = conditions
       .filter((condition) => condition.standing === "assumed")
       .map(({ id }) => id);
-    const canonicalFailure: CanonicalFailure | undefined =
-      canonicalFailureMessage !== undefined
-        ? {
-            stepIndex,
-            relationship: edge.id,
-            message: canonicalFailureMessage,
-          }
-        : undefined;
     return {
       successor,
       step: {
@@ -931,19 +935,13 @@ async function realizeTake(
             },
           }),
         ...(prepared.interaction
-          ? {
-              interaction: {
-                inputMode: session.inputMode,
-                performed,
-              },
-            }
+          ? { interaction: { inputMode: session.inputMode, attempts } }
           : {}),
-        ...(canonicalFailure ? { canonicalFailure } : {}),
         ...result,
       },
     };
   } catch (cause) {
-    throw new Unrealized(edge.id, performed, cause);
+    throw new Unrealized(edge.id, { phase, attempts }, cause);
   }
 }
 

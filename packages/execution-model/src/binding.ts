@@ -1,29 +1,15 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
 import type { Contract, Id } from "./core.ts";
+import type { Emit } from "./events.ts";
 import type {
   Client,
   ContinuationGate,
   Executor,
   TransitionValue,
 } from "./executor.ts";
-import type {
-  Materialisation,
-  MaterialiserRole,
-  RelationshipMaterialisation,
-  TakenStep,
-} from "./materialisation.ts";
+import type { Materialisation, MaterialiserRole } from "./materialisation.ts";
 
 export type Settings = Readonly<Record<string, unknown>>;
-
-/** Traceable step emitted during live execution or materialisation. */
-export type ExecutionStep = TakenStep &
-  Readonly<{
-    outcome: string;
-    materialisation?: RelationshipMaterialisation;
-    trace(): string;
-    /** Model-specific step payload, opaque to host and runner. */
-    detail?: unknown;
-  }>;
 
 export type ResolverPlugin<M = unknown> = Readonly<{
   kind: "resolver";
@@ -79,14 +65,15 @@ export type PrepareJourneyRequest = Readonly<{
 export type PreparedJourney = Readonly<{
   caseId?: string;
   entry: Id;
+  /** The relationships that it has to take, in this order, where that is known before a session is opened. */
+  path?: readonly Id[];
+  /** `pace` is awaited after each step, for a person who follows along. */
   execute(
     executor: Executor,
-    record: (step: ExecutionStep) => void | Promise<void>,
+    emit: Emit,
+    pace?: () => Promise<void>,
   ): Promise<string>;
-  materialise(
-    executor: Executor,
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
+  materialise(executor: Executor, emit: Emit): Promise<Materialisation>;
 }>;
 
 export interface ModelBinding<M = unknown> {

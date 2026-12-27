@@ -50,7 +50,7 @@ test("focus/invocations takes no options", () => {
   );
 });
 
-test("focus/invocations finds a return for each of two openers of one dialog", () => {
+test("focus/invocations finds a return for each of two openers of one dialog, and knows its path beforehand", () => {
   const nodes: readonly Node[] = [
     {
       id: "app",
@@ -92,12 +92,15 @@ test("focus/invocations finds a return for each of two openers of one dialog", (
     discoverInvocationCases(
       { nodes: new Map(nodes.map((node) => [node.id, node])) },
       "app",
-    ).map(({ caseId }) => caseId),
-    ["open-from-menu -> cancel", "open-from-toolbar -> cancel"],
+    ).map(({ caseId, path }) => [caseId, path]),
+    [
+      ["open-from-menu -> cancel", ["open-from-menu", "cancel"]],
+      ["open-from-toolbar -> cancel", ["open-from-toolbar", "cancel"]],
+    ],
   );
 });
 
-test("focus/invocations finds a dialog that only an empty collection offers", () => {
+test("focus/invocations finds a dialog that only a member or only an empty collection offers", () => {
   const journey = (id: string, state: string): readonly Node[] => [
     {
       id,
@@ -117,9 +120,10 @@ test("focus/invocations finds a dialog that only an empty collection offers", ()
       memberState: ["row"],
       emptyState: "no-rows",
     },
-    { id: "row", type: "State" },
+    { id: "row", type: "State", toEntryTransitions: ["rename"] },
     { id: "no-rows", type: "State", toEntryTransitions: ["create-first"] },
     { id: "create-first", type: "InvokingTransition", toEntry: "entry-dialog" },
+    { id: "rename", type: "InvokingTransition", toEntry: "entry-dialog" },
     ...journey("dialog", "confirm"),
     { id: "confirm", type: "State" },
     { id: "cancel", type: "Transition", from: "confirm", to: "cancelled" },
@@ -129,8 +133,12 @@ test("focus/invocations finds a dialog that only an empty collection offers", ()
     discoverInvocationCases(
       { nodes: new Map(nodes.map((node) => [node.id, node])) },
       "app",
-    ).map(({ caseId }) => caseId),
-    ["create-first -> cancel"],
+    ).map(({ caseId, path }) => [caseId, path]),
+    [
+      ["create-first -> cancel", ["create-first", "cancel"]],
+      // Whether the member still has to be chosen, only a page can tell.
+      ["rename -> cancel", ["rename", "cancel"]],
+    ],
   );
 });
 

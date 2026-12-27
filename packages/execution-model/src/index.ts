@@ -60,7 +60,6 @@ export type {
   MaterialiserRole,
   RecordedInteraction,
   RelationshipMaterialisation,
-  TakenStep,
 } from "./materialisation.ts";
 export type {
   BoundCheck,
@@ -68,7 +67,6 @@ export type {
   BoundMaterialiser,
   CheckProviderPlugin,
   ClientPlugin,
-  ExecutionStep,
   ExecutorCreateInput,
   ExecutorPlugin,
   MaterialiserPlugin,

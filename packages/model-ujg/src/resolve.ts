@@ -109,11 +109,13 @@ function situate(experience: Experience, frame: Frame): Situation {
   };
 }
 
+/** Takes what `resolver` selects by `take`, until it is complete. `record` is awaited after each step. */
 export async function resolve(
   experience: Experience,
   resolver: Resolver,
   opened: Frame,
   record: (step: Step) => void | Promise<void>,
+  take: typeof realize = realize,
 ): Promise<string> {
   let frame = opened;
   let stepIndex = 0;
@@ -124,7 +126,7 @@ export async function resolve(
         throw new Error("Invocation still active on completion");
       return intent.completed;
     }
-    const { successor, step } = await realize(
+    const { successor, step } = await take(
       experience,
       frame,
       intent,
