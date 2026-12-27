@@ -1,4 +1,20 @@
-export { assertNever, contract, type Contract, type Id } from "./core.ts";
+export {
+  assertNever,
+  contract,
+  messageOf,
+  type Contract,
+  type Id,
+} from "./core.ts";
+export {
+  canonicalFailureOf,
+  resultOf,
+  type Attempt,
+  type Emit,
+  type RunEvent,
+  type StepFailure,
+  type StepRef,
+  type Taken,
+} from "./events.ts";
 export {
   holds,
   holdsAll,
@@ -36,10 +52,12 @@ export {
   type TransitionValue,
 } from "./executor.ts";
 export { awaitRead, during, Missing } from "./reading.ts";
+export { attempt, StepError, takeStep, verifyCheck } from "./step.ts";
 export type {
   CanonicalFailure,
   Materialisation,
   MaterialisationResult,
+  MaterialiserRole,
   RecordedInteraction,
   RelationshipMaterialisation,
   TakenStep,
@@ -54,7 +72,6 @@ export type {
   ExecutorCreateInput,
   ExecutorPlugin,
   MaterialiserPlugin,
-  MaterialiserRole,
   ModelBinding,
   ModelPlugin,
   ObserverPlugin,

@@ -1,5 +1,8 @@
 export type Id = string;
 
+export const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 export function assertNever(value: never, context = "Unexpected value"): never {
   throw new Error(`${context}: ${JSON.stringify(value)}`);
 }

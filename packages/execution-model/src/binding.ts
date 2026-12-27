@@ -8,6 +8,7 @@ import type {
 } from "./executor.ts";
 import type {
   Materialisation,
+  MaterialiserRole,
   RelationshipMaterialisation,
   TakenStep,
 } from "./materialisation.ts";
@@ -44,9 +45,6 @@ export type ObserverPlugin<P = unknown> = Readonly<{
   requiredInputModes?: readonly Id[];
   create(options: Settings): unknown;
 }>;
-
-/** Canonical is the intended route, fallback the one that works for now. */
-export type MaterialiserRole = "canonical" | "fallback";
 
 /** One way to find a route. */
 export type MaterialiserPlugin<P = unknown> = Readonly<{

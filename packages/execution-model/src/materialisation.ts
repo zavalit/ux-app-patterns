@@ -4,6 +4,9 @@ import type { Id } from "./core.ts";
 import type { PerformedAction, PhysicalStep } from "./executor.ts";
 import type { Expectation } from "./observation.ts";
 
+/** Canonical is the intended route, fallback the one that works for now. */
+export type MaterialiserRole = "canonical" | "fallback";
+
 export type RecordedInteraction = Readonly<{
   inputMode: Id;
   steps: readonly PhysicalStep[];
