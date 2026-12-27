@@ -10,7 +10,7 @@ import {
 } from "@ux-app-patterns/execution-model";
 import { loadSuite, type Registry, type Run } from "@ux-app-patterns/host";
 import { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
-import { printing } from "./listeners.ts";
+import { printing, writingTo } from "./listeners.ts";
 import {
   headerOf,
   runsOf,
@@ -25,7 +25,7 @@ import { reportOf } from "./report.ts";
 import { problemsOf } from "./verdict.ts";
 
 export { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
-export { printing } from "./listeners.ts";
+export { printing, writingTo } from "./listeners.ts";
 export {
   runsOf,
   type Entry,
@@ -273,15 +273,24 @@ export async function runCli(
     }
 
     const isHeaded = process.env.HEADLESS === "false";
-    await performRuns(runs, {
-      materialise: options.materialise,
-      replay: options.replay,
-      outDir: resolve(cwd, options.outDir),
-      ...(options.report !== undefined && {
-        report: resolve(cwd, options.report),
-      }),
-      pauseMs: options.pauseMs ?? (isHeaded ? 700 : 0),
-    });
+    await performRuns(
+      runs,
+      {
+        materialise: options.materialise,
+        replay: options.replay,
+        outDir: resolve(cwd, options.outDir),
+        ...(options.report !== undefined && {
+          report: resolve(cwd, options.report),
+        }),
+        pauseMs: options.pauseMs ?? (isHeaded ? 700 : 0),
+      },
+      [
+        printing(console.log),
+        ...(options.log !== undefined
+          ? [writingTo(resolve(cwd, options.log))]
+          : []),
+      ],
+    );
   } finally {
     stopServer?.();
     if (previousHeadless === undefined) delete process.env.HEADLESS;

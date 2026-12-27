@@ -1,4 +1,6 @@
 // Who listens while runs are performed. Each only hears the log, and each can be left out.
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   assertNever,
   canonicalFailureOf,
@@ -12,6 +14,13 @@ import {
   type RunRecord,
 } from "./log.ts";
 import { verdictOf, type Verdict } from "./verdict.ts";
+
+/** Writes each entry as a line of JSON at once, so what was told is saved even if the runs are stopped. */
+export function writingTo(file: string): Listener {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "");
+  return (entry) => appendFileSync(file, `${JSON.stringify(entry)}\n`);
+}
 
 /** The values of one printed line. Text is ready to be read, and an object is left to who prints it. */
 type Line = readonly unknown[];

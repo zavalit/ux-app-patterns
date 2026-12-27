@@ -110,6 +110,8 @@ The executed path is the evidence: each State on it was recognized by its Surfac
 
 A run prints when the canonical route failed and the fallback stepped in. `--report <file>` saves that, with every executed or replayed path and its findings. The suite does not state which route is expected.
 
+`--log <file>` saves every event as a line of JSON while it happens: what is planned, each step with all its attempts, how far a failed one came, and each check. It judges nothing, so a program that reads it later can group and judge the runs in its own way. Stopping the runs keeps everything until then.
+
 ### Open: `tests/` is in the wrong place
 
 [tests/invariants.spec.ts](tests/invariants.spec.ts) mostly checks rules of `packages/model-ujg`, for example that an ambiguous command is refused. An app must not verify a package that it depends on, so these tests should not stay here. Until that is decided, they run with `pnpm --filter @ux-app-patterns/file-manager test:invariants`.

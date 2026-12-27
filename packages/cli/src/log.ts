@@ -1,5 +1,5 @@
 // The log of what is performed: the events of each run, and where it begins and ends. It is data and judges nothing.
-// Console, report and verdict are all made from it.
+// Console, report, log file and verdict are all made from it.
 import { assertNever, type RunEvent } from "@ux-app-patterns/execution-model";
 import type { Run } from "@ux-app-patterns/host";
 

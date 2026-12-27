@@ -1,6 +1,6 @@
 // What is told while runs are performed, who hears it, and what is made from it.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,6 +14,7 @@ import {
   printing,
   runsOf,
   verdictOf,
+  writingTo,
   type Entry,
   type Listener,
 } from "../src/index.ts";
@@ -166,6 +167,46 @@ test("a listener that fails hears no more, changes nothing for the others, and i
   assert.deepEqual(together.entries, alone.entries);
   assert.equal(alone.failure, undefined);
   assert.match(together.failure ?? "", /A listener failed.*disk full/);
+});
+
+test("a log file holds every entry as soon as it is told, so a log that is cut short can still be read", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-log-"));
+  try {
+    const file = join(directory, "nested", "log.jsonl");
+    const read = () =>
+      readFileSync(file, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Entry);
+    let halfway: readonly Entry[] = [];
+    const { entries } = await toldOf(
+      [
+        runOf("watched", {
+          async execute(emit) {
+            emit(started);
+            halfway = read();
+            emit(taken);
+            emit(checked);
+            return "done";
+          },
+        }),
+      ],
+      {},
+      writingTo(file),
+    );
+    assert.deepEqual(read(), entries);
+    assert.deepEqual(halfway, entries.slice(0, 3));
+
+    const [record] = runsOf(halfway);
+    assert.equal(record?.ended, undefined);
+    assert.throws(() => runsOf(entries.slice(2)), /Run 0 has not started/);
+    assert.deepEqual(record && verdictOf(record), {
+      kind: "stopped",
+      reason: "The log ends here",
+    });
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test("what is printed of a replay comes with its result, and a second pass gets no header of its own", async () => {
