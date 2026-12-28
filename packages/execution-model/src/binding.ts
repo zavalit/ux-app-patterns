@@ -1,9 +1,11 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
 import type { Contract, Id } from "./core.ts";
 import type {
+  CanonicalMaterialiser,
   Client,
   ContinuationGate,
   Executor,
+  FallbackMaterialiser,
   InteractionStrategy,
   TransitionValue,
 } from "./executor.ts";
@@ -49,14 +51,25 @@ export type ObserverPlugin<P = unknown> = Readonly<{
 /** Canonical is the intended route, fallback the one that works for now. */
 export type MaterialiserRole = "canonical" | "fallback";
 
-/** One way to find a route. */
-export type MaterialiserPlugin<P = unknown> = Readonly<{
+export type CanonicalMaterialiserPlugin<P = unknown> = Readonly<{
   kind: "materialiser";
-  role: MaterialiserRole;
+  role: "canonical";
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
-  create(options: Settings): unknown;
+  create(options: Settings): CanonicalMaterialiser<P>;
 }>;
+
+export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
+  kind: "materialiser";
+  role: "fallback";
+  platformContract: Contract<P>;
+  requiredInputModes?: readonly Id[];
+  create(options: Settings): FallbackMaterialiser<P>;
+}>;
+
+/** One way to find a route. */
+export type MaterialiserPlugin<P = unknown> =
+  CanonicalMaterialiserPlugin<P> | FallbackMaterialiserPlugin<P>;
 
 export type ClientPlugin = Readonly<{
   kind: "client";
@@ -110,11 +123,6 @@ export type BoundExecutorCheck<P = unknown> = Readonly<{
   options: Settings;
 }>;
 
-export type BoundMaterialiser<P = unknown> = Readonly<{
-  plugin: MaterialiserPlugin<P>;
-  options: Settings;
-}>;
-
 export type ExecutorCreateInput<P = unknown> = Readonly<{
   inputMode: Id;
   options: Settings;
@@ -122,19 +130,13 @@ export type ExecutorCreateInput<P = unknown> = Readonly<{
   checks: readonly BoundExecutorCheck<P>[];
 }>;
 
-export type StrategyCreateInput<P = unknown> = Readonly<{
-  inputMode: Id;
-  /** In the order in which they are asked; the first that has a route wins. */
-  canonical: readonly BoundMaterialiser<P>[];
-  fallback?: BoundMaterialiser<P>;
-}>;
-
 export type ExecutorPlugin<P = unknown> = Readonly<{
   kind: "executor";
   platformContract: Contract<P>;
   supportedInputModes: readonly Id[];
   create(input: ExecutorCreateInput<P>): Executor<P>;
-  createStrategy(input: StrategyCreateInput<P>): InteractionStrategy<P>;
+  /** Built-in strategy for input modes that have a route of their own without external materialisers. */
+  defaultStrategy?(inputMode: Id): InteractionStrategy<P> | undefined;
 }>;
 
 export type Plugin =

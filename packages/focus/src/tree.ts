@@ -2,18 +2,17 @@
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright/contract.
 import {
   assertNever,
+  type CanonicalOutcome,
   type InteractionIntent,
   type Locator,
 } from "@ux-app-patterns/execution-model";
 import type {
-  CanonicalResult,
   PlaywrightKeyboardStep,
   RecognizedObject,
   RecognizedOption,
   RecognizedStop,
   RecognizedStructure,
   RecognizedSurface,
-  RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
 import { activationKeyOf, letterKeyOf, listKeys, moveKeys } from "./keys.ts";
 
@@ -23,9 +22,10 @@ export const describeObject = ({
 }: Pick<RecognizedObject, "role" | "name">): string =>
   name ? `${role} "${name}"` : `unnamed ${role}`;
 
-export const activeSurface = ({
+export const activeSurface = <S extends RecognizedSurface>({
   surfaces,
-}: RecognizedStructure): RecognizedSurface => surfaces[surfaces.length - 1]!;
+}: Readonly<{ surfaces: readonly [S, ...S[]] }>): S =>
+  surfaces[surfaces.length - 1]!;
 
 export const objectsOf = (stop: RecognizedStop): readonly RecognizedObject[] =>
   stop.kind === "object" ? [stop.object] : [stop.container, ...stop.items];
@@ -36,21 +36,26 @@ export const findObject = (
 ): RecognizedObject | undefined =>
   surface.stops.flatMap(objectsOf).find((object) => object.key === key);
 
-export const widgetsOf = ({
+export const widgetsOf = <S extends RecognizedSurface>({
   stops,
-}: RecognizedSurface): readonly RecognizedWidget[] =>
-  stops.filter((stop): stop is RecognizedWidget => stop.kind === "widget");
+}: S): readonly Extract<S["stops"][number], { kind: "widget" }>[] =>
+  stops.filter(
+    (stop): stop is Extract<S["stops"][number], { kind: "widget" }> =>
+      stop.kind === "widget",
+  );
 
-export function containersAround(
-  { surfaces }: RecognizedStructure,
+export function containersAround<S extends RecognizedSurface>(
+  { surfaces }: Readonly<{ surfaces: readonly [S, ...S[]] }>,
   key: string,
-): readonly (RecognizedWidget | RecognizedSurface)[] {
+): readonly (Extract<S["stops"][number], { kind: "widget" }> | S)[] {
   return surfaces.flatMap((surface) => {
     const stop = surface.stops.find((candidate) =>
       objectsOf(candidate).some((object) => object.key === key),
     );
     if (!stop) return [];
-    return stop.kind === "widget" ? [stop, surface] : [surface];
+    return stop.kind === "widget"
+      ? [stop as Extract<S["stops"][number], { kind: "widget" }>, surface]
+      : [surface];
   });
 }
 
@@ -117,7 +122,7 @@ export function buildPhysicalSteps(
   { role, options }: RecognizedObject,
   targetLocators: readonly Locator[],
   intent: InteractionIntent,
-): CanonicalResult {
+): CanonicalOutcome {
   const moves: PlaywrightKeyboardStep[] = keys.map((key, index) => ({
     kind: "press",
     params: { key, focus: "moves" },
@@ -125,7 +130,7 @@ export function buildPhysicalSteps(
   }));
   const then = (
     ...steps: readonly PlaywrightKeyboardStep[]
-  ): CanonicalResult => ({ kind: "steps", steps: [...moves, ...steps] });
+  ): CanonicalOutcome => ({ kind: "steps", steps: [...moves, ...steps] });
   switch (intent.kind) {
     case "reach":
       return then();

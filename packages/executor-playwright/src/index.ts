@@ -2,22 +2,16 @@ export {
   compositeContainers,
   compositeWidgetRoles,
   playwrightContract,
-  type CanonicalEnd,
-  type CanonicalRequest,
-  type CanonicalResult,
   type ElementSelectorRelation,
-  type ExpectedStart,
-  type FallbackRequest,
-  type FallbackResult,
   type KeyboardProbe,
   type MoveProbeResult,
-  type PlaywrightCanonicalMaterialiser,
-  type PlaywrightFallbackMaterialiser,
   type PlaywrightKeyboardStep,
   type PlaywrightObserver,
+  type PlaywrightObserverPlatform,
   type PlaywrightPlatform,
   type ProbeLeg,
   type RecognizedObject,
+  type RecognizedOption,
   type RecognizedStop,
   type RecognizedStructure,
   type RecognizedSurface,
@@ -33,13 +27,6 @@ export {
   type PlaywrightInputMode,
   type PlaywrightOptions,
 } from "./executor.ts";
-export {
-  createPlaywrightStrategy,
-  deriveKeyboardCanonical,
-  enrichStructure,
-  initialCanonicalProgression,
-  type CanonicalProgression,
-  type PlaywrightStrategyOptions,
-} from "./strategy.ts";
+export { defaultPlaywrightStrategy } from "./strategy.ts";
 export { urlClientPlugin } from "./client.ts";
 export type { LocatorAdapter, LocatorAdapters } from "./locators.ts";

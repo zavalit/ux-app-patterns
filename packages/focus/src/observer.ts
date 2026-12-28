@@ -1,6 +1,6 @@
 // Runtime Playwright observer (`@ux-app-patterns/focus/observer`).
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright; zero model-ujg.
-// Expresses focus-restoration semantics over PlaywrightPlatform's handle-free selector comparison seam.
+// Expresses focus-restoration semantics over PlaywrightObserverPlatform's read-only selector comparison seam.
 import {
   assertNever,
   type CheckResult,
@@ -10,6 +10,7 @@ import {
 import {
   playwrightContract,
   type PlaywrightObserver,
+  type PlaywrightObserverPlatform,
   type PlaywrightPlatform,
 } from "@ux-app-patterns/executor-playwright/contract";
 import { focusRestoreCheckKind } from "./kind.ts";
@@ -17,7 +18,7 @@ import { focusRestoreCheckKind } from "./kind.ts";
 export const focusRestoreObserver: PlaywrightObserver = Object.freeze({
   async verify(
     check: DeclaredCheck,
-    platform: PlaywrightPlatform,
+    platform: PlaywrightObserverPlatform,
   ): Promise<CheckResult> {
     if (check.kind !== focusRestoreCheckKind) {
       return {

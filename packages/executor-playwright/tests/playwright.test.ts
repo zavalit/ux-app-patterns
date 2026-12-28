@@ -10,21 +10,9 @@ import {
   playwrightExecutorPlugin,
   supportedPlaywrightInputModes,
 } from "../src/executor.ts";
-import type {
-  CanonicalRequest,
-  CanonicalResult,
-  PlaywrightPlatform,
-  RecognizedObject,
-  RecognizedStructure,
-} from "../src/contract.ts";
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
 import { canonicalKey, isInterrupted, readSnapshot } from "../src/locators.ts";
-import { canonicalOf } from "../src/materialisers.ts";
-import {
-  createPlaywrightStrategy,
-  initialCanonicalProgression,
-  type CanonicalProgression,
-} from "../src/strategy.ts";
+import { defaultPlaywrightStrategy } from "../src/strategy.ts";
 
 const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
 
@@ -134,19 +122,22 @@ test("isInterrupted matches browser lifecycle interruptions but not semantic err
   assert.equal(isInterrupted("not an error"), false);
 });
 
-test("executor-playwright enforces black-box execution with zero page script injection", () => {
+test("executor-playwright enforces black-box execution and knows nothing of canonical or fallback materialisers", () => {
   const forbidden = [
     /\baddInitScript\b/,
     /\b__ujg\b/,
     /\bMutationObserver\b/,
     /urn:derived:accessible-object/,
+    /\b(?:canonical|fallback|Materialiser)\b/i,
   ];
   const violations: string[] = [];
   for (const file of tsFilesOf(srcDir)) {
     const relative = path.relative(srcDir, file);
     const source = readFileSync(file, "utf8");
     for (const pattern of forbidden) {
-      if (pattern.test(source))
+      // Allow the locator memoization helper name `canonicalKey`.
+      const cleaned = source.replace(/\bcanonicalKey\b/g, "");
+      if (pattern.test(cleaned))
         violations.push(`${relative} matches forbidden ${pattern}`);
     }
   }
@@ -180,161 +171,50 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
   );
 });
 
-test("playwrightExecutorPlugin.createStrategy validates canonical and fallback combinations fail-closed", async () => {
-  const { playwrightContract } = await import("../src/index.ts");
-  const stubCanonical = {
-    kind: "materialiser" as const,
-    role: "canonical" as const,
-    platformContract: playwrightContract,
-    create: () => ({
-      derive: () => ({ kind: "unknown", reason: "stub" }),
-      startAfter: () => ({ kind: "document" }),
-    }),
-  };
-  const stubFallback = {
-    kind: "materialiser" as const,
-    role: "fallback" as const,
-    platformContract: playwrightContract,
-    create: () => ({
-      recover: async () => ({ kind: "none", reason: "stub" }),
-    }),
-  };
-  assert.throws(
-    () =>
-      playwrightExecutorPlugin.createStrategy({
-        inputMode: "keyboard",
-        canonical: [],
-      }),
-    /needs a canonical materialiser/,
-  );
-  assert.throws(
-    () =>
-      playwrightExecutorPlugin.createStrategy({
-        inputMode: "keyboard",
-        canonical: [],
-        fallback: { plugin: stubFallback, options: {} },
-      }),
-    /needs a canonical materialiser/,
-  );
-  assert.throws(
-    () =>
-      playwrightExecutorPlugin.createStrategy({
-        inputMode: "default",
-        canonical: [{ plugin: stubCanonical, options: {} }],
-      }),
-    /does not support canonical\/fallback materialisers/,
-  );
-  const strategy = playwrightExecutorPlugin.createStrategy({
-    inputMode: "keyboard",
-    canonical: [{ plugin: stubCanonical, options: {} }],
-    fallback: { plugin: stubFallback, options: {} },
-  });
-  assert.equal(typeof strategy.derive, "function");
-  assert.equal(typeof strategy.recover, "function");
-});
-
-test("keyboard strategy threads canonical progression and container openers as pure immutable values", async () => {
-  const btnOpen: RecognizedObject = {
-    key: "k/open",
-    role: "button",
-    name: "Open",
-    focus: "stop",
-  };
-  const btnCancel: RecognizedObject = {
-    key: "k/cancel",
-    role: "button",
-    name: "Cancel",
-    focus: "stop",
-  };
-  const docSurface = {
-    kind: "surface" as const,
-    container: {
-      key: "doc",
-      role: "document",
-      name: "",
-      focus: "none" as const,
+test("defaultPlaywrightStrategy covers default and touch directly and leaves keyboard to external strategies", async () => {
+  const locators: readonly Locator[] = [
+    { kind: "custom", locator: "urn:btn", extensions: {}, within: [] },
+  ];
+  const pointer = defaultPlaywrightStrategy("default");
+  assert.ok(pointer);
+  assert.deepEqual(
+    await pointer.derive(
+      { inputMode: "default", isHovered: async () => false },
+      { locators },
+      { kind: "activate" },
+    ),
+    {
+      steps: [
+        { kind: "pointAt", target: locators },
+        { kind: "activate", target: locators },
+      ],
     },
-    openers: [] as readonly RecognizedObject[],
-    stops: [{ kind: "object" as const, object: btnOpen }],
-  };
-  const rawBase: RecognizedStructure = { surfaces: [docSurface] };
-  const rawWithDialog: RecognizedStructure = {
-    surfaces: [
-      docSurface,
-      {
-        kind: "surface",
-        container: {
-          key: "dlg",
-          role: "dialog",
-          name: "Confirm",
-          focus: "none",
-        },
-        openers: [],
-        stops: [{ kind: "object", object: btnCancel }],
-      },
-    ],
-  };
-
-  const observedStarts: unknown[] = [];
-  const observedDialogOpeners: (readonly RecognizedObject[])[] = [];
-  const strategy = createPlaywrightStrategy({
-    inputMode: "keyboard",
-    canonical: [
-      {
-        startAfter(end, structure) {
-          observedStarts.push(end.kind);
-          if (structure.surfaces.length > 1)
-            observedDialogOpeners.push(structure.surfaces[1]!.openers);
-          return end.kind === "entry"
-            ? { kind: "document" }
-            : { kind: "object", object: btnCancel };
-        },
-        derive({ targetLocators }) {
-          return {
-            kind: "steps",
-            steps: [
-              {
-                kind: "press",
-                target: targetLocators,
-                params: { key: "Enter" },
-              },
-            ],
-          };
-        },
-      },
-    ],
-  });
-
-  let currentPage = { structure: rawBase, target: btnOpen };
-  const platform: PlaywrightPlatform = {
-    inputMode: "keyboard",
-    compareRecordedTarget: async () => ({ kind: "same" }),
-    recognizeTarget: async () => currentPage,
-  };
-  const locators: readonly Locator[] = [];
-
-  const first = await strategy.derive(
-    platform,
-    { locators },
-    { kind: "activate" },
   );
-  const firstProgression = first.progression as CanonicalProgression;
-  assert.equal(firstProgression.end.kind, "interaction");
-  assert.deepEqual(initialCanonicalProgression.openers, {});
-
-  currentPage = { structure: rawWithDialog, target: btnCancel };
-  const second = await strategy.derive(
-    platform,
-    { locators },
-    { kind: "activate" },
-    firstProgression,
+  assert.deepEqual(
+    await pointer.derive(
+      { inputMode: "default", isHovered: async () => true },
+      { locators },
+      { kind: "activate" },
+    ),
+    { steps: [{ kind: "activate", target: locators }] },
   );
-  const secondProgression = second.progression as CanonicalProgression;
-  assert.deepEqual(observedStarts, ["entry", "interaction"]);
-  assert.deepEqual(observedDialogOpeners, [[btnOpen]]);
-  assert.deepEqual(secondProgression.openers, { dlg: [btnOpen] });
-  // Previous progression value remains untouched (pure value threading).
-  assert.deepEqual(firstProgression.openers, {});
+
+  const touch = defaultPlaywrightStrategy("touch");
+  assert.ok(touch);
+  assert.deepEqual(
+    await touch.derive(
+      { inputMode: "touch" },
+      { locators },
+      { kind: "activate" },
+    ),
+    { steps: [{ kind: "tap", target: locators }] },
+  );
+
+  assert.equal(defaultPlaywrightStrategy("keyboard"), undefined);
+  assert.throws(
+    () => defaultPlaywrightStrategy("voice"),
+    /Unsupported Playwright inputMode/,
+  );
 });
 
 test("a saved keyboard step is refused when it says anything that the executor does not know", () => {
@@ -363,38 +243,4 @@ test("a saved keyboard step is refused when it says anything that the executor d
     /setting key/,
   );
   assert.throws(() => keyboardStepOf({ kind: "tap" }), /Unsupported step tap/);
-});
-
-test("canonical materialisers are asked in order, and the first route wins", () => {
-  const request = {} as CanonicalRequest;
-  const unknown = (reason: string) => ({ kind: "unknown", reason }) as const;
-  const steps = (key: string) =>
-    ({
-      kind: "steps",
-      steps: [{ kind: "press", target: [], params: { key } }],
-    }) as const;
-  const startAfter = () => ({ kind: "document" }) as const;
-
-  const canonical = (...results: readonly CanonicalResult[]) =>
-    canonicalOf(
-      results.map((result, index) => ({
-        derive: () => result,
-        ...(index === 0 && { startAfter }),
-      })),
-    ).derive(request);
-  assert.deepEqual(canonical(steps("a"), steps("b")), steps("a"));
-  assert.deepEqual(canonical(unknown("a"), steps("b")), steps("b"));
-  assert.deepEqual(canonical(unknown("a"), unknown("b")), unknown("a; b"));
-
-  // Without one source for the expected position, or with two, nothing says where a route starts.
-  const derive = () => unknown("stub");
-  assert.throws(() => canonicalOf([{ derive }]), /Exactly one canonical/);
-  assert.throws(
-    () =>
-      canonicalOf([
-        { derive, startAfter },
-        { derive, startAfter },
-      ]),
-    /Exactly one canonical/,
-  );
 });

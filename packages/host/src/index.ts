@@ -1,1 +1,7 @@
-export { findingsOf, loadSuite, type Registry, type Run } from "./suite.ts";
+export {
+  composeStrategy,
+  findingsOf,
+  loadSuite,
+  type Registry,
+  type Run,
+} from "./suite.ts";

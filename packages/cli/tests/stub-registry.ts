@@ -23,7 +23,7 @@ export const registry: Registry = {
     platformContract,
     supportedInputModes: ["default"],
     create: ({ inputMode }) => ({ inputMode, withSession: unused }),
-    createStrategy: () => ({ derive: unused }),
+    defaultStrategy: () => ({ derive: unused }),
   },
   "test/client": {
     kind: "client",

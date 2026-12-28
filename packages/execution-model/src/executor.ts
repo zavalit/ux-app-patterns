@@ -71,6 +71,43 @@ export type RecoveryResult =
   | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
+/** Result of asking one canonical materialiser to derive physical steps. */
+export type CanonicalOutcome =
+  | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
+  | Readonly<{ kind: "unknown"; reason: string }>;
+
+/**
+ * One canonical route contributor. When multiple canonical materialisers are composed
+ * in declared order, at most one provides `prepare` to read shared platform state and
+ * advance explicit immutable progression before each materialiser's `derive` is asked.
+ */
+export type CanonicalMaterialiser<P = unknown, C = unknown> = Readonly<{
+  /** True when `derive` expects shared context produced by another materialiser's `prepare`. */
+  readonly requiresPrepare?: true;
+  prepare?(
+    platform: P,
+    target: InteractionTarget,
+    progression?: unknown,
+  ): Promise<Readonly<{ context: C; progression?: unknown }>>;
+  derive(
+    request: Readonly<{
+      platform: P;
+      target: InteractionTarget;
+      intent: InteractionIntent;
+      context: C;
+    }>,
+  ): CanonicalOutcome | Promise<CanonicalOutcome>;
+}>;
+
+/** Safe fallback route discovery invoked only after continuation is authorized. */
+export type FallbackMaterialiser<P = unknown> = Readonly<{
+  recover(
+    platform: P,
+    target: InteractionTarget,
+    intent: InteractionIntent,
+  ): Promise<RecoveryResult>;
+}>;
+
 /** Pure output of canonical derivation: physical steps plus the next opaque progression value. */
 export type DerivationResult = Readonly<{
   steps: readonly PhysicalStep[];

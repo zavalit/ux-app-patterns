@@ -272,7 +272,6 @@ function stopsOf(members: readonly PageObject[]): readonly RecognizedStop[] {
         container: objectOf(item),
         items: items.map(objectOf),
         ...(current ? { current } : {}),
-        openers: [],
       });
     } else {
       stops.push({ kind: "object", object: objectOf(item) });
@@ -300,7 +299,6 @@ function structureOf({
       container,
       ...(autofocus ? { autofocus } : {}),
       stops: stopsOf(members),
-      openers: [],
     };
   };
   return {

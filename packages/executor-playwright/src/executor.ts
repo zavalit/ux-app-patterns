@@ -1,6 +1,5 @@
 // Black-box Web executor backed by Playwright: never injects scripts or globals into the page.
-// Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only;
-// canonical derivation and fallback recovery strategies live outside the executor.
+// Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only.
 import { chromium } from "@playwright/test";
 import type {
   CheckResult,
@@ -9,14 +8,14 @@ import type {
   Executor,
   ExecutorPlugin,
   Id,
+  Locator,
 } from "@ux-app-patterns/execution-model";
 import { ActivationTracker } from "./activation.ts";
 import { observeAttempt } from "./attempt.ts";
 import {
   playwrightContract,
-  type PlaywrightCanonicalMaterialiser,
-  type PlaywrightFallbackMaterialiser,
   type PlaywrightObserver,
+  type PlaywrightObserverPlatform,
   type PlaywrightPlatform,
 } from "./contract.ts";
 import { defaultInputMode } from "./input-modes/default.ts";
@@ -31,7 +30,7 @@ import {
   type LocatorAdapters,
 } from "./locators.ts";
 import { PlaywrightRecognition } from "./recognition.ts";
-import { createPlaywrightStrategy } from "./strategy.ts";
+import { defaultPlaywrightStrategy } from "./strategy.ts";
 
 export type PlaywrightInputMode = "default" | "keyboard" | "touch";
 
@@ -113,13 +112,16 @@ export const playwrightExecutor = (
         };
         const getRecognition = () =>
           (recognition ??= new PlaywrightRecognition(page, adapters));
-        const platform: PlaywrightPlatform = {
+        const observerPlatform: PlaywrightObserverPlatform = Object.freeze({
           inputMode: driver.id,
-          compareRecordedTarget: (stepIndex, selector) =>
+          compareRecordedTarget: (stepIndex: number, selector: string) =>
             tracker.compareRecordedTarget(page, stepIndex, selector),
+        });
+        const strategyPlatform: PlaywrightPlatform = Object.freeze({
+          inputMode: driver.id,
           ...(driver.id === "default"
             ? {
-                isHovered: (locators) =>
+                isHovered: (locators: readonly Locator[]) =>
                   withUniqueElement(page, adapters, locators, ({ handle }) =>
                     handle.evaluate((node) => node.matches(":hover")),
                   ),
@@ -127,7 +129,7 @@ export const playwrightExecutor = (
             : {}),
           ...(driver.id === "keyboard"
             ? {
-                recognizeTarget: (locators) =>
+                recognizeTarget: (locators: readonly Locator[]) =>
                   getRecognition().recognizeTarget(locators),
                 keyboardProbe: createKeyboardProbe(
                   page,
@@ -136,12 +138,12 @@ export const playwrightExecutor = (
                 ),
               }
             : {}),
-        };
+        });
         const hasObservers = Object.keys(observers).length > 0;
         return await work({
           inputMode: driver.id,
           timeoutMs,
-          platform,
+          platform: strategyPlatform,
           read: (read) => readOnce(page, () => read(new Look(page, adapters))),
           perform: async (steps, options) => {
             driver.validateSteps(steps);
@@ -161,7 +163,7 @@ export const playwrightExecutor = (
                     throw new Error(
                       `Playwright observer for ${check.binding} expects ${bound.checkKind}, got ${check.kind}`,
                     );
-                  return bound.observer.verify(check, platform);
+                  return bound.observer.verify(check, observerPlatform);
                 },
               }
             : {}),
@@ -210,21 +212,8 @@ export function createPlaywrightExecutorPlugin(
         adapters,
       );
     },
-    createStrategy({ inputMode, canonical, fallback }) {
-      const routes = canonical.map(
-        ({ plugin, options }) =>
-          plugin.create(options) as PlaywrightCanonicalMaterialiser,
-      );
-      return createPlaywrightStrategy({
-        inputMode: driverFor(inputMode).id,
-        canonical: routes,
-        ...(fallback && {
-          fallback: fallback.plugin.create(
-            fallback.options,
-          ) as PlaywrightFallbackMaterialiser,
-        }),
-      });
-    },
+    defaultStrategy: (inputMode) =>
+      defaultPlaywrightStrategy(driverFor(inputMode).id),
   };
 }
 

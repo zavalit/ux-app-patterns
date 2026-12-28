@@ -5,17 +5,21 @@ import { dirname, resolve as resolvePath } from "node:path";
 import type {
   BoundCheck,
   BoundExecutorCheck,
-  BoundMaterialiser,
+  CanonicalMaterialiser,
+  CanonicalMaterialiserPlugin,
   CheckProviderPlugin,
   CheckResult,
   Client,
   ClientPlugin,
   ExecutionStep,
   ExecutorPlugin,
-  MaterialiserRole,
+  FallbackMaterialiser,
+  FallbackMaterialiserPlugin,
   Id,
+  InteractionStrategy,
   Materialisation,
   MaterialisationResult,
+  MaterialiserRole,
   ModelPlugin,
   ObserverPlugin,
   Plugin,
@@ -242,6 +246,62 @@ function parseExecutor(
   return { name, plugin, inputMode, options, client, checks };
 }
 
+/** Composes ordered canonical materialisers and an optional fallback into a stateless InteractionStrategy. */
+export function composeStrategy<P>(
+  canonical: readonly CanonicalMaterialiser<P>[],
+  fallback?: FallbackMaterialiser<P>,
+): InteractionStrategy<P> {
+  if (!canonical.length)
+    throw new Error(
+      "A composed strategy requires at least one canonical materialiser",
+    );
+  const preparers = canonical.filter((item) => item.prepare);
+  if (preparers.length > 1)
+    throw new Error(
+      "At most one canonical materialiser may prepare shared progression state",
+    );
+  const prepare = preparers[0]?.prepare;
+  if (!prepare && canonical.some((item) => item.requiresPrepare))
+    throw new Error(
+      "A canonical materialiser requires another canonical materialiser that prepares shared state",
+    );
+
+  return {
+    async derive(platform, target, intent, progression) {
+      const prepared = prepare
+        ? await prepare(platform, target, progression)
+        : { context: undefined, progression };
+      const reasons: string[] = [];
+      for (const materialiser of canonical) {
+        const result = await materialiser.derive({
+          platform,
+          target,
+          intent,
+          context: prepared.context,
+        });
+        if (result.kind === "steps") {
+          return {
+            steps: result.steps,
+            ...(prepared.progression !== undefined && {
+              progression: prepared.progression,
+            }),
+          };
+        }
+        reasons.push(result.reason);
+      }
+      throw new Error(
+        `Canonical interaction is unknown: ${reasons.join("; ")}`,
+      );
+    },
+    ...(fallback
+      ? {
+          recover: (platform, target, intent) =>
+            fallback.recover(platform, target, intent),
+        }
+      : {}),
+  };
+}
+
 /** Everything `file` configures, composed and preflight-checked before opening any session. */
 export function loadSuite(file: string, registry: Registry): readonly Run[] {
   const suite = new Section(
@@ -299,10 +359,15 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
         );
 
-      const materialiser = (
-        role: MaterialiserRole,
+      const parseMaterialiser = <R extends MaterialiserRole>(
+        role: R,
         declared: unknown,
-      ): BoundMaterialiser => {
+      ): Readonly<{
+        plugin: R extends "canonical"
+          ? CanonicalMaterialiserPlugin
+          : FallbackMaterialiserPlugin;
+        options: Settings;
+      }> => {
         const { use, options } = parseComponentRef(
           declared,
           `tests.${test}.${journeyId}.materialisation.${role}`,
@@ -322,18 +387,31 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           throw new Error(
             `Journey ${journeyId}: ${role} ${use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
           );
-        return { plugin, options };
+        return {
+          plugin: plugin as R extends "canonical"
+            ? CanonicalMaterialiserPlugin
+            : FallbackMaterialiserPlugin,
+          options,
+        };
       };
-      let canonical: readonly BoundMaterialiser[] = [];
-      let fallback: BoundMaterialiser | undefined;
+      let canonical: readonly Readonly<{
+        plugin: CanonicalMaterialiserPlugin;
+        options: Settings;
+      }>[] = [];
+      let fallback:
+        | Readonly<{
+            plugin: FallbackMaterialiserPlugin;
+            options: Settings;
+          }>
+        | undefined;
       if (journeySection.has("materialisation")) {
         const matSection = journeySection.section("materialisation");
         const declared = matSection.take("canonical") ?? [];
         canonical = (Array.isArray(declared) ? declared : [declared]).map(
-          (item) => materialiser("canonical", item),
+          (item) => parseMaterialiser("canonical", item),
         );
         if (matSection.has("fallback"))
-          fallback = materialiser("fallback", matSection.take("fallback"));
+          fallback = parseMaterialiser("fallback", matSection.take("fallback"));
         matSection.end();
       }
 
@@ -387,11 +465,25 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         checks: executorChecks,
       });
 
-      const strategy = configuredExecutor.plugin.createStrategy({
-        inputMode: configuredExecutor.inputMode,
-        canonical,
-        ...(fallback && { fallback }),
-      });
+      const strategy =
+        canonical.length || fallback
+          ? (() => {
+              if (!canonical.length)
+                throw new Error(
+                  `Journey ${journeyId}: fallback materialiser requires a canonical materialiser`,
+                );
+              return composeStrategy(
+                canonical.map(({ plugin, options }) => plugin.create(options)),
+                fallback?.plugin.create(fallback.options),
+              );
+            })()
+          : configuredExecutor.plugin.defaultStrategy?.(
+              configuredExecutor.inputMode,
+            );
+      if (!strategy)
+        throw new Error(
+          `Journey ${journeyId}: inputMode ${configuredExecutor.inputMode} has no route of its own, so it needs a canonical materialiser`,
+        );
 
       const { transitionValues } = configuredExecutor.client;
       const prepared = modelBinding.prepare({

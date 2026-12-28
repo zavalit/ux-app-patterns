@@ -1,15 +1,20 @@
 // Safe fallback materialiser (`@ux-app-patterns/focus/materialisation-fallback`).
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright/contract.
 // Invoked only after runner authorizes continuation; explores bounded, retracing keyboard routes from live focus.
-import type { MaterialiserPlugin } from "@ux-app-patterns/execution-model";
+import type {
+  FallbackMaterialiser,
+  FallbackMaterialiserPlugin,
+  InteractionIntent,
+  Locator,
+  RecoveryResult,
+} from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
-  type FallbackRequest,
-  type FallbackResult,
-  type PlaywrightFallbackMaterialiser,
+  type KeyboardProbe,
   type PlaywrightPlatform,
   type ProbeLeg,
   type RecognizedObject,
+  type RecognizedStructure,
   type RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
 import { moveKeys } from "./keys.ts";
@@ -51,57 +56,78 @@ function routesTo(
   ];
 }
 
-export const focusFallbackMaterialiser: PlaywrightFallbackMaterialiser =
-  Object.freeze({
-    async recover(request: FallbackRequest): Promise<FallbackResult> {
-      const {
-        target,
-        targetLocators,
-        intent,
-        structure,
-        observedPosition,
-        probe,
-      } = request;
-      const recovered = (pressed: readonly string[]): FallbackResult => {
-        const built = buildPhysicalSteps(
-          pressed,
-          target,
-          targetLocators,
-          intent,
-        );
-        return built.kind === "steps"
-          ? built
-          : { kind: "none", reason: built.reason };
-      };
-      if (!observedPosition) {
-        return {
-          kind: "none",
-          reason: `no focused object was observed to search from toward ${describeObject(target)}`,
-        };
-      }
-      if (observedPosition.key === target.key) {
-        if (intent.kind === "reach") {
-          return {
-            kind: "none",
-            reason: `focus is already at ${describeObject(target)}`,
-          };
-        }
-        return recovered([]);
-      }
+export type FocusFallbackRequest = Readonly<{
+  target: RecognizedObject;
+  targetLocators: readonly Locator[];
+  intent: InteractionIntent;
+  structure: RecognizedStructure;
+  observedPosition?: RecognizedObject;
+  probe: KeyboardProbe;
+}>;
 
-      const widget = widgetsOf(activeSurface(structure)).find(({ items }) =>
-        items.some(({ key }) => key === target.key),
-      );
-      const probed = await probe.explore({
-        fromKey: observedPosition.key,
-        routes: routesTo(target, widget),
+export async function recoverFocusSteps({
+  target,
+  targetLocators,
+  intent,
+  structure,
+  observedPosition,
+  probe,
+}: FocusFallbackRequest): Promise<RecoveryResult> {
+  const recovered = (pressed: readonly string[]): RecoveryResult => {
+    const built = buildPhysicalSteps(pressed, target, targetLocators, intent);
+    return built.kind === "steps"
+      ? built
+      : { kind: "none", reason: built.reason };
+  };
+  if (!observedPosition) {
+    return {
+      kind: "none",
+      reason: `no focused object was observed to search from toward ${describeObject(target)}`,
+    };
+  }
+  if (observedPosition.key === target.key) {
+    if (intent.kind === "reach") {
+      return {
+        kind: "none",
+        reason: `focus is already at ${describeObject(target)}`,
+      };
+    }
+    return recovered([]);
+  }
+
+  const widget = widgetsOf(activeSurface(structure)).find(({ items }) =>
+    items.some(({ key }) => key === target.key),
+  );
+  const probed = await probe.explore({
+    fromKey: observedPosition.key,
+    routes: routesTo(target, widget),
+  });
+  if (probed.kind === "none") return probed;
+  return recovered(probed.pressed);
+}
+
+export const focusFallbackMaterialiser: FallbackMaterialiser<PlaywrightPlatform> =
+  Object.freeze({
+    async recover(platform, target, intent): Promise<RecoveryResult> {
+      if (!platform.recognizeTarget || !platform.keyboardProbe)
+        throw new Error(
+          "Playwright platform does not expose keyboard fallback capabilities",
+        );
+      const observed = await platform.recognizeTarget(target.locators);
+      return recoverFocusSteps({
+        target: observed.target,
+        targetLocators: target.locators,
+        intent,
+        structure: observed.structure,
+        ...(observed.observedPosition
+          ? { observedPosition: observed.observedPosition }
+          : {}),
+        probe: platform.keyboardProbe,
       });
-      if (probed.kind === "none") return probed;
-      return recovered(probed.pressed);
     },
   });
 
-export const materialisationFallbackPlugin: MaterialiserPlugin<PlaywrightPlatform> =
+export const materialisationFallbackPlugin: FallbackMaterialiserPlugin<PlaywrightPlatform> =
   {
     kind: "materialiser",
     role: "fallback",
