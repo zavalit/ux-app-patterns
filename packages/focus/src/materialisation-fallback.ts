@@ -12,6 +12,7 @@ import {
   playwrightContract,
   type KeyboardProbe,
   type PlaywrightPlatform,
+  type PlaywrightRecoveryPlatform,
   type ProbeLeg,
   type RecognizedObject,
   type RecognizedStructure,
@@ -106,14 +107,14 @@ export async function recoverFocusSteps({
   return recovered(probed.pressed);
 }
 
-export const focusFallbackMaterialiser: FallbackMaterialiser<PlaywrightPlatform> =
+export const focusFallbackMaterialiser: FallbackMaterialiser<PlaywrightRecoveryPlatform> =
   Object.freeze({
-    async recover(platform, target, intent): Promise<RecoveryResult> {
-      if (!platform.recognizeTarget || !platform.keyboardProbe)
+    async recover(recovery, target, intent): Promise<RecoveryResult> {
+      if (!recovery.recognizeObservedTarget || !recovery.keyboardProbe)
         throw new Error(
-          "Playwright platform does not expose keyboard fallback capabilities",
+          "Playwright recovery platform does not expose keyboard fallback capabilities",
         );
-      const observed = await platform.recognizeTarget(target.locators);
+      const observed = await recovery.recognizeObservedTarget(target.locators);
       return recoverFocusSteps({
         target: observed.target,
         targetLocators: target.locators,
@@ -122,7 +123,7 @@ export const focusFallbackMaterialiser: FallbackMaterialiser<PlaywrightPlatform>
         ...(observed.observedPosition
           ? { observedPosition: observed.observedPosition }
           : {}),
-        probe: platform.keyboardProbe,
+        probe: recovery.keyboardProbe,
       });
     },
   });

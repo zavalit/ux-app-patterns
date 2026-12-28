@@ -7,6 +7,7 @@ import type {
   Executor,
   FallbackMaterialiser,
   InteractionStrategy,
+  PlatformCapabilities,
   TransitionValue,
 } from "./executor.ts";
 import type {
@@ -51,12 +52,16 @@ export type ObserverPlugin<P = unknown> = Readonly<{
 /** Canonical is the intended route, fallback the one that works for now. */
 export type MaterialiserRole = "canonical" | "fallback";
 
+type ReadOf<P> = P extends PlatformCapabilities<infer R, unknown> ? R : unknown;
+type RecoveryOf<P> =
+  P extends PlatformCapabilities<unknown, infer E> ? E : unknown;
+
 export type CanonicalMaterialiserPlugin<P = unknown> = Readonly<{
   kind: "materialiser";
   role: "canonical";
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
-  create(options: Settings): CanonicalMaterialiser<P>;
+  create(options: Settings): CanonicalMaterialiser<ReadOf<P>>;
 }>;
 
 export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
@@ -64,7 +69,7 @@ export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
   role: "fallback";
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
-  create(options: Settings): FallbackMaterialiser<P>;
+  create(options: Settings): FallbackMaterialiser<RecoveryOf<P>>;
 }>;
 
 /** One way to find a route. */
@@ -134,9 +139,11 @@ export type ExecutorPlugin<P = unknown> = Readonly<{
   kind: "executor";
   platformContract: Contract<P>;
   supportedInputModes: readonly Id[];
-  create(input: ExecutorCreateInput<P>): Executor<P>;
+  create(input: ExecutorCreateInput<P>): Executor<ReadOf<P>, RecoveryOf<P>>;
   /** Built-in strategy for input modes that have a route of their own without external materialisers. */
-  defaultStrategy?(inputMode: Id): InteractionStrategy<P> | undefined;
+  defaultStrategy?(
+    inputMode: Id,
+  ): InteractionStrategy<ReadOf<P>, RecoveryOf<P>> | undefined;
 }>;
 
 export type Plugin =

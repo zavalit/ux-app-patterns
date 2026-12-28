@@ -749,7 +749,7 @@ async function realizeTake(
       );
     const { target, intent: interactionIntent } = prepared.interaction;
     const derived = await strategy.derive(
-      session.platform,
+      session.observation,
       target,
       interactionIntent,
       progression,
@@ -777,7 +777,7 @@ async function realizeTake(
         { cause: attempt.cause },
       );
     const recovered = await strategy.recover(
-      session.platform,
+      session.recovery,
       target,
       interactionIntent,
     );

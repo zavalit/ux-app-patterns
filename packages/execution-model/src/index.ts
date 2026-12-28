@@ -35,6 +35,7 @@ export type {
   PerformedAction,
   PerformOptions,
   PhysicalStep,
+  PlatformCapabilities,
   RecoveryResult,
   Session,
   TargetTracking,

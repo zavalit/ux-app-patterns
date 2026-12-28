@@ -247,10 +247,10 @@ function parseExecutor(
 }
 
 /** Composes ordered canonical materialisers and an optional fallback into a stateless InteractionStrategy. */
-export function composeStrategy<P>(
-  canonical: readonly CanonicalMaterialiser<P>[],
-  fallback?: FallbackMaterialiser<P>,
-): InteractionStrategy<P> {
+export function composeStrategy<R, E>(
+  canonical: readonly CanonicalMaterialiser<R>[],
+  fallback?: FallbackMaterialiser<E>,
+): InteractionStrategy<R, E> {
   if (!canonical.length)
     throw new Error(
       "A composed strategy requires at least one canonical materialiser",
@@ -260,21 +260,32 @@ export function composeStrategy<P>(
     throw new Error(
       "At most one canonical materialiser may prepare shared progression state",
     );
-  const prepare = preparers[0]?.prepare;
-  if (!prepare && canonical.some((item) => item.requiresPrepare))
+  const preparer = preparers[0];
+  if (preparer && !preparer.providesContext)
     throw new Error(
-      "A canonical materialiser requires another canonical materialiser that prepares shared state",
+      "A canonical materialiser with prepare must declare providesContext",
     );
+  for (const materialiser of canonical) {
+    if (!materialiser.requiresContext) continue;
+    if (!preparer?.providesContext)
+      throw new Error(
+        `Canonical materialiser requires context ${materialiser.requiresContext.id}, but no canonical materialiser prepares it`,
+      );
+    if (preparer.providesContext.id !== materialiser.requiresContext.id)
+      throw new Error(
+        `Canonical materialiser requires context ${materialiser.requiresContext.id}, incompatible with prepared context ${preparer.providesContext.id}`,
+      );
+  }
+  const prepare = preparer?.prepare;
 
   return {
-    async derive(platform, target, intent, progression) {
+    async derive(observation, target, intent, progression) {
       const prepared = prepare
-        ? await prepare(platform, target, progression)
+        ? await prepare(observation, target, progression)
         : { context: undefined, progression };
       const reasons: string[] = [];
       for (const materialiser of canonical) {
-        const result = await materialiser.derive({
-          platform,
+        const result = materialiser.derive({
           target,
           intent,
           context: prepared.context,
@@ -295,8 +306,8 @@ export function composeStrategy<P>(
     },
     ...(fallback
       ? {
-          recover: (platform, target, intent) =>
-            fallback.recover(platform, target, intent),
+          recover: (recovery, target, intent) =>
+            fallback.recover(recovery, target, intent),
         }
       : {}),
   };

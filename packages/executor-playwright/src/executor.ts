@@ -17,6 +17,8 @@ import {
   type PlaywrightObserver,
   type PlaywrightObserverPlatform,
   type PlaywrightPlatform,
+  type PlaywrightReadPlatform,
+  type PlaywrightRecoveryPlatform,
 } from "./contract.ts";
 import { defaultInputMode } from "./input-modes/default.ts";
 import { createKeyboardProbe } from "./input-modes/keyboard-probe.ts";
@@ -77,7 +79,7 @@ export const playwrightExecutor = (
   }: PlaywrightOptions,
   client: Client,
   adapters: LocatorAdapters = {},
-): Executor<PlaywrightPlatform> => {
+): Executor<PlaywrightReadPlatform, PlaywrightRecoveryPlatform> => {
   const driver = driverFor(inputMode);
   const boundChecks = Object.fromEntries(
     Object.entries(observers).map(([id, entry]) => [id, entry.checkKind]),
@@ -117,7 +119,7 @@ export const playwrightExecutor = (
           compareRecordedTarget: (stepIndex: number, selector: string) =>
             tracker.compareRecordedTarget(page, stepIndex, selector),
         });
-        const strategyPlatform: PlaywrightPlatform = Object.freeze({
+        const observation: PlaywrightReadPlatform = Object.freeze({
           inputMode: driver.id,
           ...(driver.id === "default"
             ? {
@@ -131,19 +133,28 @@ export const playwrightExecutor = (
             ? {
                 recognizeTarget: (locators: readonly Locator[]) =>
                   getRecognition().recognizeTarget(locators),
+              }
+            : {}),
+        });
+        const recovery: PlaywrightRecoveryPlatform | undefined =
+          driver.id === "keyboard"
+            ? Object.freeze({
+                inputMode: driver.id,
+                recognizeObservedTarget: (locators: readonly Locator[]) =>
+                  getRecognition().recognizeObservedTarget(locators),
                 keyboardProbe: createKeyboardProbe(
                   page,
                   () => getRecognition().focusedKey(),
                   timeoutMs,
                 ),
-              }
-            : {}),
-        });
+              })
+            : undefined;
         const hasObservers = Object.keys(observers).length > 0;
         return await work({
           inputMode: driver.id,
           timeoutMs,
-          platform: strategyPlatform,
+          observation,
+          ...(recovery ? { recovery } : {}),
           read: (read) => readOnce(page, () => read(new Look(page, adapters))),
           perform: async (steps, options) => {
             driver.validateSteps(steps);

@@ -7,6 +7,7 @@ import {
   type Description,
   type Locator,
   type PhysicalStep,
+  type PlatformCapabilities,
 } from "@ux-app-patterns/execution-model";
 
 /**
@@ -34,15 +35,31 @@ export type PlaywrightObserverPlatform = Readonly<{
 }>;
 
 /**
- * Handle-free Web capabilities supplied exclusively to Playwright interaction strategies via Session.platform.
- * Separate at both type and runtime boundaries from PlaywrightObserverPlatform.
+ * Strictly read-only Web observation capabilities supplied to strategy preparation (`Session.observation`).
+ * Never exposes physical probing or live focus position.
  */
-export type PlaywrightPlatform = Readonly<{
+export type PlaywrightReadPlatform = Readonly<{
   readonly inputMode: string;
   isHovered?(locators: readonly Locator[]): Promise<boolean>;
-  recognizeTarget?(locators: readonly Locator[]): Promise<RecognizedTargetPage>;
+  recognizeTarget?(locators: readonly Locator[]): Promise<RecognizedTarget>;
+}>;
+
+/**
+ * Effectful Web recovery capabilities supplied exclusively after continuation is authorized (`Session.recovery`).
+ * Exposes live observed focus and bounded retracing keyboard probing.
+ */
+export type PlaywrightRecoveryPlatform = Readonly<{
+  readonly inputMode: string;
+  recognizeObservedTarget?(
+    locators: readonly Locator[],
+  ): Promise<ObservedTargetPage>;
   readonly keyboardProbe?: KeyboardProbe;
 }>;
+
+export type PlaywrightPlatform = PlatformCapabilities<
+  PlaywrightReadPlatform,
+  PlaywrightRecoveryPlatform
+>;
 
 export const playwrightContract = contract<PlaywrightPlatform>(
   "@ux-app-patterns/playwright/v1",
@@ -149,12 +166,17 @@ export type RecognizedStructure = Readonly<{
   surfaces: readonly [RecognizedSurface, ...RecognizedSurface[]];
 }>;
 
-/** Stateless read-only snapshot of a recognized UI structure and resolved target object. */
-export type RecognizedTargetPage = Readonly<{
+/** Stateless read-only snapshot of visible UI structure and target object (never includes live focus). */
+export type RecognizedTarget = Readonly<{
   structure: RecognizedStructure;
   target: RecognizedObject;
-  observedPosition?: RecognizedObject;
 }>;
+
+/** Observed UI snapshot including live focus position, supplied exclusively during authorized recovery. */
+export type ObservedTargetPage = RecognizedTarget &
+  Readonly<{
+    observedPosition?: RecognizedObject;
+  }>;
 
 // --- Bounded Keyboard Probe Capability ---
 

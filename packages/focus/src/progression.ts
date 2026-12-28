@@ -1,5 +1,6 @@
 // Pure focus progression and container-opener history owned strictly by packages/focus.
-// Depends only on @ux-app-patterns/executor-playwright/contract and ./tree.ts.
+// Depends only on @ux-app-patterns/execution-model, @ux-app-patterns/executor-playwright/contract, and ./tree.ts.
+import { contract } from "@ux-app-patterns/execution-model";
 import type {
   RecognizedObject,
   RecognizedStructure,
@@ -52,20 +53,27 @@ export const initialCanonicalProgression: CanonicalProgression = Object.freeze({
   openers: Object.freeze({}),
 });
 
+export const focusContextContract = contract<FocusContext>(
+  "@ux-app-patterns/focus/context/v1",
+);
+
 /** Shared focus-navigation context prepared once per step for ordered canonical materialisers. */
 export type FocusContext = Readonly<{
+  readonly kind: typeof focusContextContract.id;
   target: RecognizedObject;
   structure: FocusStructure;
   start: ExpectedStart;
 }>;
 
-export function isFocusContext(value: unknown): value is FocusContext {
-  return (
+export function expectFocusContext(value: unknown): FocusContext {
+  if (
     typeof value === "object" &&
     value !== null &&
-    "target" in value &&
-    "structure" in value &&
-    "start" in value
+    (value as Readonly<{ kind?: unknown }>).kind === focusContextContract.id
+  )
+    return value as FocusContext;
+  throw new Error(
+    `Expected prepared context ${focusContextContract.id}; ensure a compatible canonical preparer is configured`,
   );
 }
 

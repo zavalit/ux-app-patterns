@@ -11,6 +11,7 @@ import type {
 import {
   playwrightContract,
   type PlaywrightPlatform,
+  type PlaywrightReadPlatform,
   type RecognizedObject,
   type RecognizedStop,
   type RecognizedSurface,
@@ -19,7 +20,8 @@ import {
 import { holdsUser, moveKeys, type MoveKind } from "./keys.ts";
 import {
   enrichStructure,
-  isFocusContext,
+  expectFocusContext,
+  focusContextContract,
   progressionOf,
   type CanonicalEnd,
   type ExpectedStart,
@@ -38,6 +40,7 @@ import {
 
 export {
   enrichStructure,
+  focusContextContract,
   initialCanonicalProgression,
   type CanonicalEnd,
   type CanonicalProgression,
@@ -286,19 +289,27 @@ export function deriveNavigationSteps({
   return built;
 }
 
-export const navigationTreeMaterialiser: CanonicalMaterialiser<PlaywrightPlatform> =
+export const navigationTreeMaterialiser: CanonicalMaterialiser<PlaywrightReadPlatform> =
   Object.freeze({
-    async prepare(platform, target, progression) {
-      if (!platform.recognizeTarget)
+    providesContext: focusContextContract,
+    requiresContext: focusContextContract,
+
+    async prepare(observation, target, progression) {
+      if (!observation.recognizeTarget)
         throw new Error(
-          "Playwright platform does not expose target structure recognition",
+          "Playwright observation platform does not expose target structure recognition",
         );
       const prev = progressionOf(progression);
-      const observed = await platform.recognizeTarget(target.locators);
+      const observed = await observation.recognizeTarget(target.locators);
       const { structure, openers } = enrichStructure(observed.structure, prev);
       const start = startAfter(prev.end, structure);
       return {
-        context: { target: observed.target, structure, start },
+        context: {
+          kind: focusContextContract.id,
+          target: observed.target,
+          structure,
+          start,
+        },
         progression: {
           end: {
             kind: "interaction",
@@ -311,14 +322,13 @@ export const navigationTreeMaterialiser: CanonicalMaterialiser<PlaywrightPlatfor
     },
 
     derive({ target, intent, context }) {
-      if (!isFocusContext(context))
-        throw new Error("Missing focus navigation context");
+      const prepared = expectFocusContext(context);
       return deriveNavigationSteps({
-        target: context.target,
+        target: prepared.target,
         targetLocators: target.locators,
         intent,
-        start: context.start,
-        structure: context.structure,
+        start: prepared.start,
+        structure: prepared.structure,
       });
     },
   });

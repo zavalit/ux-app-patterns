@@ -5,12 +5,13 @@ import type { Locator } from "@ux-app-patterns/execution-model";
 import {
   compositeContainers,
   compositeWidgetRoles,
+  type ObservedTargetPage,
   type RecognizedObject,
   type RecognizedOption,
   type RecognizedStop,
   type RecognizedStructure,
   type RecognizedSurface,
-  type RecognizedTargetPage,
+  type RecognizedTarget,
 } from "./contract.ts";
 import {
   isInterrupted,
@@ -320,9 +321,18 @@ export class PlaywrightRecognition {
     this.adapters = adapters;
   }
 
+  /** Pure structural read: never exposes live focus position. */
   async recognizeTarget(
     locators: readonly Locator[],
-  ): Promise<RecognizedTargetPage> {
+  ): Promise<RecognizedTarget> {
+    const { structure, target } = await this.recognizeObservedTarget(locators);
+    return { structure, target };
+  }
+
+  /** Observed read including live focus position, for authorized recovery only. */
+  async recognizeObservedTarget(
+    locators: readonly Locator[],
+  ): Promise<ObservedTargetPage> {
     return withUniqueElement(
       this.page,
       this.adapters,
@@ -333,7 +343,7 @@ export class PlaywrightRecognition {
 
   private async recognizeHandle(
     target: ElementHandle<HTMLElement>,
-  ): Promise<RecognizedTargetPage> {
+  ): Promise<ObservedTargetPage> {
     const registry = await this.currentRegistry();
     const reading = await this.page.evaluate(readPage, {
       registry,

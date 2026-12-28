@@ -1,6 +1,6 @@
 // Generic execution seam: zero platform UX concepts, zero modality constants, zero UJG.
 import type { CheckResult, DeclaredCheck } from "./checks.ts";
-import type { Id } from "./core.ts";
+import type { Contract, Id } from "./core.ts";
 import type { Description, Locator, View } from "./observation.ts";
 
 export type InteractionIntent =
@@ -71,6 +71,15 @@ export type RecoveryResult =
   | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
+/**
+ * Separates read-only strategy observation (`read`) from effectful authorized recovery (`recovery`).
+ * Keeps canonical derivation structurally unable to probe or mutate the application.
+ */
+export type PlatformCapabilities<R = unknown, E = unknown> = Readonly<{
+  readonly read: R;
+  readonly recovery: E;
+}>;
+
 /** Result of asking one canonical materialiser to derive physical steps. */
 export type CanonicalOutcome =
   | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
@@ -78,31 +87,33 @@ export type CanonicalOutcome =
 
 /**
  * One canonical route contributor. When multiple canonical materialisers are composed
- * in declared order, at most one provides `prepare` to read shared platform state and
- * advance explicit immutable progression before each materialiser's `derive` is asked.
+ * in declared order, at most one provides `prepare` (over read-only observation `R`)
+ * declaring `providesContext`, and each materialiser's `derive` is a pure synchronous
+ * transformation from prepared context + intent to physical steps (no platform access).
  */
-export type CanonicalMaterialiser<P = unknown, C = unknown> = Readonly<{
-  /** True when `derive` expects shared context produced by another materialiser's `prepare`. */
-  readonly requiresPrepare?: true;
+export type CanonicalMaterialiser<R = unknown, C = unknown> = Readonly<{
+  /** Context contract produced by `prepare`, verified by `id` during host preflight. */
+  readonly providesContext?: Contract<C>;
+  /** Context contract required by `derive`, verified by `id` against the preparer at preflight. */
+  readonly requiresContext?: Contract<C>;
   prepare?(
-    platform: P,
+    observation: R,
     target: InteractionTarget,
     progression?: unknown,
   ): Promise<Readonly<{ context: C; progression?: unknown }>>;
   derive(
     request: Readonly<{
-      platform: P;
       target: InteractionTarget;
       intent: InteractionIntent;
       context: C;
     }>,
-  ): CanonicalOutcome | Promise<CanonicalOutcome>;
+  ): CanonicalOutcome;
 }>;
 
 /** Safe fallback route discovery invoked only after continuation is authorized. */
-export type FallbackMaterialiser<P = unknown> = Readonly<{
+export type FallbackMaterialiser<E = unknown> = Readonly<{
   recover(
-    platform: P,
+    recovery: E,
     target: InteractionTarget,
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
@@ -115,31 +126,33 @@ export type DerivationResult = Readonly<{
 }>;
 
 /**
- * Owns how semantic interaction intents become physical steps (canonical derivation)
- * and, optionally, how alternative safe routes are discovered after an unchanged failure.
+ * Owns how semantic interaction intents become physical steps (canonical derivation over read-only `R`)
+ * and, optionally, how alternative safe routes are discovered (over authorized recovery `E`).
  * Separate from Session, which only reads views, performs physical steps, and reports outcomes.
  */
-export interface InteractionStrategy<P = unknown> {
+export interface InteractionStrategy<R = unknown, E = unknown> {
   derive(
-    platform: P,
+    observation: R,
     target: InteractionTarget,
     intent: InteractionIntent,
     progression?: unknown,
   ): Promise<DerivationResult>;
   recover?(
-    platform: P,
+    recovery: E,
     target: InteractionTarget,
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
 }
 
 /** One black-box execution session bound to a single composite inputMode. */
-export interface Session<P = unknown> {
+export interface Session<R = unknown, E = unknown> {
   readonly inputMode: Id;
   /** The longest that a recognition is awaited. */
   readonly timeoutMs: number;
-  /** Handle-free platform capabilities published for strategies and observers. */
-  readonly platform?: P;
+  /** Strictly read-only platform observation capabilities supplied to canonical derivation. */
+  readonly observation?: R;
+  /** Effectful platform recovery capabilities supplied only after continuation is authorized. */
+  readonly recovery?: E;
   /** What `work` reads, or undefined when the interface changed while it was reading. */
   read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
   /**
@@ -160,14 +173,14 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
-export interface Executor<P = unknown> {
+export interface Executor<R = unknown, E = unknown> {
   readonly inputMode: Id;
   /** Bound observer check kinds keyed by suite check binding id, for fail-closed preflight before opening a session. */
   readonly boundChecks?: Readonly<Record<string, string>>;
   /** Opens `entry` and closes the session when `work` is done. */
   withSession<T>(
     entry: Id,
-    work: (session: Session<P>) => Promise<T>,
+    work: (session: Session<R, E>) => Promise<T>,
     options?: Readonly<{
       trackTargets?: TargetTracking;
     }>,

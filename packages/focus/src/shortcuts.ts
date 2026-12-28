@@ -9,11 +9,13 @@ import type {
 import {
   playwrightContract,
   type PlaywrightPlatform,
+  type PlaywrightReadPlatform,
   type RecognizedObject,
 } from "@ux-app-patterns/executor-playwright/contract";
 import { leaveKeys } from "./keys.ts";
 import {
-  isFocusContext,
+  expectFocusContext,
+  focusContextContract,
   type ExpectedStart,
   type FocusStructure,
 } from "./progression.ts";
@@ -50,17 +52,16 @@ export function deriveShortcut({
   };
 }
 
-export const shortcuts: CanonicalMaterialiser<PlaywrightPlatform> =
+export const shortcuts: CanonicalMaterialiser<PlaywrightReadPlatform> =
   Object.freeze({
-    requiresPrepare: true as const,
+    requiresContext: focusContextContract,
     derive({ target, context }) {
-      if (!isFocusContext(context))
-        throw new Error("Missing focus navigation context");
+      const prepared = expectFocusContext(context);
       return deriveShortcut({
-        target: context.target,
+        target: prepared.target,
         targetLocators: target.locators,
-        start: context.start,
-        structure: context.structure,
+        start: prepared.start,
+        structure: prepared.structure,
         ...(target.returns && { returns: true as const }),
       });
     },

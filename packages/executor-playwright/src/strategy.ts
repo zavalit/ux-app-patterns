@@ -5,9 +5,15 @@ import {
   type Id,
   type InteractionStrategy,
 } from "@ux-app-patterns/execution-model";
-import type { PlaywrightPlatform } from "./contract.ts";
+import type {
+  PlaywrightReadPlatform,
+  PlaywrightRecoveryPlatform,
+} from "./contract.ts";
 
-const defaultStrategy: InteractionStrategy<PlaywrightPlatform> = {
+const defaultStrategy: InteractionStrategy<
+  PlaywrightReadPlatform,
+  PlaywrightRecoveryPlatform
+> = {
   async derive(platform, { locators }, intent) {
     switch (intent.kind) {
       case "reach":
@@ -47,7 +53,10 @@ const defaultStrategy: InteractionStrategy<PlaywrightPlatform> = {
   },
 };
 
-const touchStrategy: InteractionStrategy<PlaywrightPlatform> = {
+const touchStrategy: InteractionStrategy<
+  PlaywrightReadPlatform,
+  PlaywrightRecoveryPlatform
+> = {
   async derive(_platform, { locators }, intent) {
     switch (intent.kind) {
       case "reach":
@@ -76,7 +85,9 @@ const touchStrategy: InteractionStrategy<PlaywrightPlatform> = {
 /** Returns the built-in strategy for `inputMode`, or undefined when the mode requires external routes. */
 export function defaultPlaywrightStrategy(
   inputMode: Id,
-): InteractionStrategy<PlaywrightPlatform> | undefined {
+):
+  | InteractionStrategy<PlaywrightReadPlatform, PlaywrightRecoveryPlatform>
+  | undefined {
   switch (inputMode) {
     case "default":
       return defaultStrategy;
