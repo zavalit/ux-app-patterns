@@ -98,6 +98,7 @@ export function createUjgModelBinding(
       select,
       resolver,
       checks,
+      strategy,
       continuation,
       transitionValues = {},
     }) {
@@ -133,6 +134,7 @@ export function createUjgModelBinding(
                 const experience = {
                   model,
                   session,
+                  ...(strategy ? { strategy } : {}),
                   inputs,
                   ...(effects ? { effects } : {}),
                   ...(continuation ? { continuation } : {}),
@@ -171,6 +173,7 @@ export function createUjgModelBinding(
               const experience = {
                 model,
                 session,
+                ...(strategy ? { strategy } : {}),
                 inputs,
                 ...(effects ? { effects } : {}),
                 ...(continuation ? { continuation } : {}),

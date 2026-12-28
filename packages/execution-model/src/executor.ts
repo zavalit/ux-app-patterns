@@ -71,23 +71,40 @@ export type RecoveryResult =
   | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
-/** One black-box execution session bound to a single composite inputMode. */
-export interface Session {
-  readonly inputMode: Id;
-  /** The longest that a recognition is awaited. */
-  readonly timeoutMs: number;
-  /** What `work` reads, or undefined when the interface changed while it was reading. */
-  read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
-  /** Derives canonical physical steps for an interaction intent (never executes or retries). */
-  derive?(
+/** Pure output of canonical derivation: physical steps plus the next opaque progression value. */
+export type DerivationResult = Readonly<{
+  steps: readonly PhysicalStep[];
+  progression?: unknown;
+}>;
+
+/**
+ * Owns how semantic interaction intents become physical steps (canonical derivation)
+ * and, optionally, how alternative safe routes are discovered after an unchanged failure.
+ * Separate from Session, which only reads views, performs physical steps, and reports outcomes.
+ */
+export interface InteractionStrategy<P = unknown> {
+  derive(
+    platform: P,
     target: InteractionTarget,
     intent: InteractionIntent,
-  ): Promise<readonly PhysicalStep[]>;
-  /** Safe fallback step discovery from observed state when a fallback materialiser is attached. */
+    progression?: unknown,
+  ): Promise<DerivationResult>;
   recover?(
+    platform: P,
     target: InteractionTarget,
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
+}
+
+/** One black-box execution session bound to a single composite inputMode. */
+export interface Session<P = unknown> {
+  readonly inputMode: Id;
+  /** The longest that a recognition is awaited. */
+  readonly timeoutMs: number;
+  /** Handle-free platform capabilities published for strategies and observers. */
+  readonly platform?: P;
+  /** What `work` reads, or undefined when the interface changed while it was reading. */
+  read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
   /**
    * Performs physical steps under AttemptOutcome observation, returning performed actions
    * (including partial actions on failure) by value. Rejects upfront on unknown or malformed steps.
@@ -106,14 +123,14 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
-export interface Executor {
+export interface Executor<P = unknown> {
   readonly inputMode: Id;
   /** Bound observer check kinds keyed by suite check binding id, for fail-closed preflight before opening a session. */
   readonly boundChecks?: Readonly<Record<string, string>>;
   /** Opens `entry` and closes the session when `work` is done. */
   withSession<T>(
     entry: Id,
-    work: (session: Session) => Promise<T>,
+    work: (session: Session<P>) => Promise<T>,
     options?: Readonly<{
       trackTargets?: TargetTracking;
     }>,

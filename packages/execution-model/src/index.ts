@@ -24,8 +24,10 @@ export type {
   Client,
   ContinuationAuthorization,
   ContinuationGate,
+  DerivationResult,
   Executor,
   InteractionIntent,
+  InteractionStrategy,
   InteractionTarget,
   PerformedAction,
   PerformOptions,
@@ -63,4 +65,5 @@ export type {
   PrepareJourneyRequest,
   ResolverPlugin,
   Settings,
+  StrategyCreateInput,
 } from "./binding.ts";

@@ -10,10 +10,21 @@ import {
   playwrightExecutorPlugin,
   supportedPlaywrightInputModes,
 } from "../src/executor.ts";
-import type { CanonicalRequest, CanonicalResult } from "../src/contract.ts";
+import type {
+  CanonicalRequest,
+  CanonicalResult,
+  PlaywrightPlatform,
+  RecognizedObject,
+  RecognizedStructure,
+} from "../src/contract.ts";
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
 import { canonicalKey, isInterrupted, readSnapshot } from "../src/locators.ts";
 import { canonicalOf } from "../src/materialisers.ts";
+import {
+  createPlaywrightStrategy,
+  initialCanonicalProgression,
+  type CanonicalProgression,
+} from "../src/strategy.ts";
 
 const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
 
@@ -149,9 +160,9 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
     "touch",
   ]);
   const client = { urlOf: () => "http://localhost:4520/" };
-  assert.throws(
-    () => playwrightExecutor({ inputMode: "keyboard" }, client),
-    /needs a canonical materialiser/,
+  assert.equal(
+    playwrightExecutor({ inputMode: "keyboard" }, client).inputMode,
+    "keyboard",
   );
   assert.equal(
     playwrightExecutor({ inputMode: "touch" }, client).inputMode,
@@ -164,15 +175,13 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
         options: {},
         client,
         checks: [],
-        canonical: [],
       }),
     /Unsupported Playwright inputMode/,
   );
 });
 
-test("playwrightExecutorPlugin validates canonical and fallback materialiser combinations fail-closed", async () => {
+test("playwrightExecutorPlugin.createStrategy validates canonical and fallback combinations fail-closed", async () => {
   const { playwrightContract } = await import("../src/index.ts");
-  const client = { urlOf: () => "http://localhost:4520/" };
   const stubCanonical = {
     kind: "materialiser" as const,
     role: "canonical" as const,
@@ -192,11 +201,16 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
   };
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      playwrightExecutorPlugin.createStrategy({
         inputMode: "keyboard",
-        options: {},
-        client,
-        checks: [],
+        canonical: [],
+      }),
+    /needs a canonical materialiser/,
+  );
+  assert.throws(
+    () =>
+      playwrightExecutorPlugin.createStrategy({
+        inputMode: "keyboard",
         canonical: [],
         fallback: { plugin: stubFallback, options: {} },
       }),
@@ -204,24 +218,123 @@ test("playwrightExecutorPlugin validates canonical and fallback materialiser com
   );
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      playwrightExecutorPlugin.createStrategy({
         inputMode: "default",
-        options: {},
-        client,
-        checks: [],
         canonical: [{ plugin: stubCanonical, options: {} }],
       }),
     /does not support canonical\/fallback materialisers/,
   );
-  const ok = playwrightExecutorPlugin.create({
+  const strategy = playwrightExecutorPlugin.createStrategy({
     inputMode: "keyboard",
-    options: {},
-    client,
-    checks: [],
     canonical: [{ plugin: stubCanonical, options: {} }],
     fallback: { plugin: stubFallback, options: {} },
   });
-  assert.equal(ok.inputMode, "keyboard");
+  assert.equal(typeof strategy.derive, "function");
+  assert.equal(typeof strategy.recover, "function");
+});
+
+test("keyboard strategy threads canonical progression and container openers as pure immutable values", async () => {
+  const btnOpen: RecognizedObject = {
+    key: "k/open",
+    role: "button",
+    name: "Open",
+    focus: "stop",
+  };
+  const btnCancel: RecognizedObject = {
+    key: "k/cancel",
+    role: "button",
+    name: "Cancel",
+    focus: "stop",
+  };
+  const docSurface = {
+    kind: "surface" as const,
+    container: {
+      key: "doc",
+      role: "document",
+      name: "",
+      focus: "none" as const,
+    },
+    openers: [] as readonly RecognizedObject[],
+    stops: [{ kind: "object" as const, object: btnOpen }],
+  };
+  const rawBase: RecognizedStructure = { surfaces: [docSurface] };
+  const rawWithDialog: RecognizedStructure = {
+    surfaces: [
+      docSurface,
+      {
+        kind: "surface",
+        container: {
+          key: "dlg",
+          role: "dialog",
+          name: "Confirm",
+          focus: "none",
+        },
+        openers: [],
+        stops: [{ kind: "object", object: btnCancel }],
+      },
+    ],
+  };
+
+  const observedStarts: unknown[] = [];
+  const observedDialogOpeners: (readonly RecognizedObject[])[] = [];
+  const strategy = createPlaywrightStrategy({
+    inputMode: "keyboard",
+    canonical: [
+      {
+        startAfter(end, structure) {
+          observedStarts.push(end.kind);
+          if (structure.surfaces.length > 1)
+            observedDialogOpeners.push(structure.surfaces[1]!.openers);
+          return end.kind === "entry"
+            ? { kind: "document" }
+            : { kind: "object", object: btnCancel };
+        },
+        derive({ targetLocators }) {
+          return {
+            kind: "steps",
+            steps: [
+              {
+                kind: "press",
+                target: targetLocators,
+                params: { key: "Enter" },
+              },
+            ],
+          };
+        },
+      },
+    ],
+  });
+
+  let currentPage = { structure: rawBase, target: btnOpen };
+  const platform: PlaywrightPlatform = {
+    inputMode: "keyboard",
+    compareRecordedTarget: async () => ({ kind: "same" }),
+    recognizeTarget: async () => currentPage,
+  };
+  const locators: readonly Locator[] = [];
+
+  const first = await strategy.derive(
+    platform,
+    { locators },
+    { kind: "activate" },
+  );
+  const firstProgression = first.progression as CanonicalProgression;
+  assert.equal(firstProgression.end.kind, "interaction");
+  assert.deepEqual(initialCanonicalProgression.openers, {});
+
+  currentPage = { structure: rawWithDialog, target: btnCancel };
+  const second = await strategy.derive(
+    platform,
+    { locators },
+    { kind: "activate" },
+    firstProgression,
+  );
+  const secondProgression = second.progression as CanonicalProgression;
+  assert.deepEqual(observedStarts, ["entry", "interaction"]);
+  assert.deepEqual(observedDialogOpeners, [[btnOpen]]);
+  assert.deepEqual(secondProgression.openers, { dlg: [btnOpen] });
+  // Previous progression value remains untouched (pure value threading).
+  assert.deepEqual(firstProgression.openers, {});
 });
 
 test("a saved keyboard step is refused when it says anything that the executor does not know", () => {

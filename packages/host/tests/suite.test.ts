@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import {
   contract,
-  type ExecutorCreateInput,
   type ExecutorPlugin,
   type MaterialiserPlugin,
   type Plugin,
+  type StrategyCreateInput,
 } from "@ux-app-patterns/execution-model";
 import { loadSuite, type Registry } from "../src/index.ts";
 
@@ -34,6 +34,7 @@ const registry: Registry = {
     platformContract,
     supportedInputModes: ["default", "keyboard", "touch"],
     create: ({ inputMode }) => ({ inputMode, withSession: unused }),
+    createStrategy: () => ({ derive: unused }),
   },
   "test/client": {
     kind: "client",
@@ -314,12 +315,14 @@ executors:
     ...testRegistry,
     "test/executor": {
       ...(testRegistry["test/executor"] as ExecutorPlugin),
-      create: (input: ExecutorCreateInput) => {
+      createStrategy: (input: StrategyCreateInput) => {
         received.push([
           input.canonical.map(({ options }) => options.at),
           input.fallback?.plugin.role,
         ]);
-        return (testRegistry["test/executor"] as ExecutorPlugin).create(input);
+        return (testRegistry["test/executor"] as ExecutorPlugin).createStrategy(
+          input,
+        );
       },
     },
   };

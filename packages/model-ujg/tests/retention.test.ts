@@ -4,7 +4,11 @@
 //               └─ right: b (or c, from its other entry) ── ask ──> dialog: question
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Session, View } from "@ux-app-patterns/execution-model";
+import type {
+  InteractionStrategy,
+  Session,
+  View,
+} from "@ux-app-patterns/execution-model";
 import {
   applyStructural,
   openStructural,
@@ -109,16 +113,24 @@ const session: Session = {
   inputMode: "default",
   timeoutMs: 0,
   read: (work) => work(view),
-  derive: async (target) => [{ kind: "activate", target: target.locators }],
   perform: async () => ({ kind: "succeeded", performed: [] }),
+};
+const strategy: InteractionStrategy = {
+  derive: async (_platform, target) => ({
+    steps: [{ kind: "activate", target: target.locators }],
+  }),
 };
 
 test("a sibling State that is current already is retained when it is realized", async () => {
   const frame = opened();
-  const { successor, step } = await realize({ model, session }, frame, {
-    kind: "take",
-    ...offer(frame, "go"),
-  });
+  const { successor, step } = await realize(
+    { model, session, strategy },
+    frame,
+    {
+      kind: "take",
+      ...offer(frame, "go"),
+    },
+  );
   assert.equal(step.outcome, "retained");
   assert.deepEqual(step.entered, []);
   assert.equal(successor, frame);
@@ -126,10 +138,14 @@ test("a sibling State that is current already is retained when it is realized", 
 
 test("another State of the sibling is entered when it is realized", async () => {
   const frame = opened();
-  const { successor, step } = await realize({ model, session }, frame, {
-    kind: "take",
-    ...offer(frame, "go-elsewhere"),
-  });
+  const { successor, step } = await realize(
+    { model, session, strategy },
+    frame,
+    {
+      kind: "take",
+      ...offer(frame, "go-elsewhere"),
+    },
+  );
   assert.equal(step.outcome, "entered");
   assert.equal(idAt(successor, "b"), undefined);
   assert.ok(idAt(successor, "c"));

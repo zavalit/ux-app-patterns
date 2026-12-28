@@ -23,7 +23,7 @@ export type ElementSelectorRelation =
   | Readonly<{ kind: "unknown"; reason: string }>;
 
 /**
- * Handle-free, black-box Web capabilities published strictly to Playwright observers.
+ * Handle-free, black-box Web capabilities published to Playwright observers and strategies.
  * Never exposes raw browser handles or page controls so plugins cannot leak resources or mutate the page.
  */
 export type PlaywrightPlatform = Readonly<{
@@ -32,6 +32,9 @@ export type PlaywrightPlatform = Readonly<{
     stepIndex: number,
     selector: string,
   ): Promise<ElementSelectorRelation>;
+  isHovered?(locators: readonly Locator[]): Promise<boolean>;
+  recognizeTarget?(locators: readonly Locator[]): Promise<RecognizedTargetPage>;
+  readonly keyboardProbe?: KeyboardProbe;
 }>;
 
 export const playwrightContract = contract<PlaywrightPlatform>(
@@ -139,6 +142,13 @@ export type RecognizedSurface = Readonly<{
 /** The document surface first, topmost modal surface last. */
 export type RecognizedStructure = Readonly<{
   surfaces: readonly [RecognizedSurface, ...RecognizedSurface[]];
+}>;
+
+/** Stateless read-only snapshot of a recognized UI structure and resolved target object. */
+export type RecognizedTargetPage = Readonly<{
+  structure: RecognizedStructure;
+  target: RecognizedObject;
+  observedPosition?: RecognizedObject;
 }>;
 
 // --- Pure Canonical & Safe Fallback Materialiser Contracts ---

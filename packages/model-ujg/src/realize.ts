@@ -8,6 +8,7 @@ import {
   type ContinuationGate,
   type Expectation,
   type InteractionIntent,
+  type InteractionStrategy,
   type InteractionTarget,
   type PerformedAction,
   type PhysicalStep,
@@ -85,6 +86,7 @@ export type EffectVerifier = (effect: EffectContext) => Promise<Outcome>;
 export type Experience = Readonly<{
   model: Model;
   session: Session;
+  strategy?: InteractionStrategy;
   /** What the client enters, by transition. */
   inputs?: ReadonlyMap<Id, string>;
   effects?: Readonly<Record<Id, EffectVerifier>>;
@@ -156,7 +158,11 @@ export type Step = Readonly<{
   invocationReturn?: InvocationReturn;
 }>;
 
-export type Realized = Readonly<{ successor: Frame; step: Step }>;
+export type Realized = Readonly<{
+  successor: Frame;
+  step: Step;
+  progression?: unknown;
+}>;
 
 export class Refused extends Error {
   override name = "Refused";
@@ -624,6 +630,7 @@ async function realizeResolve(
   frame: Frame,
   intent: Resolve,
   stepIndex: number,
+  progression?: unknown,
 ): Promise<Realized> {
   const { model, session } = experience;
   const waiting = occurrenceOf(frame, intent.entry);
@@ -665,6 +672,7 @@ async function realizeResolve(
   );
   return {
     ...value,
+    ...(progression !== undefined && { progression }),
     step: {
       ...value.step,
       ...(expectations && {
@@ -684,6 +692,7 @@ async function realizeTake(
   frame: Frame,
   intent: Take,
   stepIndex: number,
+  progression?: unknown,
 ): Promise<Realized> {
   const { model, session } = experience;
   const offer = permittedIn(model, frame).find(
@@ -706,7 +715,7 @@ async function realizeTake(
     throw new Refused("The relationship does not enter the chosen collection");
 
   const collectBefore =
-    experience.materialising === true || Boolean(session.recover);
+    experience.materialising === true || Boolean(experience.strategy?.recover);
   const { value: prepared, expectations: before } = await recognizedView(
     session,
     source,
@@ -730,18 +739,27 @@ async function realizeTake(
   let canonicalSteps: PhysicalStep[] = [];
   let fallbackSteps: PhysicalStep[] = [];
   let canonicalFailureMessage: string | undefined;
+  let nextProgression: unknown = progression;
   const act = async () => {
     if (!prepared.interaction) return;
-    if (!session.derive)
+    const { strategy } = experience;
+    if (!strategy)
       throw new Error(
-        `Session for ${session.inputMode} cannot derive interactions`,
+        `No interaction strategy configured for ${session.inputMode}`,
       );
     const { target, intent: interactionIntent } = prepared.interaction;
-    canonicalSteps = [...(await session.derive(target, interactionIntent))];
+    const derived = await strategy.derive(
+      session.platform,
+      target,
+      interactionIntent,
+      progression,
+    );
+    canonicalSteps = [...derived.steps];
+    nextProgression = derived.progression;
     const attempt = await session.perform(canonicalSteps, { stepIndex });
     performed.push(...attempt.performed);
     if (attempt.kind === "succeeded") return;
-    if (!session.recover)
+    if (!strategy.recover)
       throw new Error(attempt.message, { cause: attempt.cause });
     if (!experience.continuation)
       throw new Error(
@@ -758,7 +776,11 @@ async function realizeTake(
         `Canonical interaction failed (${attempt.message}); fallback refused: ${auth.reason}`,
         { cause: attempt.cause },
       );
-    const recovered = await session.recover(target, interactionIntent);
+    const recovered = await strategy.recover(
+      session.platform,
+      target,
+      interactionIntent,
+    );
     if (recovered.kind === "none")
       throw new Error(
         `Canonical interaction failed (${attempt.message}); fallback found no safe route: ${recovered.reason}`,
@@ -879,6 +901,7 @@ async function realizeTake(
         : undefined;
     return {
       successor,
+      ...(nextProgression !== undefined && { progression: nextProgression }),
       step: {
         stepIndex,
         source: prepared.namedSource,
@@ -943,12 +966,13 @@ export async function realize(
   frame: Frame,
   intent: Take | Resolve,
   stepIndex = 0,
+  progression?: unknown,
 ): Promise<Realized> {
   switch (intent.kind) {
     case "resolve":
-      return realizeResolve(experience, frame, intent, stepIndex);
+      return realizeResolve(experience, frame, intent, stepIndex, progression);
     case "take":
-      return realizeTake(experience, frame, intent, stepIndex);
+      return realizeTake(experience, frame, intent, stepIndex, progression);
     default:
       return assertNever(intent, "Unexpected intent");
   }

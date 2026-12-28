@@ -62,42 +62,6 @@ async function activatePointed(
 export const defaultInputMode: InputModeDriver = {
   id: "default",
 
-  async derive({ page, adapters }, { locators }, intent) {
-    switch (intent.kind) {
-      case "reach":
-        return [{ kind: "pointAt", target: locators }];
-      case "activate": {
-        const hovered = await withUniqueElement(
-          page,
-          adapters,
-          locators,
-          ({ handle }) => isHovered(handle),
-        );
-        return hovered
-          ? [{ kind: "activate", target: locators }]
-          : [
-              { kind: "pointAt", target: locators },
-              { kind: "activate", target: locators },
-            ];
-      }
-      case "mutate": {
-        const hovered = await withUniqueElement(
-          page,
-          adapters,
-          locators,
-          ({ handle }) => isHovered(handle),
-        );
-        return [
-          ...(hovered ? [] : [{ kind: "pointAt", target: locators }]),
-          { kind: "activate", target: locators },
-          { kind: "mutate", target: locators, params: { value: intent.value } },
-        ];
-      }
-      default:
-        return assertNever(intent, "Unexpected interaction intent");
-    }
-  },
-
   validateSteps(steps) {
     steps.forEach(defaultStepOf);
   },

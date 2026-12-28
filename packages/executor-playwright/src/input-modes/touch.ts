@@ -34,24 +34,6 @@ function touchStepOf(step: PhysicalStep): TouchStep {
 export const touchInputMode: InputModeDriver = {
   id: "touch",
 
-  async derive(_context, { locators }, intent) {
-    switch (intent.kind) {
-      case "reach":
-        throw new Error(
-          "Unsupported: touch adjacency needs a declared gesture; tapping can activate a different command",
-        );
-      case "activate":
-        return [{ kind: "tap", target: locators }];
-      case "mutate":
-        return [
-          { kind: "tap", target: locators },
-          { kind: "mutate", target: locators, params: { value: intent.value } },
-        ];
-      default:
-        return assertNever(intent, "Unexpected interaction intent");
-    }
-  },
-
   validateSteps(steps) {
     steps.forEach(touchStepOf);
   },

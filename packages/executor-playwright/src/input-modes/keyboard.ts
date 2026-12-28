@@ -1,6 +1,5 @@
-// Isolated `keyboard` input mode: it presses the keys and types the text that a materialiser names, and checks the focus.
-// It does not know what a key means.
-// Zero continuation logic and zero Expectation evaluation: exposes derive, recover, and step execution.
+// Isolated `keyboard` input mode: it presses the keys and types the text that a step names, and checks the focus.
+// It does not know what a key means, nor how steps were derived or recovered.
 import type { ElementHandle, Page } from "@playwright/test";
 import {
   assertNever,
@@ -15,7 +14,6 @@ import {
   describeLocator,
   withUniqueElement,
 } from "../locators.ts";
-import { createKeyboardProbe } from "./keyboard-probe.ts";
 import { editText, type DriverContext, type InputModeDriver } from "./types.ts";
 
 async function isFocused(
@@ -201,49 +199,6 @@ async function performKeyboardStep(
 
 export const keyboardInputMode: InputModeDriver = {
   id: "keyboard",
-  supportsMaterialisers: true,
-
-  async deriveWithMaterialiser(_context, materialisation, target, intent) {
-    const { canonical, recognition, state } = materialisation;
-    const recognized = await recognition.recognizeTarget(target.locators);
-    const start = canonical.startAfter(state.lastEnd, recognized.structure);
-    const derived = canonical.derive({
-      inputMode: "keyboard",
-      target: recognized.target,
-      targetLocators: target.locators,
-      intent,
-      start,
-      structure: recognized.structure,
-      ...(target.returns && { returns: true as const }),
-    });
-    if (derived.kind === "unknown")
-      throw new Error(`Canonical interaction is unknown: ${derived.reason}`);
-    state.lastEnd = {
-      kind: "interaction",
-      target: recognized.target,
-      before: recognized.structure,
-    };
-    recognition.recordOpenedFrom(recognized.target, recognized.structure);
-    return derived.steps;
-  },
-
-  async recover(context, materialisation, target, intent) {
-    const { fallback, recognition } = materialisation;
-    if (!fallback)
-      return { kind: "none", reason: "no fallback materialiser is configured" };
-    const observed = await recognition.recognizeTarget(target.locators);
-    return fallback.recover({
-      inputMode: "keyboard",
-      target: observed.target,
-      targetLocators: target.locators,
-      intent,
-      structure: observed.structure,
-      ...(observed.observedPosition
-        ? { observedPosition: observed.observedPosition }
-        : {}),
-      probe: createKeyboardProbe(context.page, recognition, context.timeoutMs),
-    });
-  },
 
   validateSteps(steps) {
     steps.forEach(keyboardStepOf);

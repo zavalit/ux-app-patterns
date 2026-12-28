@@ -4,6 +4,7 @@ import type {
   Client,
   ContinuationGate,
   Executor,
+  InteractionStrategy,
   TransitionValue,
 } from "./executor.ts";
 import type {
@@ -73,6 +74,7 @@ export type PrepareJourneyRequest = Readonly<{
   select: Id;
   resolver: Readonly<{ plugin: ResolverPlugin; options: Settings }>;
   checks: readonly BoundCheck[];
+  strategy?: InteractionStrategy;
   continuation?: ContinuationGate;
   /** What the client enters, by transition. */
   transitionValues?: Readonly<Record<Id, TransitionValue>>;
@@ -118,6 +120,10 @@ export type ExecutorCreateInput<P = unknown> = Readonly<{
   options: Settings;
   client: Client;
   checks: readonly BoundExecutorCheck<P>[];
+}>;
+
+export type StrategyCreateInput<P = unknown> = Readonly<{
+  inputMode: Id;
   /** In the order in which they are asked; the first that has a route wins. */
   canonical: readonly BoundMaterialiser<P>[];
   fallback?: BoundMaterialiser<P>;
@@ -127,7 +133,8 @@ export type ExecutorPlugin<P = unknown> = Readonly<{
   kind: "executor";
   platformContract: Contract<P>;
   supportedInputModes: readonly Id[];
-  create(input: ExecutorCreateInput<P>): Executor;
+  create(input: ExecutorCreateInput<P>): Executor<P>;
+  createStrategy(input: StrategyCreateInput<P>): InteractionStrategy<P>;
 }>;
 
 export type Plugin =

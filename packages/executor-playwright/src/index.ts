@@ -21,6 +21,7 @@ export {
   type RecognizedStop,
   type RecognizedStructure,
   type RecognizedSurface,
+  type RecognizedTargetPage,
   type RecognizedWidget,
 } from "./contract.ts";
 export {
@@ -32,5 +33,13 @@ export {
   type PlaywrightInputMode,
   type PlaywrightOptions,
 } from "./executor.ts";
+export {
+  createPlaywrightStrategy,
+  deriveKeyboardCanonical,
+  enrichStructure,
+  initialCanonicalProgression,
+  type CanonicalProgression,
+  type PlaywrightStrategyOptions,
+} from "./strategy.ts";
 export { urlClientPlugin } from "./client.ts";
 export type { LocatorAdapter, LocatorAdapters } from "./locators.ts";

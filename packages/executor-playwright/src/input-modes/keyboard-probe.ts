@@ -4,11 +4,10 @@
 import type { Page } from "@playwright/test";
 import { withObservation } from "../attempt.ts";
 import type { KeyboardProbe, MoveProbeResult, ProbeLeg } from "../contract.ts";
-import type { PlaywrightRecognition } from "../recognition.ts";
 
 export function createKeyboardProbe(
   page: Page,
-  recognition: PlaywrightRecognition,
+  focusedKey: () => Promise<string | undefined>,
   timeoutMs: number,
 ): KeyboardProbe {
   return {
@@ -25,7 +24,7 @@ export function createKeyboardProbe(
           Readonly<{ moves: readonly ProbeLeg[]; arrived: boolean }>
         > => {
           const moves: ProbeLeg[] = [];
-          let at = await recognition.focusedKey();
+          let at = await focusedKey();
           for (const leg of route) {
             const stopAt = new Set(leg.stopAtKeys);
             const passed = new Set<string | undefined>([at]);
@@ -34,7 +33,7 @@ export function createKeyboardProbe(
               if (count >= leg.max || Date.now() >= deadline)
                 return { moves, arrived: false };
               await press(leg.key);
-              at = await recognition.focusedKey();
+              at = await focusedKey();
               if (at === before) return { moves, arrived: false };
               moves.push(leg);
               if (at === fromKey) return { moves: [], arrived: false };
@@ -51,7 +50,7 @@ export function createKeyboardProbe(
           for (const { back } of [...moves].reverse()) {
             await press(back);
           }
-          return (await recognition.focusedKey()) === fromKey;
+          return (await focusedKey()) === fromKey;
         };
 
         for (const route of routes) {

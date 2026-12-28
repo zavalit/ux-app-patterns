@@ -385,6 +385,10 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         options: configuredExecutor.options,
         client: configuredExecutor.client,
         checks: executorChecks,
+      });
+
+      const strategy = configuredExecutor.plugin.createStrategy({
+        inputMode: configuredExecutor.inputMode,
         canonical,
         ...(fallback && { fallback }),
       });
@@ -395,6 +399,7 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         select,
         resolver: { plugin: resolverPlugin, options: resolverOptions },
         checks: boundChecks,
+        strategy,
         continuation: authorizeContinuation,
         ...(transitionValues && { transitionValues }),
       });

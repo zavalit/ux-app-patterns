@@ -1,40 +1,19 @@
 import type { ElementHandle, Page } from "@playwright/test";
 import type {
   Id,
-  InteractionIntent,
-  InteractionTarget,
   Locator,
   PerformedAction,
   PhysicalStep,
-  RecoveryResult,
 } from "@ux-app-patterns/execution-model";
 import type { ActivationTracker } from "../activation.ts";
 import type { AttemptChannel } from "../attempt.ts";
-import type {
-  CanonicalEnd,
-  PlaywrightCanonicalMaterialiser,
-  PlaywrightFallbackMaterialiser,
-} from "../contract.ts";
 import { acquireUniqueElement, type LocatorAdapters } from "../locators.ts";
-import type { PlaywrightRecognition } from "../recognition.ts";
-
-export type CanonicalState = {
-  lastEnd: CanonicalEnd;
-};
-
-export type MaterialisationContext = Readonly<{
-  canonical: Required<PlaywrightCanonicalMaterialiser>;
-  fallback?: PlaywrightFallbackMaterialiser;
-  recognition: PlaywrightRecognition;
-  state: CanonicalState;
-}>;
 
 export type DriverContext = Readonly<{
   page: Page;
   timeoutMs: number;
   adapters: LocatorAdapters;
   tracker: ActivationTracker;
-  materialisation?: MaterialisationContext;
 }>;
 
 export async function trackIfNeeded(
@@ -53,26 +32,6 @@ export async function trackIfNeeded(
 
 export interface InputModeDriver {
   readonly id: Id;
-  readonly supportsMaterialisers?: true;
-  /** Derives physical steps directly when this input mode does not delegate to a materialiser. */
-  derive?(
-    context: DriverContext,
-    target: InteractionTarget,
-    intent: InteractionIntent,
-  ): Promise<readonly PhysicalStep[]>;
-  /** Derives canonical physical steps via the session's bound canonical materialiser. */
-  deriveWithMaterialiser?(
-    context: DriverContext,
-    materialisation: MaterialisationContext,
-    target: InteractionTarget,
-    intent: InteractionIntent,
-  ): Promise<readonly PhysicalStep[]>;
-  recover?(
-    context: DriverContext,
-    materialisation: MaterialisationContext,
-    target: InteractionTarget,
-    intent: InteractionIntent,
-  ): Promise<RecoveryResult>;
   /** Rejects unknown or malformed steps upfront before any observation or input begins. */
   validateSteps(steps: readonly PhysicalStep[]): void;
   /** Performs one validated physical step and returns what was done. */

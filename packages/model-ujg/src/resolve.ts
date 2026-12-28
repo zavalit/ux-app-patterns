@@ -117,6 +117,7 @@ export async function resolve(
 ): Promise<string> {
   let frame = opened;
   let stepIndex = 0;
+  let progression: unknown;
   for (;;) {
     const intent = await resolver.select(situate(experience, frame));
     if (intent.kind === "complete") {
@@ -124,13 +125,13 @@ export async function resolve(
         throw new Error("Invocation still active on completion");
       return intent.completed;
     }
-    const { successor, step } = await realize(
-      experience,
-      frame,
-      intent,
-      stepIndex++,
-    );
+    const {
+      successor,
+      step,
+      progression: nextProgression,
+    } = await realize(experience, frame, intent, stepIndex++, progression);
     await record(step);
     frame = successor;
+    progression = nextProgression;
   }
 }

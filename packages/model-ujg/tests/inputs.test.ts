@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type {
   InteractionIntent,
+  InteractionStrategy,
   Session,
   View,
 } from "@ux-app-patterns/execution-model";
@@ -73,13 +74,15 @@ function pageWith({ found = true } = {}) {
     inputMode: "default",
     timeoutMs: 0,
     read: (work) => work(view),
-    derive: async (target, intent) => {
-      entered.push(intent);
-      return [{ kind: intent.kind, target: target.locators }];
-    },
     perform: async () => ({ kind: "succeeded", performed: [] }),
   };
-  return { session, entered };
+  const strategy: InteractionStrategy = {
+    derive: async (_platform, target, intent) => {
+      entered.push(intent);
+      return { steps: [{ kind: intent.kind, target: target.locators }] };
+    },
+  };
+  return { session, strategy, entered };
 }
 
 function search(
@@ -100,17 +103,21 @@ function search(
 test("a value that the client binds is entered, and without one the command is activated", async () => {
   const inputs = inputsOf(model, { search: { resource: "term" } });
   const bound = pageWith();
-  await search({ session: bound.session, inputs });
+  await search({ session: bound.session, strategy: bound.strategy, inputs });
   assert.deepEqual(bound.entered, [{ kind: "mutate", value: "Report" }]);
 
   const unbound = pageWith();
-  await search({ session: unbound.session });
+  await search({ session: unbound.session, strategy: unbound.strategy });
   assert.deepEqual(unbound.entered, [{ kind: "activate" }]);
 });
 
 test("an empty text is a value", async () => {
-  const { session, entered } = pageWith();
-  await search({ session, inputs: inputsOf(model, { search: "" }) });
+  const { session, strategy, entered } = pageWith();
+  await search({
+    session,
+    strategy,
+    inputs: inputsOf(model, { search: "" }),
+  });
   assert.deepEqual(entered, [{ kind: "mutate", value: "" }]);
 });
 
@@ -118,14 +125,17 @@ test("a resolver and the client must not say different values", async () => {
   const inputs = inputsOf(model, { search: "Report" });
   const conflicting = pageWith();
   await assert.rejects(
-    search({ session: conflicting.session, inputs }, { value: "Notes" }),
+    search(
+      { session: conflicting.session, strategy: conflicting.strategy, inputs },
+      { value: "Notes" },
+    ),
     /search has two values: the resolver says "Notes", the client "Report"/,
   );
   assert.deepEqual(conflicting.entered, []);
 
   for (const experience of [{ inputs }, {}]) {
-    const { session, entered } = pageWith();
-    await search({ session, ...experience }, { value: "Report" });
+    const { session, strategy, entered } = pageWith();
+    await search({ session, strategy, ...experience }, { value: "Report" });
     assert.deepEqual(entered, [{ kind: "mutate", value: "Report" }]);
   }
 });
@@ -144,13 +154,20 @@ test("a value that cannot be entered is refused before a session is opened", () 
 
 test("what is expected on arrival has to hold there, and is recorded for the replay", async () => {
   const expected = { subject: "result", conditions: ["found"] };
+  const missing = pageWith({ found: false });
   await assert.rejects(
-    search({ session: pageWith({ found: false }).session }, { expected }),
+    search(
+      { session: missing.session, strategy: missing.strategy },
+      { expected },
+    ),
     /search was not realized: .*found does not hold/,
   );
 
-  const { session } = pageWith();
-  const { step } = await search({ session, materialising: true }, { expected });
+  const { session, strategy } = pageWith();
+  const { step } = await search(
+    { session, strategy, materialising: true },
+    { expected },
+  );
   assert.deepEqual(step.conditions, [{ id: "found", standing: "observed" }]);
   assert.match(JSON.stringify(step.materialisation?.after), /"role":"status"/);
 });
