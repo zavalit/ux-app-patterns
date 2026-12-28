@@ -109,41 +109,64 @@ export const playwrightExecutor = (
           "Playwright tracing is enabled, but no artifacts directory was provided",
         );
 
-      const browser = await chromium.launch({ headless });
-      const tracker = new ActivationTracker(sessionOptions?.trackTargets);
-      let recognition: PlaywrightRecognition | undefined;
-      let browserContext:
-        | Awaited<ReturnType<typeof browser.newContext>>
-        | undefined;
-      let tracingStarted = false;
+      const cleanups: { label: string; run: () => Promise<void> }[] = [];
+      const acquire = <R>(
+        label: string,
+        resource: R,
+        release: (resource: R) => Promise<void>,
+      ): R => {
+        cleanups.push({ label, run: () => release(resource) });
+        return resource;
+      };
       const artifacts: ArtifactRef[] = [];
-      let artifactError: string | undefined;
+      const lifecycleErrors: string[] = [];
       let outcome:
         | Readonly<{ kind: "completed"; result: T }>
         | Readonly<{ kind: "failed"; error: Error }>;
 
       try {
-        browserContext = await browser.newContext(
-          phone
-            ? {
-                hasTouch: true,
-                isMobile: true,
-                viewport:
-                  phone === "portrait"
-                    ? { width: 390, height: 844 }
-                    : { width: 844, height: 390 },
-                deviceScaleFactor: 2,
-              }
-            : {},
+        const browser = acquire(
+          "browser close",
+          await chromium.launch({ headless }),
+          (item) => item.close(),
         );
-        if (trace) {
+        const browserContext = acquire(
+          "context close",
+          await browser.newContext(
+            phone
+              ? {
+                  hasTouch: true,
+                  isMobile: true,
+                  viewport:
+                    phone === "portrait"
+                      ? { width: 390, height: 844 }
+                      : { width: 844, height: 390 },
+                  deviceScaleFactor: 2,
+                }
+              : {},
+          ),
+          (item) => item.close(),
+        );
+        if (trace && artifactsDir) {
           await browserContext.tracing.start({
             screenshots: true,
             snapshots: true,
             sources: true,
           });
-          tracingStarted = true;
+          const tracePath = `${artifactsDir.replace(/[\\/]+$/, "")}/playwright-trace.zip`;
+          cleanups.push({
+            label: "trace export",
+            run: async () => {
+              await browserContext.tracing.stop({ path: tracePath });
+              artifacts.push({ path: tracePath });
+            },
+          });
         }
+        const tracker = acquire(
+          "tracker dispose",
+          new ActivationTracker(sessionOptions?.trackTargets),
+          (item) => item.dispose(),
+        );
         const page = await browserContext.newPage();
         await page.goto(client.urlOf(entry));
         const context: DriverContext = {
@@ -152,8 +175,13 @@ export const playwrightExecutor = (
           adapters,
           tracker,
         };
+        let recognition: PlaywrightRecognition | undefined;
         const getRecognition = () =>
-          (recognition ??= new PlaywrightRecognition(page, adapters));
+          (recognition ??= acquire(
+            "recognition dispose",
+            new PlaywrightRecognition(page, adapters),
+            (item) => item.dispose(),
+          ));
         const observerPlatform: PlaywrightObserverPlatform = Object.freeze({
           inputMode: driver.id,
           compareRecordedTarget: (stepIndex: number, selector: string) =>
@@ -223,33 +251,18 @@ export const playwrightExecutor = (
       } catch (cause) {
         outcome = { kind: "failed", error: asError(cause) };
       } finally {
-        if (tracingStarted && browserContext && artifactsDir) {
-          const tracePath = `${artifactsDir.replace(/[\\/]+$/, "")}/playwright-trace.zip`;
+        for (const { label, run } of cleanups.reverse()) {
           try {
-            await browserContext.tracing.stop({ path: tracePath });
-            artifacts.push({ path: tracePath });
-          } catch (traceCause) {
-            artifactError = asError(traceCause).message;
-          }
-        }
-        try {
-          await recognition?.dispose();
-        } finally {
-          try {
-            await tracker.dispose();
-          } finally {
-            try {
-              await browserContext?.close();
-            } finally {
-              await browser.close();
-            }
+            await run();
+          } catch (cause) {
+            lifecycleErrors.push(`${label}: ${asError(cause).message}`);
           }
         }
       }
       return {
         ...outcome,
         artifacts,
-        ...(artifactError !== undefined && { artifactError }),
+        ...(lifecycleErrors.length ? { lifecycleErrors } : {}),
       };
     },
   };

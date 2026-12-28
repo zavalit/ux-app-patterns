@@ -32,7 +32,7 @@ export type ReplayReport = Readonly<{
   assumed?: readonly Id[];
   findings: readonly string[];
   artifacts: readonly ArtifactRef[];
-  artifactError?: string;
+  lifecycleErrors?: readonly string[];
   error?: string;
 }>;
 
@@ -50,7 +50,7 @@ export type RunReport = Readonly<{
   failedStep?: FailedStep;
   materialisationPath?: string;
   artifacts: readonly ArtifactRef[];
-  artifactError?: string;
+  lifecycleErrors?: readonly string[];
   replayed?: ReplayReport;
   error?: string;
 }>;
@@ -121,9 +121,9 @@ export function emptyRunReport(run: RunDescriptor): RunReport {
 function artifactMeta(session: SessionResult<unknown>) {
   return {
     artifacts: session.artifacts,
-    ...(session.artifactError !== undefined && {
-      artifactError: session.artifactError,
-    }),
+    ...(session.lifecycleErrors?.length
+      ? { lifecycleErrors: session.lifecycleErrors }
+      : {}),
   };
 }
 

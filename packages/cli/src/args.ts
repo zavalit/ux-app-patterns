@@ -39,7 +39,7 @@ Filters:
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
-  --artifacts <dir>       Directory for execution diagnostic artifacts (default: .mesh/runs/<invocation>)
+  --artifacts <dir>       Root directory for per-invocation diagnostic artifacts (default: .mesh/runs)
   --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
   --base-url <url>        Override BASE_URL for suite interpolation
   --serve <dir>           Serve a static build directory locally and set BASE_URL

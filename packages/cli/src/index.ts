@@ -175,12 +175,12 @@ function printFailedStep(failedStep?: FailedStep) {
 
 function printArtifacts(
   artifacts: readonly ArtifactRef[],
-  artifactError?: string,
+  lifecycleErrors?: readonly string[],
 ) {
   for (const artifact of artifacts)
     console.log(`   artifact: ${artifact.path}`);
-  if (artifactError !== undefined)
-    console.log(`   artifact warning: ${artifactError}`);
+  for (const error of lifecycleErrors ?? [])
+    console.log(`   lifecycle error: ${error}`);
 }
 
 function printVerdict(findings: readonly string[], okMessage: string) {
@@ -203,7 +203,7 @@ async function performRun(
     const session = await run.execute();
     const report = summarizeExecution(run, session);
     if (session.kind === "failed") {
-      printArtifacts(session.artifacts, session.artifactError);
+      printArtifacts(session.artifacts, session.lifecycleErrors);
       console.log(`✗ ${session.error.message}`);
       return { problem: `${header}: ${session.error.message}`, report };
     }
@@ -215,11 +215,11 @@ async function performRun(
     switch (outcome.kind) {
       case "failed":
         printFailedStep(outcome.failedStep);
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         console.log(`✗ ${outcome.error.message}`);
         return { problem: `${header}: ${outcome.error.message}`, report };
       case "completed":
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         printVerdict(report.findings, outcome.summary);
         return {
           ...(report.status === "passed" ? {} : { problem: header }),
@@ -234,9 +234,9 @@ async function performRun(
   let baseReport: RunReport = emptyRunReport(run);
   if (materialise) {
     const session = await run.materialise();
-    baseReport = summarizeMaterialisation(run, session, artifactPath);
+    baseReport = summarizeMaterialisation(run, session);
     if (session.kind === "failed") {
-      printArtifacts(session.artifacts, session.artifactError);
+      printArtifacts(session.artifacts, session.lifecycleErrors);
       console.log(`✗ ${session.error.message}`);
       return {
         problem: `${header}: ${session.error.message}`,
@@ -248,16 +248,24 @@ async function performRun(
     switch (outcome.kind) {
       case "failed":
         printFailedStep(outcome.failedStep);
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         console.log(`✗ ${outcome.error.message}`);
         return {
           problem: `${header}: ${outcome.error.message}`,
           report: baseReport,
         };
       case "completed":
-        writeJson(artifactPath, outcome.materialisation);
+        try {
+          writeJson(artifactPath, outcome.materialisation);
+        } catch (error) {
+          const report = failedRunReport(run, error, baseReport);
+          printArtifacts(session.artifacts, session.lifecycleErrors);
+          console.log(`✗ ${report.error}`);
+          return { problem: `${header}: ${report.error}`, report };
+        }
+        baseReport = { ...baseReport, materialisationPath: artifactPath };
         console.log(`Materialised ${artifactPath}`);
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         break;
       default:
         return assertNever(outcome, "Unexpected materialise outcome");
@@ -276,7 +284,7 @@ async function performRun(
     const replayed = summarizeReplay(run, session, artifactPath);
     const report = withReplay(baseReport, replayed);
     if (session.kind === "failed") {
-      printArtifacts(session.artifacts, session.artifactError);
+      printArtifacts(session.artifacts, session.lifecycleErrors);
       console.log(`✗ ${session.error.message}`);
       return { problem: `${header}: ${session.error.message}`, report };
     }
@@ -284,14 +292,14 @@ async function performRun(
     switch (outcome.kind) {
       case "failed":
         printFailedStep(outcome.failedStep);
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         console.log(`✗ ${outcome.error.message}`);
         return { problem: `${header}: ${outcome.error.message}`, report };
       case "completed": {
         const { checks, ...result } = outcome.result;
         for (const check of checks) console.log(formatCheck(check));
         console.log("Replay completed", result);
-        printArtifacts(session.artifacts, session.artifactError);
+        printArtifacts(session.artifacts, session.lifecycleErrors);
         printVerdict(replayed.findings, "Replayed");
         return {
           ...(report.status === "passed" ? {} : { problem: header }),

@@ -1,5 +1,6 @@
 // Reads a suite configuration and composes plugins purely by Contract.id.
 // Zero dependency on model-ujg, executor-playwright, or any concern package.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
@@ -176,7 +177,7 @@ export type Run = Readonly<{
 }>;
 
 export type LoadSuiteOptions = Readonly<{
-  /** Base directory for execution-specific diagnostic artifacts (default: .mesh/runs/<invocation>). */
+  /** Root directory where per-invocation execution artifact folders are stored (default: .mesh/runs). */
   artifactsDir?: string;
 }>;
 
@@ -186,8 +187,7 @@ function sanitizePathSegment(value: string): string {
 
 function newInvocationId(): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const suffix = Math.random().toString(36).slice(2, 6);
-  return `${stamp}-${suffix}`;
+  return `${stamp}-${randomUUID().slice(0, 8)}`;
 }
 
 function runSlugOf(
@@ -321,19 +321,17 @@ export function loadSuite(
   registry: Registry,
   options?: LoadSuiteOptions,
 ): readonly Run[] {
-  const artifactsRoot = options?.artifactsDir
+  const baseArtifactsDir = options?.artifactsDir
     ? resolvePath(options.artifactsDir)
-    : resolvePath(process.cwd(), ".mesh", "runs", newInvocationId());
-  const slugCounts = new Map<string, number>();
+    : resolvePath(process.cwd(), ".mesh", "runs");
+  const invocationRoot = resolvePath(baseArtifactsDir, newInvocationId());
   const allocateRunRoot = (
     run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
-  ): string => {
-    const base = runSlugOf(run);
-    const count = (slugCounts.get(base) ?? 0) + 1;
-    slugCounts.set(base, count);
-    const slug = count === 1 ? base : `${base}--${count}`;
-    return resolvePath(artifactsRoot, slug);
-  };
+  ): string =>
+    resolvePath(
+      invocationRoot,
+      `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`,
+    );
   const suite = new Section(
     parse(interpolate(readFileSync(file, "utf8"))),
     "suite",

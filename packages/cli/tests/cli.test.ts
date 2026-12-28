@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type {
-  CheckResult,
-  ExecutionStep,
+import {
+  contract,
+  type CheckResult,
+  type ExecutionStep,
 } from "@ux-app-patterns/execution-model";
-import type { Run } from "@ux-app-patterns/host";
+import { loadSuite, type Registry, type Run } from "@ux-app-patterns/host";
 import {
   artifactFileName,
   filterRuns,
@@ -495,6 +496,182 @@ executors:
     );
   } finally {
     console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("materialisation write failure preserves collected steps, artifacts, and lifecycleErrors without claiming materialisationPath", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
+  // Place a regular file where outDir expects a directory so writing the artifact fails.
+  const blockedOutDir = join(directory, "blocked");
+  writeFileSync(blockedOutDir, "not a directory");
+  const trace = [{ path: "/tmp/mat/playwright-trace.zip" }];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(
+      performRuns(
+        [
+          {
+            test: "t",
+            journey: "j",
+            executor: "e",
+            inputMode: "keyboard",
+            checks: [],
+            execute: () => Promise.reject(new Error("unused")),
+            materialise: () =>
+              Promise.resolve({
+                kind: "completed",
+                result: {
+                  kind: "completed",
+                  steps: [
+                    {
+                      relationship: "urn:rel",
+                      performed: [{ kind: "press", detail: "Enter" }],
+                      outcome: "entered",
+                      trace: "step",
+                    },
+                  ],
+                  materialisation: {
+                    version: 4,
+                    entry: "urn:entry",
+                    inputMode: "keyboard",
+                    opening: [],
+                    relationships: [],
+                  },
+                },
+                artifacts: trace,
+                lifecycleErrors: ["browser close: already closed"],
+              }),
+            verify: () => Promise.reject(new Error("unused")),
+          },
+        ],
+        {
+          materialise: true,
+          replay: false,
+          outDir: blockedOutDir,
+          report,
+        },
+      ),
+      /1 of 1 runs/,
+    );
+    const [entry] = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly RunReport[];
+    assert.equal(entry?.status, "failed");
+    assert.equal(entry?.materialisationPath, undefined);
+    assert.equal(entry?.steps.length, 1);
+    assert.deepEqual(entry?.artifacts, trace);
+    assert.deepEqual(entry?.lifecycleErrors, ["browser close: already closed"]);
+    assert.ok(entry?.error);
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("explicit artifactsDir still isolates invocations and unique runs underneath it", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const suiteFile = join(directory, "mesh.yaml");
+  const artifactsRoot = join(directory, "results");
+  writeFileSync(
+    suiteFile,
+    `
+kind: suite
+model: { use: test/model }
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver: { use: test/resolver }
+executors:
+  web:
+    use: test/executor
+    inputMode: default
+    client: { use: test/client }
+`,
+  );
+  const seenPaths: string[] = [];
+  const modelContract = contract("test-model/v1");
+  const platformContract = contract("test-platform/v1");
+  const registry: Registry = {
+    "test/model": {
+      kind: "model",
+      modelContract,
+      create: () => ({
+        modelContract,
+        prepare: ({ select }) => [
+          {
+            entry: select,
+            execute: async () => ({
+              kind: "completed",
+              steps: [],
+              summary: "ok",
+            }),
+            materialise: () => Promise.reject(new Error("unused")),
+          },
+        ],
+      }),
+    },
+    "test/resolver": { kind: "resolver", modelContract, create: () => ({}) },
+    "test/executor": {
+      kind: "executor",
+      platformContract,
+      supportedInputModes: ["default"],
+      create: ({ inputMode }) => ({
+        inputMode,
+        async withSession(_entry, work, options) {
+          if (options?.artifacts?.path) seenPaths.push(options.artifacts.path);
+          return {
+            kind: "completed",
+            result: await work({
+              inputMode,
+              timeoutMs: 10,
+              read: async () => undefined,
+              perform: async () => ({ kind: "succeeded", performed: [] }),
+            }),
+            artifacts: [],
+          };
+        },
+      }),
+      defaultStrategy: () => ({
+        derive: async () => ({ steps: [] }),
+      }),
+    },
+    "test/client": {
+      kind: "client",
+      create: () => ({ urlOf: () => "http://localhost/" }),
+    },
+  };
+  try {
+    const [first] = loadSuite(suiteFile, registry, {
+      artifactsDir: artifactsRoot,
+    });
+    const [second] = loadSuite(suiteFile, registry, {
+      artifactsDir: artifactsRoot,
+    });
+    await first!.execute();
+    await second!.execute();
+    assert.equal(seenPaths.length, 2);
+    const [p1, p2] = seenPaths;
+    assert.notEqual(p1, p2);
+    for (const allocated of seenPaths) {
+      assert.ok(allocated.startsWith(`${artifactsRoot}/`));
+      const relativeParts = allocated
+        .slice(artifactsRoot.length + 1)
+        .split("/");
+      // <invocationId>/<runId>/execute
+      assert.equal(relativeParts.length, 3);
+      assert.equal(relativeParts[2], "execute");
+    }
+    const inv1 = p1!.slice(artifactsRoot.length + 1).split("/")[0];
+    const inv2 = p2!.slice(artifactsRoot.length + 1).split("/")[0];
+    assert.notEqual(inv1, inv2);
+  } finally {
     rmSync(directory, { recursive: true });
   }
 });

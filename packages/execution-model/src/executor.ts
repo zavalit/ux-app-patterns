@@ -188,19 +188,19 @@ export type SessionOptions = Readonly<{
   artifacts?: ArtifactDirectory;
 }>;
 
-/** Outcome of one session lifecycle, returning artifacts alongside the session result. */
+/** Outcome of one session lifecycle, returning artifacts and any teardown failures alongside the session result. */
 export type SessionResult<A> =
   | Readonly<{
       kind: "completed";
       result: A;
       artifacts: readonly ArtifactRef[];
-      artifactError?: string;
+      lifecycleErrors?: readonly string[];
     }>
   | Readonly<{
       kind: "failed";
       error: Error;
       artifacts: readonly ArtifactRef[];
-      artifactError?: string;
+      lifecycleErrors?: readonly string[];
     }>;
 
 export interface Executor<R = unknown, E = unknown> {
