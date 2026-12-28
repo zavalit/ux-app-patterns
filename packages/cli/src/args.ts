@@ -8,6 +8,7 @@ export type CliOptions = Readonly<{
   replay: boolean;
   headed: boolean;
   outDir: string;
+  artifactsDir?: string;
   report?: string;
   baseUrl?: string;
   serveDir?: string;
@@ -38,6 +39,7 @@ Filters:
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
+  --artifacts <dir>       Directory for execution diagnostic artifacts (default: .mesh/runs/<invocation>)
   --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
   --base-url <url>        Override BASE_URL for suite interpolation
   --serve <dir>           Serve a static build directory locally and set BASE_URL
@@ -56,6 +58,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       replay: { type: "boolean", default: false },
       headed: { type: "boolean", default: false },
       out: { type: "string", default: ".materialisations" },
+      artifacts: { type: "string" },
       report: { type: "string" },
       "base-url": { type: "string" },
       serve: { type: "string" },
@@ -101,6 +104,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     replay: values.replay,
     headed: values.headed,
     outDir: values.out,
+    ...(values.artifacts !== undefined && { artifactsDir: values.artifacts }),
     ...(values.report !== undefined && { report: values.report }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
     ...(values.serve !== undefined && { serveDir: values.serve }),

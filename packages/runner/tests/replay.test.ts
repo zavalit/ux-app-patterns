@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
+  ArtifactRef,
   AttemptOutcome,
   CheckResult,
   DeclaredCheck,
@@ -38,6 +39,7 @@ function stubExecutor(config: {
   inputMode?: string;
   counts?: Readonly<Record<string, number>>;
   boundChecks?: Readonly<Record<string, string>>;
+  artifacts?: readonly ArtifactRef[];
   onPerform?: (
     step: PhysicalStep,
     stepIndex: number | undefined,
@@ -60,7 +62,7 @@ function stubExecutor(config: {
           };
         },
       };
-      return work({
+      const result = await work({
         inputMode,
         timeoutMs: 25,
         async read(fn) {
@@ -84,6 +86,11 @@ function stubExecutor(config: {
         },
         ...(config.verifyCheck ? { verifyCheck: config.verifyCheck } : {}),
       });
+      return {
+        kind: "completed",
+        result,
+        artifacts: config.artifacts ?? [],
+      };
     },
   };
 }
@@ -243,8 +250,12 @@ test("an interaction or fallback of another inputMode is refused before a sessio
       },
     );
     const failure = await replay.then(
-      (outcome) =>
-        outcome.kind === "failed" ? outcome.error.message : undefined,
+      (session) =>
+        session.kind === "failed"
+          ? session.error.message
+          : session.result.kind === "failed"
+            ? session.result.error.message
+            : undefined,
       (error: Error) => error.message,
     );
     return { opened, failure };
@@ -294,7 +305,7 @@ test("intermediate move steps omit target and final targeted step fails closed w
     ],
   };
 
-  const outcome = await executeMaterialisation(
+  const session = await executeMaterialisation(
     stubExecutor({
       onPerform(step) {
         replayed.push(step);
@@ -305,8 +316,9 @@ test("intermediate move steps omit target and final targeted step fails closed w
   assert.equal(replayed.length, 3);
   assert.equal(replayed[0]!.target, undefined);
   assert.ok(replayed[1]!.target);
-  assert.equal(outcome.kind, "completed");
-  assert.deepEqual(outcome.result, {
+  assert.equal(session.kind, "completed");
+  assert.equal(session.result.kind, "completed");
+  assert.deepEqual(session.result.result, {
     unverified: [],
     assumed: [],
     checks: [],
@@ -317,18 +329,22 @@ test("intermediate move steps omit target and final targeted step fails closed w
     stubExecutor({ counts: { "urn:loc:target": 2 } }),
     plan,
   );
-  assert.equal(nonUnique.kind, "failed");
-  assert.match(nonUnique.error.message, /Physical target is not unique/);
+  assert.equal(nonUnique.kind, "completed");
+  assert.equal(nonUnique.result.kind, "failed");
+  assert.match(nonUnique.result.error.message, /Physical target is not unique/);
 });
 
-test("a replay returns every relationship that it took, also when a later one fails", async () => {
+test("a replay returns every relationship that it took, plus failedStep and artifacts when a later one fails", async () => {
   const relationship = (name: string) => ({
     relationship: `urn:rel:${name}`,
     destination: "urn:dest",
     before: [],
     interaction: {
       inputMode: "keyboard",
-      steps: [{ kind: name, target: [loc("button")] }],
+      steps: [
+        { kind: `${name}-prep` },
+        { kind: name, target: [loc("button")] },
+      ],
     },
     after: [exp("urn:after")],
   });
@@ -339,9 +355,11 @@ test("a replay returns every relationship that it took, also when a later one fa
     opening: [exp("urn:open")],
     relationships: [relationship("first"), relationship("second")],
   };
-  const pathOf = async (failing?: string) => {
-    const outcome = await executeMaterialisation(
+  const artifacts = [{ path: "/tmp/replay/playwright-trace.zip" }];
+  const runReplay = (failing?: string) =>
+    executeMaterialisation(
       stubExecutor({
+        artifacts,
         onPerform(step) {
           if (step.kind === failing)
             return {
@@ -352,22 +370,38 @@ test("a replay returns every relationship that it took, also when a later one fa
       }),
       plan,
     );
-    if (failing) {
-      assert.equal(outcome.kind, "failed");
-      assert.match(outcome.error.message, /urn:rel:second: stuck/);
-    } else {
-      assert.equal(outcome.kind, "completed");
-    }
-    return outcome.steps.map(({ relationship: id, performed }) => [
+  const completed = await runReplay();
+  assert.equal(completed.kind, "completed");
+  assert.deepEqual(completed.artifacts, artifacts);
+  assert.equal(completed.result.kind, "completed");
+  assert.deepEqual(
+    completed.result.steps.map(({ relationship: id, performed }) => [
       id,
       performed.map(({ kind }) => kind),
-    ]);
-  };
-  assert.deepEqual(await pathOf(), [
-    ["urn:rel:first", ["first"]],
-    ["urn:rel:second", ["second"]],
-  ]);
-  assert.deepEqual(await pathOf("second"), [["urn:rel:first", ["first"]]]);
+    ]),
+    [
+      ["urn:rel:first", ["first-prep", "first"]],
+      ["urn:rel:second", ["second-prep", "second"]],
+    ],
+  );
+
+  const failed = await runReplay("second");
+  assert.equal(failed.kind, "completed");
+  assert.deepEqual(failed.artifacts, artifacts);
+  assert.equal(failed.result.kind, "failed");
+  assert.match(failed.result.error.message, /urn:rel:second: stuck/);
+  assert.deepEqual(
+    failed.result.steps.map(({ relationship: id, performed }) => [
+      id,
+      performed.map(({ kind }) => kind),
+    ]),
+    [["urn:rel:first", ["first-prep", "first"]]],
+  );
+  assert.deepEqual(failed.result.failedStep, {
+    stepIndex: 1,
+    relationship: "urn:rel:second",
+    performed: [{ kind: "second-prep" }],
+  });
 });
 
 test("fallback runs only when AttemptOutcome is unchanged and before expectations still hold, keeping canonical failure recorded", async () => {
@@ -408,18 +442,19 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
     plan,
   );
   assert.equal(ok.kind, "completed");
-  assert.deepEqual(ok.result.canonicalFailures, [
+  assert.equal(ok.result.kind, "completed");
+  assert.deepEqual(ok.result.result.canonicalFailures, [
     {
       stepIndex: 0,
       relationship: "urn:rel:move",
       message: "focus order mismatch",
     },
   ]);
-  assert.deepEqual(ok.steps, [
+  assert.deepEqual(ok.result.steps, [
     {
       relationship: "urn:rel:move",
       performed: [{ kind: "fallback-step" }],
-      canonicalFailure: ok.result.canonicalFailures[0],
+      canonicalFailure: ok.result.result.canonicalFailures[0],
     },
   ]);
 
@@ -431,9 +466,10 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
     }),
     plan,
   );
-  assert.equal(bothFailed.kind, "failed");
+  assert.equal(bothFailed.kind, "completed");
+  assert.equal(bothFailed.result.kind, "failed");
   assert.match(
-    bothFailed.error.message,
+    bothFailed.result.error.message,
     /Canonical interaction failed \(no canonical-step\); fallback failed: no fallback-step/,
   );
 
@@ -450,9 +486,10 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
     }),
     plan,
   );
-  assert.equal(uncertain.kind, "failed");
+  assert.equal(uncertain.kind, "completed");
+  assert.equal(uncertain.result.kind, "failed");
   assert.match(
-    uncertain.error.message,
+    uncertain.result.error.message,
     /fallback refused: application may have changed: page navigated/,
   );
 
@@ -470,9 +507,10 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
     }),
     plan,
   );
-  assert.equal(brokeBefore.kind, "failed");
+  assert.equal(brokeBefore.kind, "completed");
+  assert.equal(brokeBefore.result.kind, "failed");
   assert.match(
-    brokeBefore.error.message,
+    brokeBefore.result.error.message,
     /fallback refused: before expectations no longer hold/,
   );
 
@@ -487,8 +525,9 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
     }),
     plan,
   );
-  assert.equal(afterMissed.kind, "failed");
-  assert.match(afterMissed.error.message, /urn:after did not hold/);
+  assert.equal(afterMissed.kind, "completed");
+  assert.equal(afterMissed.result.kind, "failed");
+  assert.match(afterMissed.result.error.message, /urn:after did not hold/);
   assert.equal(fallbackAttempted, false);
 });
 
@@ -536,7 +575,7 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     /expects other\/kind, got @ux-app-patterns\/focus\/restore/,
   );
 
-  const outcome = await executeMaterialisation(
+  const session = await executeMaterialisation(
     stubExecutor({
       boundChecks: { "focus-restore": "@ux-app-patterns/focus/restore" },
       async verifyCheck(check) {
@@ -549,8 +588,9 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     }),
     plan,
   );
-  assert.equal(outcome.kind, "completed");
-  assert.deepEqual(outcome.result.checks, [
+  assert.equal(session.kind, "completed");
+  assert.equal(session.result.kind, "completed");
+  assert.deepEqual(session.result.result.checks, [
     {
       checkId: "focus-restore",
       kind: "@ux-app-patterns/focus/restore",

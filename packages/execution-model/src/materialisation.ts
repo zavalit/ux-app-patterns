@@ -57,7 +57,15 @@ export type MaterialisationResult = Readonly<{
   canonicalFailures: readonly CanonicalFailure[];
 }>;
 
-/** Result of replaying a saved Materialisation; preserves taken steps on failure. */
+/** The relationship in progress when execution failed, preserving actions already performed. */
+export type FailedStep = Readonly<{
+  stepIndex: number;
+  relationship: Id;
+  performed: readonly PerformedAction[];
+  canonicalFailure?: CanonicalFailure;
+}>;
+
+/** Semantic result of replaying a saved Materialisation; preserves taken steps and failed step actions. */
 export type MaterialisationOutcome =
   | Readonly<{
       kind: "completed";
@@ -67,5 +75,6 @@ export type MaterialisationOutcome =
   | Readonly<{
       kind: "failed";
       steps: readonly TakenStep[];
+      failedStep?: FailedStep;
       error: Error;
     }>;

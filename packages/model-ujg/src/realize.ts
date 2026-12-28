@@ -168,17 +168,25 @@ export class Refused extends Error {
 
 export class Unrealized extends Error {
   override name = "Unrealized";
+  readonly stepIndex: number;
+  readonly relationship: Id;
   readonly performed: readonly PerformedAction[];
+  readonly canonicalFailure?: CanonicalFailure;
   constructor(
+    stepIndex: number,
     relationship: Id,
     performed: readonly PerformedAction[],
     cause: unknown,
+    canonicalFailure?: CanonicalFailure,
   ) {
     super(
       `${relationship} was not realized: ${cause instanceof Error ? cause.message : cause}`,
       { cause },
     );
+    this.stepIndex = stepIndex;
+    this.relationship = relationship;
     this.performed = performed;
+    if (canonicalFailure) this.canonicalFailure = canonicalFailure;
   }
 }
 
@@ -831,6 +839,14 @@ async function realizeTake(
       },
     };
   };
+  const canonicalFailureOf = (): CanonicalFailure | undefined =>
+    canonicalFailureMessage !== undefined
+      ? {
+          stepIndex,
+          relationship: edge.id,
+          message: canonicalFailureMessage,
+        }
+      : undefined;
   try {
     const temporary =
       trigger.kind !== "application" &&
@@ -843,14 +859,7 @@ async function realizeTake(
     const assumed = conditions
       .filter((condition) => condition.standing === "assumed")
       .map(({ id }) => id);
-    const canonicalFailure: CanonicalFailure | undefined =
-      canonicalFailureMessage !== undefined
-        ? {
-            stepIndex,
-            relationship: edge.id,
-            message: canonicalFailureMessage,
-          }
-        : undefined;
+    const canonicalFailure = canonicalFailureOf();
     return {
       successor,
       ...(nextProgression !== undefined && { progression: nextProgression }),
@@ -905,7 +914,13 @@ async function realizeTake(
       },
     };
   } catch (cause) {
-    throw new Unrealized(edge.id, performed, cause);
+    throw new Unrealized(
+      stepIndex,
+      edge.id,
+      performed,
+      cause,
+      canonicalFailureOf(),
+    );
   }
 }
 

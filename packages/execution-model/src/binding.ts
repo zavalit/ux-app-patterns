@@ -1,6 +1,7 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
 import type { Contract, Id } from "./core.ts";
 import type {
+  ArtifactDirectory,
   CanonicalMaterialiser,
   Client,
   ContinuationGate,
@@ -8,9 +9,12 @@ import type {
   FallbackMaterialiser,
   InteractionStrategy,
   PlatformCapabilities,
+  Session,
+  TargetTracking,
   TransitionValue,
 } from "./executor.ts";
 import type {
+  FailedStep,
   Materialisation,
   RelationshipMaterialisation,
   TakenStep,
@@ -96,7 +100,11 @@ export type PrepareJourneyRequest = Readonly<{
   transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }>;
 
-/** Result of executing a journey live; preserves taken steps on failure. */
+export type JourneyRunOptions = Readonly<{
+  artifacts?: ArtifactDirectory;
+}>;
+
+/** Semantic result of executing a journey live; preserves taken steps and failed step actions. */
 export type ExecutionOutcome =
   | Readonly<{
       kind: "completed";
@@ -106,10 +114,11 @@ export type ExecutionOutcome =
   | Readonly<{
       kind: "failed";
       steps: readonly ExecutionStep[];
+      failedStep?: FailedStep;
       error: Error;
     }>;
 
-/** Result of materialising a journey; preserves taken steps on failure. */
+/** Semantic result of materialising a journey; preserves taken steps and failed step actions. */
 export type MaterialiseOutcome =
   | Readonly<{
       kind: "completed";
@@ -119,14 +128,17 @@ export type MaterialiseOutcome =
   | Readonly<{
       kind: "failed";
       steps: readonly ExecutionStep[];
+      failedStep?: FailedStep;
       error: Error;
     }>;
 
 export type PreparedJourney = Readonly<{
   caseId?: string;
   entry: Id;
-  execute(executor: Executor): Promise<ExecutionOutcome>;
-  materialise(executor: Executor): Promise<MaterialiseOutcome>;
+  /** Out-of-band target tracking needed during live execution. */
+  trackTargets?: TargetTracking;
+  execute(session: Session): Promise<ExecutionOutcome>;
+  materialise(session: Session): Promise<MaterialiseOutcome>;
 }>;
 
 export interface ModelBinding<M = unknown> {

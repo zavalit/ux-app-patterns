@@ -200,6 +200,7 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -218,6 +219,7 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -230,6 +232,7 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -242,6 +245,7 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -254,6 +258,7 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -266,6 +271,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     checks: &focus-observed
       focus-restore:
         observer: "@ux-app-patterns/focus/observer"
@@ -279,6 +285,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     checks: *focus-observed
     client:
       use: "@ux-app-patterns/executor-playwright/url"
@@ -291,6 +298,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     checks: *focus-observed
     client:
       use: "@ux-app-patterns/executor-playwright/url"
@@ -303,6 +311,7 @@ executors:
     inputMode: touch
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
       phone: portrait
     client:
       use: "@ux-app-patterns/executor-playwright/url"
@@ -315,6 +324,7 @@ executors:
     inputMode: touch
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
       phone: portrait
     client:
       use: "@ux-app-patterns/executor-playwright/url"
@@ -328,6 +338,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
@@ -339,6 +350,7 @@ executors:
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:

@@ -173,6 +173,36 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
+/** Directory allocated for session-scoped diagnostic artifacts. */
+export type ArtifactDirectory = Readonly<{
+  path: string;
+}>;
+
+/** Reference to one diagnostic artifact produced during a session. */
+export type ArtifactRef = Readonly<{
+  path: string;
+}>;
+
+export type SessionOptions = Readonly<{
+  trackTargets?: TargetTracking;
+  artifacts?: ArtifactDirectory;
+}>;
+
+/** Outcome of one session lifecycle, returning artifacts alongside the session result. */
+export type SessionResult<A> =
+  | Readonly<{
+      kind: "completed";
+      result: A;
+      artifacts: readonly ArtifactRef[];
+      artifactError?: string;
+    }>
+  | Readonly<{
+      kind: "failed";
+      error: Error;
+      artifacts: readonly ArtifactRef[];
+      artifactError?: string;
+    }>;
+
 export interface Executor<R = unknown, E = unknown> {
   readonly inputMode: Id;
   /** Bound observer check kinds keyed by suite check binding id, for fail-closed preflight before opening a session. */
@@ -181,10 +211,8 @@ export interface Executor<R = unknown, E = unknown> {
   withSession<T>(
     entry: Id,
     work: (session: Session<R, E>) => Promise<T>,
-    options?: Readonly<{
-      trackTargets?: TargetTracking;
-    }>,
-  ): Promise<T>;
+    options?: SessionOptions,
+  ): Promise<SessionResult<T>>;
 }
 
 /** Concrete input: the text itself, or a resource of the model that states it. */

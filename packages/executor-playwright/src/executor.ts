@@ -2,6 +2,7 @@
 // Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only.
 import { chromium } from "@playwright/test";
 import type {
+  ArtifactRef,
   CheckResult,
   Client,
   DeclaredCheck,
@@ -9,6 +10,9 @@ import type {
   ExecutorPlugin,
   Id,
   Locator,
+  Session,
+  SessionOptions,
+  SessionResult,
 } from "@ux-app-patterns/execution-model";
 import { ActivationTracker } from "./activation.ts";
 import { observeAttempt } from "./attempt.ts";
@@ -46,6 +50,7 @@ export type PlaywrightOptions = Readonly<{
   headless?: boolean;
   timeoutMs?: number;
   phone?: "portrait" | "landscape";
+  trace?: boolean;
   observers?: Readonly<Record<string, BoundPlaywrightObserver>>;
 }>;
 
@@ -69,12 +74,16 @@ function driverFor(inputMode: Id): InputModeDriver {
   return drivers[inputMode as PlaywrightInputMode];
 }
 
+const asError = (cause: unknown): Error =>
+  cause instanceof Error ? cause : new Error(String(cause), { cause });
+
 export const playwrightExecutor = (
   {
     inputMode = "default",
     headless = true,
     timeoutMs = 5000,
     phone,
+    trace = false,
     observers = {},
   }: PlaywrightOptions,
   client: Client,
@@ -87,12 +96,34 @@ export const playwrightExecutor = (
   return {
     inputMode: driver.id,
     boundChecks,
-    async withSession(entry, work, sessionOptions) {
+    async withSession<T>(
+      entry: Id,
+      work: (
+        session: Session<PlaywrightReadPlatform, PlaywrightRecoveryPlatform>,
+      ) => Promise<T>,
+      sessionOptions?: SessionOptions,
+    ): Promise<SessionResult<T>> {
+      const artifactsDir = sessionOptions?.artifacts?.path.trim();
+      if (trace && !artifactsDir)
+        throw new Error(
+          "Playwright tracing is enabled, but no artifacts directory was provided",
+        );
+
       const browser = await chromium.launch({ headless });
       const tracker = new ActivationTracker(sessionOptions?.trackTargets);
       let recognition: PlaywrightRecognition | undefined;
+      let browserContext:
+        | Awaited<ReturnType<typeof browser.newContext>>
+        | undefined;
+      let tracingStarted = false;
+      const artifacts: ArtifactRef[] = [];
+      let artifactError: string | undefined;
+      let outcome:
+        | Readonly<{ kind: "completed"; result: T }>
+        | Readonly<{ kind: "failed"; error: Error }>;
+
       try {
-        const page = await browser.newPage(
+        browserContext = await browser.newContext(
           phone
             ? {
                 hasTouch: true,
@@ -105,6 +136,15 @@ export const playwrightExecutor = (
               }
             : {},
         );
+        if (trace) {
+          await browserContext.tracing.start({
+            screenshots: true,
+            snapshots: true,
+            sources: true,
+          });
+          tracingStarted = true;
+        }
+        const page = await browserContext.newPage();
         await page.goto(client.urlOf(entry));
         const context: DriverContext = {
           page,
@@ -150,7 +190,7 @@ export const playwrightExecutor = (
               })
             : undefined;
         const hasObservers = Object.keys(observers).length > 0;
-        return await work({
+        const result = await work({
           inputMode: driver.id,
           timeoutMs,
           observation,
@@ -179,11 +219,38 @@ export const playwrightExecutor = (
               }
             : {}),
         });
+        outcome = { kind: "completed", result };
+      } catch (cause) {
+        outcome = { kind: "failed", error: asError(cause) };
       } finally {
-        await recognition?.dispose();
-        await tracker.dispose();
-        await browser.close();
+        if (tracingStarted && browserContext && artifactsDir) {
+          const tracePath = `${artifactsDir.replace(/[\\/]+$/, "")}/playwright-trace.zip`;
+          try {
+            await browserContext.tracing.stop({ path: tracePath });
+            artifacts.push({ path: tracePath });
+          } catch (traceCause) {
+            artifactError = asError(traceCause).message;
+          }
+        }
+        try {
+          await recognition?.dispose();
+        } finally {
+          try {
+            await tracker.dispose();
+          } finally {
+            try {
+              await browserContext?.close();
+            } finally {
+              await browser.close();
+            }
+          }
+        }
       }
+      return {
+        ...outcome,
+        artifacts,
+        ...(artifactError !== undefined && { artifactError }),
+      };
     },
   };
 };
@@ -200,6 +267,9 @@ export function createPlaywrightExecutorPlugin(
       const phone = options.phone;
       if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
         throw new Error("phone must be portrait or landscape");
+      const trace = options.trace;
+      if (trace !== undefined && typeof trace !== "boolean")
+        throw new Error("trace must be a boolean");
       const timeoutMs =
         typeof options.timeoutMs === "number" ? options.timeoutMs : 5000;
       const observers = Object.fromEntries(
@@ -217,6 +287,7 @@ export function createPlaywrightExecutorPlugin(
           headless,
           timeoutMs,
           ...(phone ? { phone } : {}),
+          ...(trace ? { trace } : {}),
           observers,
         },
         client,

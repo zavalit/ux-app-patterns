@@ -144,7 +144,7 @@ test("executor-playwright enforces black-box execution and knows nothing of cano
   assert.deepEqual(violations, []);
 });
 
-test("playwrightExecutor exposes explicit composite inputModes and rejects unknown ones", () => {
+test("playwrightExecutor exposes explicit composite inputModes and rejects unknown ones or invalid trace config", async () => {
   assert.deepEqual(supportedPlaywrightInputModes, [
     "default",
     "keyboard",
@@ -168,6 +168,24 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
         checks: [],
       }),
     /Unsupported Playwright inputMode/,
+  );
+  assert.throws(
+    () =>
+      playwrightExecutorPlugin.create({
+        inputMode: "default",
+        options: { trace: "yes" },
+        client,
+        checks: [],
+      }),
+    /trace must be a boolean/,
+  );
+  const traced = playwrightExecutor(
+    { inputMode: "default", trace: true },
+    client,
+  );
+  await assert.rejects(
+    traced.withSession("urn:entry", async () => "unused"),
+    /Playwright tracing is enabled, but no artifacts directory was provided/,
   );
 });
 

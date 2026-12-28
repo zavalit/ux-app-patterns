@@ -19,6 +19,8 @@ export {
 } from "./observation.ts";
 export type { CheckResult, DeclaredCheck } from "./checks.ts";
 export type {
+  ArtifactDirectory,
+  ArtifactRef,
   AttemptOutcome,
   AttemptResult,
   CanonicalMaterialiser,
@@ -38,12 +40,15 @@ export type {
   PlatformCapabilities,
   RecoveryResult,
   Session,
+  SessionOptions,
+  SessionResult,
   TargetTracking,
   TransitionValue,
 } from "./executor.ts";
 export { awaitRead, during, Missing } from "./reading.ts";
 export type {
   CanonicalFailure,
+  FailedStep,
   Materialisation,
   MaterialisationOutcome,
   MaterialisationResult,
@@ -62,6 +67,7 @@ export type {
   ExecutorCreateInput,
   ExecutorPlugin,
   FallbackMaterialiserPlugin,
+  JourneyRunOptions,
   MaterialiseOutcome,
   MaterialiserPlugin,
   MaterialiserRole,

@@ -15,7 +15,7 @@ import {
   parseCliArgs,
   performRuns,
   runCli,
-  type ReportedRun,
+  type RunReport,
 } from "../src/index.ts";
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
@@ -26,6 +26,8 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "--headed",
     "--out",
     "tmp/mats",
+    "--artifacts",
+    "tmp/runs",
     "--base-url",
     "http://localhost:4321/",
     "--serve",
@@ -54,6 +56,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     replay: true,
     headed: true,
     outDir: "tmp/mats",
+    artifactsDir: "tmp/runs",
     baseUrl: "http://localhost:4321/",
     serveDir: "suites/dist",
     tests: ["moved-file", "searched-file"],
@@ -105,7 +108,11 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     ...fields,
     checks: [],
     execute: () =>
-      Promise.resolve({ kind: "completed", steps: [], summary: "ok" }),
+      Promise.resolve({
+        kind: "completed",
+        result: { kind: "completed", steps: [], summary: "ok" },
+        artifacts: [],
+      }),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () => Promise.reject(new Error("unused")),
   });
@@ -160,16 +167,20 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
         performed.push(name);
         return {
           kind: "completed",
-          steps: [
-            {
-              relationship: "r",
-              performed: [],
-              outcome: "entered",
-              checks,
-              trace: name,
-            },
-          ],
-          summary: name,
+          result: {
+            kind: "completed",
+            steps: [
+              {
+                relationship: "r",
+                performed: [],
+                outcome: "entered",
+                checks,
+                trace: name,
+              },
+            ],
+            summary: name,
+          },
+          artifacts: [],
         };
       },
       materialise: () => Promise.reject(new Error("unused")),
@@ -196,9 +207,18 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
             ...run("crash"),
             execute: () =>
               Promise.resolve({
-                kind: "failed",
-                steps: [],
-                error: new Error("no way through"),
+                kind: "completed",
+                result: {
+                  kind: "failed",
+                  steps: [],
+                  failedStep: {
+                    stepIndex: 0,
+                    relationship: "r",
+                    performed: [{ kind: "press", detail: "Enter" }],
+                  },
+                  error: new Error("no way through"),
+                },
+                artifacts: [{ path: "/tmp/crash/playwright-trace.zip" }],
               }),
           },
           run("finding", "failed"),
@@ -217,18 +237,72 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
     assert.equal(performed.length, 3);
     const reported = JSON.parse(
       readFileSync(report, "utf8"),
-    ) as readonly ReportedRun[];
+    ) as readonly RunReport[];
     assert.deepEqual(
-      reported.map(({ test, steps, error }) => [
-        test,
-        steps.flatMap(({ checks = [] }) => checks.map(({ status }) => status)),
-        error,
-      ]),
+      reported.map(
+        ({
+          test,
+          status,
+          declaredChecks,
+          findings,
+          steps,
+          failedStep,
+          artifacts,
+          error,
+        }) => [
+          test,
+          status,
+          declaredChecks,
+          findings,
+          steps.flatMap(({ checks = [] }) =>
+            checks.map(({ status }) => status),
+          ),
+          failedStep?.performed.map(({ kind }) => kind),
+          artifacts.map(({ path }) => path),
+          error,
+        ],
+      ),
       [
-        ["crash", [], "no way through"],
-        ["finding", ["failed"], undefined],
-        ["never-checked", [], undefined],
-        ["regular", ["passed"], undefined],
+        [
+          "crash",
+          "failed",
+          ["check"],
+          [],
+          [],
+          ["press"],
+          ["/tmp/crash/playwright-trace.zip"],
+          "no way through",
+        ],
+        [
+          "finding",
+          "failed",
+          ["check"],
+          ["check failed"],
+          ["failed"],
+          undefined,
+          [],
+          undefined,
+        ],
+        [
+          "never-checked",
+          "failed",
+          ["check"],
+          ["check never ran"],
+          [],
+          undefined,
+          [],
+          undefined,
+        ],
+        [
+          "regular",
+          "passed",
+          ["check"],
+          [],
+          ["passed"],
+          undefined,
+          [],
+          undefined,
+        ],
       ],
     );
   } finally {
@@ -266,8 +340,12 @@ test("a live run says when the canonical route failed and the fallback stepped i
           execute: () =>
             Promise.resolve({
               kind: "completed",
-              steps: [step("walked"), step("recovered", "no focus")],
-              summary: "done",
+              result: {
+                kind: "completed",
+                steps: [step("walked"), step("recovered", "no focus")],
+                summary: "done",
+              },
+              artifacts: [],
             }),
           materialise: () => Promise.reject(new Error("unused")),
           verify: () => Promise.reject(new Error("unused")),
@@ -286,10 +364,11 @@ test("a live run says when the canonical route failed and the fallback stepped i
   ]);
 });
 
-test("the report of a replay holds its path, also when it fails", async () => {
+test("the report of a replay holds its path, failedStep, status, and artifacts, also when it fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const report = join(directory, "report.json");
   const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
+  const trace = [{ path: "/tmp/replay/playwright-trace.zip" }];
   const run = (test: string, fails: boolean): Run => ({
     test,
     journey: "j",
@@ -299,9 +378,19 @@ test("the report of a replay holds its path, also when it fails", async () => {
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () =>
-      Promise.resolve(
-        fails
-          ? { kind: "failed", steps: taken, error: new Error("stuck") }
+      Promise.resolve({
+        kind: "completed",
+        result: fails
+          ? {
+              kind: "failed",
+              steps: taken,
+              failedStep: {
+                stepIndex: 1,
+                relationship: "next",
+                performed: [{ kind: "activate" }],
+              },
+              error: new Error("stuck"),
+            }
           : {
               kind: "completed",
               steps: taken,
@@ -312,7 +401,8 @@ test("the report of a replay holds its path, also when it fails", async () => {
                 canonicalFailures: [],
               },
             },
-      ),
+        artifacts: trace,
+      }),
   });
   const runs = [run("passes", false), run("fails", true)];
   const originalLog = console.log;
@@ -332,10 +422,32 @@ test("the report of a replay holds its path, also when it fails", async () => {
     const steps = [{ relationship: "taken", performed: [{ kind: "press" }] }];
     const [passes, fails] = JSON.parse(
       readFileSync(report, "utf8"),
-    ) as readonly ReportedRun[];
-    assert.deepEqual(passes?.replayed, { steps, unverified: [], assumed: [] });
-    assert.deepEqual(fails?.replayed, { steps });
-    assert.equal(fails?.error, "stuck");
+    ) as readonly RunReport[];
+    assert.equal(passes?.status, "passed");
+    assert.deepEqual(passes?.replayed, {
+      status: "passed",
+      materialisationPath: join(directory, artifactFileName(runs[0]!)),
+      steps,
+      unverified: [],
+      assumed: [],
+      findings: [],
+      artifacts: trace,
+    });
+    assert.equal(fails?.status, "failed");
+    assert.deepEqual(fails?.replayed, {
+      status: "failed",
+      materialisationPath: join(directory, artifactFileName(runs[1]!)),
+      steps,
+      failedStep: {
+        stepIndex: 1,
+        relationship: "next",
+        performed: [{ kind: "activate" }],
+      },
+      findings: [],
+      artifacts: trace,
+      error: "stuck",
+    });
+    assert.equal(fails?.error, undefined);
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });

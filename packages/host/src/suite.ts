@@ -3,12 +3,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
+  ArtifactDirectory,
   BoundCheck,
   BoundExecutorCheck,
   CanonicalMaterialiser,
   CanonicalMaterialiserPlugin,
   CheckProviderPlugin,
-  CheckResult,
   Client,
   ClientPlugin,
   ExecutionOutcome,
@@ -17,6 +17,7 @@ import type {
   FallbackMaterialiserPlugin,
   Id,
   InteractionStrategy,
+  JourneyRunOptions,
   Materialisation,
   MaterialisationOutcome,
   MaterialiseOutcome,
@@ -25,6 +26,7 @@ import type {
   ObserverPlugin,
   Plugin,
   ResolverPlugin,
+  SessionResult,
   Settings,
 } from "@ux-app-patterns/execution-model";
 import {
@@ -161,32 +163,39 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  execute(): Promise<ExecutionOutcome>;
-  materialise(): Promise<MaterialiseOutcome>;
-  verify(materialisation: Materialisation): Promise<MaterialisationOutcome>;
+  execute(
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<ExecutionOutcome>>;
+  materialise(
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<MaterialiseOutcome>>;
+  verify(
+    materialisation: Materialisation,
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<MaterialisationOutcome>>;
 }>;
 
-/** The findings among `results`, and the declared checks of `run` that have no result; empty when all of them passed. */
-export function findingsOf(
-  run: Pick<Run, "checks">,
-  results: readonly CheckResult[],
-): readonly string[] {
-  // Later results of one check are numbered: `id`, `id#2`, ...
-  const missing = run.checks
-    .filter(
-      (id) =>
-        !results.some(
-          ({ checkId }) => checkId === id || checkId.startsWith(`${id}#`),
-        ),
-    )
-    .map((id) => `${id} never ran`);
-  const failed = results
-    .filter(({ status }) => status === "failed")
-    .map(
-      ({ checkId, message }) =>
-        `${checkId} failed${message ? `: ${message}` : ""}`,
-    );
-  return [...missing, ...failed];
+export type LoadSuiteOptions = Readonly<{
+  /** Base directory for execution-specific diagnostic artifacts (default: .mesh/runs/<invocation>). */
+  artifactsDir?: string;
+}>;
+
+function sanitizePathSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function newInvocationId(): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${stamp}-${suffix}`;
+}
+
+function runSlugOf(
+  run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
+): string {
+  const parts = [run.test, run.journey, run.executor, run.inputMode];
+  if (run.caseId !== undefined) parts.push(run.caseId);
+  return parts.map(sanitizePathSegment).join("--");
 }
 
 function parseExecutor(
@@ -307,7 +316,24 @@ export function composeStrategy<R, E>(
 }
 
 /** Everything `file` configures, composed and preflight-checked before opening any session. */
-export function loadSuite(file: string, registry: Registry): readonly Run[] {
+export function loadSuite(
+  file: string,
+  registry: Registry,
+  options?: LoadSuiteOptions,
+): readonly Run[] {
+  const artifactsRoot = options?.artifactsDir
+    ? resolvePath(options.artifactsDir)
+    : resolvePath(process.cwd(), ".mesh", "runs", newInvocationId());
+  const slugCounts = new Map<string, number>();
+  const allocateRunRoot = (
+    run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
+  ): string => {
+    const base = runSlugOf(run);
+    const count = (slugCounts.get(base) ?? 0) + 1;
+    slugCounts.set(base, count);
+    const slug = count === 1 ? base : `${base}--${count}`;
+    return resolvePath(artifactsRoot, slug);
+  };
   const suite = new Section(
     parse(interpolate(readFileSync(file, "utf8"))),
     "suite",
@@ -501,19 +527,56 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
       });
 
       for (const item of prepared) {
-        runs.push({
+        const meta = {
           test,
           journey: journeyId,
           ...(item.caseId !== undefined && { caseId: item.caseId }),
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
+        };
+        const runRoot = allocateRunRoot(meta);
+        const phaseCounts = new Map<string, number>();
+        const resolveRunOptions = (
+          phase: "execute" | "materialise" | "replay",
+          override?: JourneyRunOptions,
+        ): JourneyRunOptions => {
+          if (override?.artifacts) return override;
+          const count = (phaseCounts.get(phase) ?? 0) + 1;
+          phaseCounts.set(phase, count);
+          const dirName = count === 1 ? phase : `${phase}-${count}`;
+          const artifacts: ArtifactDirectory = {
+            path: resolvePath(runRoot, dirName),
+          };
+          return { artifacts };
+        };
+        runs.push({
+          ...meta,
           checks: boundChecks.map(({ id }) => id),
-          execute: () => item.execute(executor),
-          materialise: () => item.materialise(executor),
-          verify: (materialisation) => {
+          execute: (runOptions) =>
+            executor.withSession(
+              item.entry,
+              (session) => item.execute(session),
+              {
+                ...(item.trackTargets
+                  ? { trackTargets: item.trackTargets }
+                  : {}),
+                ...resolveRunOptions("execute", runOptions),
+              },
+            ),
+          materialise: (runOptions) =>
+            executor.withSession(
+              item.entry,
+              (session) => item.materialise(session),
+              resolveRunOptions("materialise", runOptions),
+            ),
+          verify: (materialisation, runOptions) => {
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation);
+            return executeMaterialisation(
+              executor,
+              materialisation,
+              resolveRunOptions("replay", runOptions),
+            );
           },
         });
       }

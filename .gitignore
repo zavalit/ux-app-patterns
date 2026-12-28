@@ -9,5 +9,6 @@ test-results/
 .venv/
 __pycache__/
 .materialisations/
+.mesh/
 .topology/
 .impeccable
