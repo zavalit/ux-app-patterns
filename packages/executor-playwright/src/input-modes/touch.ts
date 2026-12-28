@@ -1,116 +1,68 @@
 // Composite `touch` input mode: touch tap activation + keyboard text entry.
-import { assertNever } from "@ux-app-patterns/execution-model";
-import { acquireUniqueElement, withUniqueElement } from "../locators.ts";
 import {
-  editText,
-  sendAttempt,
-  type DriverContext,
-  type InputModeDriver,
-} from "./types.ts";
+  assertNever,
+  type Locator,
+  type PhysicalStep,
+} from "@ux-app-patterns/execution-model";
+import { describeLocator, withUniqueElement } from "../locators.ts";
+import { mutateControl, trackIfNeeded, type InputModeDriver } from "./types.ts";
 
-async function trackIfNeeded(
-  context: DriverContext,
-  stepIndex: number | undefined,
-  locators: readonly import("@ux-app-patterns/execution-model").Locator[],
-) {
-  if (!context.tracker.tracks(stepIndex)) return;
-  const retained = await acquireUniqueElement(
-    context.page,
-    context.adapters,
-    locators,
-  );
-  await context.tracker.recordElement(stepIndex, retained.handle);
+type TouchStep =
+  | Readonly<{ kind: "tap"; target: readonly Locator[] }>
+  | Readonly<{
+      kind: "mutate";
+      target: readonly Locator[];
+      params: Readonly<{ value: string }>;
+    }>;
+
+function touchStepOf(step: PhysicalStep): TouchStep {
+  if (!step.target)
+    throw new Error(`touch inputMode step ${step.kind} requires a target`);
+  switch (step.kind) {
+    case "tap":
+      return { kind: "tap", target: step.target };
+    case "mutate": {
+      const value = step.params?.value;
+      if (typeof value !== "string") throw new Error("Missing mutation value");
+      return { kind: "mutate", target: step.target, params: { value } };
+    }
+    default:
+      throw new Error(`Unsupported step ${step.kind} for touch inputMode`);
+  }
 }
 
 export const touchInputMode: InputModeDriver = {
   id: "touch",
 
-  async interact(context, target, intent, record) {
-    const { page, timeoutMs, adapters } = context;
-    const { role, name, locators, stepIndex } = target;
-    switch (intent.kind) {
-      case "reach":
-        throw new Error(
-          "Unsupported: touch adjacency needs a declared gesture; tapping can activate a different command",
-        );
-      case "activate":
-        await withUniqueElement(
-          page,
-          adapters,
-          locators,
-          async ({ handle }) => {
-            await trackIfNeeded(context, stepIndex, locators);
-            await handle.tap({ timeout: timeoutMs });
-            await record({
-              performed: { kind: "tap", role, name },
-              step: { kind: "tap", target: locators },
-            });
-          },
-        );
-        return;
-      case "mutate":
-        await withUniqueElement(
-          page,
-          adapters,
-          locators,
-          async ({ handle }) => {
-            await handle.tap({ timeout: timeoutMs });
-            await record({
-              performed: { kind: "tap", role, name },
-              step: { kind: "tap", target: locators },
-            });
-            await editText(page, handle, intent.value);
-            await record({
-              performed: { kind: "mutate", role, name, value: intent.value },
-              step: {
-                kind: "mutate",
-                target: locators,
-                params: { value: intent.value },
-              },
-            });
-          },
-        );
-        return;
-      default:
-        assertNever(intent, "Unexpected interaction intent");
-    }
+  validateSteps(steps) {
+    steps.forEach(touchStepOf);
   },
 
-  async replay(context, steps, stepIndex, attempt, record) {
+  async performStep(context, rawStep, stepIndex, attempt) {
+    const step = touchStepOf(rawStep);
     const { page, timeoutMs, adapters } = context;
-    for (const step of steps) {
-      if (!step.target)
-        throw new Error(`touch inputMode step ${step.kind} requires a target`);
-      await withUniqueElement(
-        page,
-        adapters,
-        step.target,
-        async ({ handle }) => {
-          switch (step.kind) {
-            case "tap":
-              await trackIfNeeded(context, stepIndex, step.target!);
-              await sendAttempt(attempt, "activate", () =>
-                handle.tap({ timeout: timeoutMs }),
-              );
-              if (record) await record({ kind: "tap" });
-              return;
-            case "mutate": {
-              const value = step.params?.value;
-              if (typeof value !== "string")
-                throw new Error("Missing mutation value");
-              await sendAttempt(attempt, "mutate", () =>
-                editText(page, handle, value),
-              );
-              if (record) await record({ kind: "mutate", value });
-              return;
-            }
-            default:
-              throw new Error(
-                `Unsupported step ${step.kind} for touch inputMode`,
-              );
-          }
-        },
-      );
-    }
+    return withUniqueElement(
+      page,
+      adapters,
+      step.target,
+      async ({ handle, locator }) => {
+        const at = await describeLocator(locator);
+        switch (step.kind) {
+          case "tap":
+            await trackIfNeeded(context, stepIndex, step.target);
+            await attempt.send("activate", () =>
+              handle.tap({ timeout: timeoutMs }),
+            );
+            return { kind: "tap", ...at };
+          case "mutate":
+            await attempt.send("mutate", () =>
+              mutateControl(page, handle, step.params.value, timeoutMs),
+            );
+            return { kind: "mutate", value: step.params.value, ...at };
+          default:
+            return assertNever(step, "Unexpected touch step");
+        }
+      },
+    );
   },
 };

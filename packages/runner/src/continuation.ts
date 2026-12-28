@@ -2,7 +2,6 @@
 // Authorizes fallback recovery only when AttemptOutcome is `unchanged` and `before` expectations still hold.
 import {
   assertNever,
-  AttemptError,
   type AttemptOutcome,
   type ContinuationAuthorization,
   type ContinuationGate,
@@ -10,19 +9,10 @@ import {
 
 export type { ContinuationAuthorization, ContinuationGate };
 
-/** Extracts the observed AttemptOutcome from an error, failing closed to `uncertain`. */
-export function attemptOutcomeOf(error: unknown): AttemptOutcome {
-  if (error instanceof AttemptError) return error.outcome;
-  return {
-    kind: "uncertain",
-    reason: "the attempt did not report an unchanged outcome",
-  };
-}
-
-export async function authorizeContinuation(
+export const authorizeContinuation: ContinuationGate = async (
   outcome: AttemptOutcome,
   confirmBefore: () => Promise<boolean>,
-): Promise<ContinuationAuthorization> {
+): Promise<ContinuationAuthorization> => {
   switch (outcome.kind) {
     case "uncertain":
       return {
@@ -36,7 +26,4 @@ export async function authorizeContinuation(
     default:
       return assertNever(outcome, "Unexpected attempt outcome");
   }
-}
-
-export const continuationGate: ContinuationGate = (error, confirmBefore) =>
-  authorizeContinuation(attemptOutcomeOf(error), confirmBefore);
+};

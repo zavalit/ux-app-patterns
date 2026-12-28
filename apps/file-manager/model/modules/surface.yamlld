@@ -5,7 +5,11 @@
 id: urn:ux-app-patterns:file-manager:document-surface
 type: UJGDocument
 nodes:
-- id: urn:ux-app-patterns:file-manager:surface-file
+# One State with two Surfaces: ticking a file is a self-transition that changes which of them is shown.
+- id: urn:ux-app-patterns:file-manager:surface-file-unticked
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file
+- id: urn:ux-app-patterns:file-manager:surface-file-ticked
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:file
 - id: urn:ux-app-patterns:file-manager:surface-overview
@@ -191,3 +195,39 @@ nodes:
 - id: urn:ux-app-patterns:file-manager:surface-cmd-collapse-navigation
   type: Surface
   graphNode: urn:ux-app-patterns:file-manager:cmd-collapse-navigation
+- id: urn:ux-app-patterns:file-manager:surface-bulk-move-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:bulk-move-dialog
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-file-menu
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-file-menu
+- id: urn:ux-app-patterns:file-manager:surface-file-menu
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file-menu
+- id: urn:ux-app-patterns:file-manager:surface-file-option
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:file-option
+- id: urn:ux-app-patterns:file-manager:surface-cmd-open-move-menu
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:cmd-open-move-menu
+- id: urn:ux-app-patterns:file-manager:surface-move-menu
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:move-menu
+- id: urn:ux-app-patterns:file-manager:surface-move-option
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:move-option
+- id: urn:ux-app-patterns:file-manager:surface-details-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:details-dialog
+- id: urn:ux-app-patterns:file-manager:surface-move-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:move-dialog
+- id: urn:ux-app-patterns:file-manager:surface-rename-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:rename-dialog
+- id: urn:ux-app-patterns:file-manager:surface-delete-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:delete-dialog
+- id: urn:ux-app-patterns:file-manager:surface-bulk-delete-dialog
+  type: Surface
+  graphNode: urn:ux-app-patterns:file-manager:bulk-delete-dialog

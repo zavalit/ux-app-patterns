@@ -9,10 +9,12 @@ import {
   type Offer,
   type UnresolvedEntry,
 } from "./frame.ts";
-import { enters, type Id } from "./model.ts";
+import { enters, triggerOf, type Id } from "./model.ts";
 import {
+  affordancesOf,
   describeStay,
   evaluate,
+  NotRecognized,
   observeMembers,
   situationOf,
   type Observed,
@@ -39,6 +41,8 @@ export type Situation = Readonly<{
     stay: OccurrenceId,
   ): Promise<readonly (Description & Readonly<{ binding: Id }>)[]>;
   evaluate(condition: Id, stay: OccurrenceId): Promise<Outcome>;
+  /** Those of `offers` that the page offers now: their Command is shown, or they need none. Awaits at least one. */
+  offered(offers: readonly Offer[]): Promise<readonly Offer[]>;
 }>;
 
 export interface Resolver {
@@ -59,36 +63,59 @@ function situate(experience: Experience, frame: Frame): Situation {
       );
       if (!found || more.length)
         throw new Error(`${collection} is not current exactly once`);
-      return recognized(experience, collection, async (reading) =>
-        observeMembers(
+      return recognized(experience, collection, async (reading) => {
+        const { context } = await situationOf(
           reading,
-          await situationOf(
-            reading,
-            frame,
-            found.invocation ? undefined : found.parent,
-          ),
+          frame,
+          found.invocation ? undefined : found.parent,
+        );
+        return observeMembers(
+          reading,
+          context,
           collection,
           isStay(found) ? found.member : undefined,
-        ),
-      );
+        );
+      });
     },
     describe: (id) =>
       recognized(experience, id, (reading) => describeStay(reading, frame, id)),
     evaluate: (condition, id) =>
-      recognized(experience, condition, async (reading) =>
-        evaluate(reading, condition, await situationOf(reading, frame, id)),
-      ),
+      recognized(experience, condition, async (reading) => {
+        const { context } = await situationOf(reading, frame, id);
+        return evaluate(reading, condition, context);
+      }),
+    offered: (offers) =>
+      recognized(experience, "An offered relationship", async (reading) => {
+        const shown: Offer[] = [];
+        for (const offer of offers) {
+          const trigger = triggerOf(offer.relationship);
+          if (trigger.kind !== "command") {
+            shown.push(offer);
+            continue;
+          }
+          if (trigger.command !== undefined) {
+            const { context } = await situationOf(reading, frame, offer.source);
+            if ((await affordancesOf(reading, trigger.command, context)).length)
+              shown.push(offer);
+          }
+        }
+        if (!shown.length)
+          throw new NotRecognized(
+            `none of ${offers.map(({ relationship }) => relationship.id).join(", ")} is offered`,
+          );
+        return shown;
+      }),
   };
 }
 
-export async function resolve(
+export async function* resolve(
   experience: Experience,
   resolver: Resolver,
   opened: Frame,
-  record: (step: Step) => void | Promise<void>,
-): Promise<string> {
+): AsyncGenerator<Step, string> {
   let frame = opened;
   let stepIndex = 0;
+  let progression: unknown;
   for (;;) {
     const intent = await resolver.select(situate(experience, frame));
     if (intent.kind === "complete") {
@@ -96,13 +123,13 @@ export async function resolve(
         throw new Error("Invocation still active on completion");
       return intent.completed;
     }
-    const { successor, step } = await realize(
-      experience,
-      frame,
-      intent,
-      stepIndex++,
-    );
-    await record(step);
+    const {
+      successor,
+      step,
+      progression: nextProgression,
+    } = await realize(experience, frame, intent, stepIndex++, progression);
+    yield step;
     frame = successor;
+    progression = nextProgression;
   }
 }

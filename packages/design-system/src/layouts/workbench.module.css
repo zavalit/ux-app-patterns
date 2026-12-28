@@ -16,7 +16,7 @@
   align-content: start;
 }
 .side {
-  background: var(--surface-selected);
+  background: var(--surface-page);
 }
 .stack {
   display: grid;
@@ -53,8 +53,8 @@
 }
 .notice {
   min-height: 1.55em;
-  color: var(--action-primary);
-  font-weight: 550;
+  color: var(--text-main);
+  font-weight: 500;
 }
 .scroll {
   max-width: 100%;

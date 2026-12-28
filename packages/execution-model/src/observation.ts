@@ -90,6 +90,10 @@ export type Observation =
   | Readonly<{ kind: "unmatched" }>
   | Readonly<{ kind: "unknown" }>;
 
+/** Whether `found` objects are as many as a predicate asks for: exactly `count`, or any at all without one. */
+export const meetsCount = (count: number | undefined, found: number) =>
+  count === undefined ? found > 0 : found === count;
+
 /** Unknown is distinct from absence, including when a required scope is missing. */
 export async function observe(
   view: View,
@@ -112,13 +116,10 @@ export async function observe(
   switch (result.kind) {
     case "unknown":
       return { kind: "unknown" };
-    case "matched": {
-      const ok =
-        count === undefined ? result.count > 0 : count === result.count;
-      return ok
+    case "matched":
+      return meetsCount(count, result.count)
         ? { kind: "matched", count: result.count, items: result.items }
         : { kind: "unmatched" };
-    }
     default:
       return assertNever(result, "Unexpected match result");
   }

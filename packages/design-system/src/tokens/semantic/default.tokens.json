@@ -1,8 +1,16 @@
 {
   "surface": {
+    "ground": {
+      "$type": "color",
+      "$value": "{color.ground}"
+    },
+    "window": {
+      "$type": "color",
+      "$value": "{color.haze}"
+    },
     "page": {
       "$type": "color",
-      "$value": "{color.paper}"
+      "$value": "{color.well}"
     },
     "panel": {
       "$type": "color",
@@ -10,7 +18,7 @@
     },
     "selected": {
       "$type": "color",
-      "$value": "{color.mint}"
+      "$value": "{color.mist}"
     },
     "subtle": {
       "$type": "color",
@@ -24,7 +32,7 @@
     },
     "secondary": {
       "$type": "color",
-      "$value": "{color.muted}"
+      "$value": "{color.slate}"
     },
     "inverse": {
       "$type": "color",
@@ -38,17 +46,31 @@
   "action": {
     "primary": {
       "$type": "color",
-      "$value": "{color.forest}"
+      "$value": "{color.ink}"
     },
     "hover": {
       "$type": "color",
-      "$value": "{color.deep}"
+      "$value": "{color.graphite}"
+    },
+    "danger": {
+      "$type": "color",
+      "$value": "{color.error}"
+    }
+  },
+  "accent": {
+    "color": {
+      "$type": "color",
+      "$value": "{color.sky}"
     }
   },
   "border": {
     "color": {
       "$type": "color",
       "$value": "{color.line}"
+    },
+    "control": {
+      "$type": "color",
+      "$value": "{color.edge}"
     },
     "width": {
       "$type": "dimension",
@@ -57,6 +79,10 @@
     "radius": {
       "$type": "dimension",
       "$value": "{length.radius}"
+    },
+    "radiuslarge": {
+      "$type": "dimension",
+      "$value": "{length.radiuslarge}"
     }
   },
   "focus": {
@@ -99,6 +125,10 @@
     "height": {
       "$type": "dimension",
       "$value": "{length.control}"
+    },
+    "touch": {
+      "$type": "dimension",
+      "$value": "{length.touch}"
     }
   },
   "type": {
@@ -110,6 +140,10 @@
       "$type": "dimension",
       "$value": "{length.small}"
     },
+    "heading": {
+      "$type": "dimension",
+      "$value": "{length.heading}"
+    },
     "title": {
       "$type": "dimension",
       "$value": "{length.title}"
@@ -117,10 +151,6 @@
     "sans": {
       "$type": "fontFamily",
       "$value": "{font.sans}"
-    },
-    "display": {
-      "$type": "fontFamily",
-      "$value": "{font.serif}"
     }
   }
 }

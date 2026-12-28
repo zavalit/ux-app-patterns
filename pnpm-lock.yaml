@@ -198,18 +198,12 @@ importers:
       '@ux-app-patterns/execution-model':
         specifier: workspace:*
         version: link:../execution-model
-      '@ux-app-patterns/executor-playwright':
-        specifier: workspace:*
-        version: link:../executor-playwright
-      '@ux-app-patterns/focus':
-        specifier: workspace:*
-        version: link:../focus
       '@ux-app-patterns/host':
         specifier: workspace:*
         version: link:../host
-      '@ux-app-patterns/model-ujg':
-        specifier: workspace:*
-        version: link:../model-ujg
+      sirv-cli:
+        specifier: 3.0.1
+        version: 3.0.1
 
   packages/design-system:
     dependencies:
@@ -258,19 +252,6 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
-    devDependencies:
-      '@playwright/test':
-        specifier: 1.64.1
-        version: 1.64.1
-      '@ux-app-patterns/executor-playwright':
-        specifier: workspace:*
-        version: link:../executor-playwright
-      '@ux-app-patterns/focus':
-        specifier: workspace:*
-        version: link:../focus
-      '@ux-app-patterns/model-ujg':
-        specifier: workspace:*
-        version: link:../model-ujg
 
   packages/inspector:
     dependencies:
@@ -283,10 +264,6 @@ importers:
       dom-accessibility-api:
         specifier: 0.6.3
         version: 0.6.3
-    devDependencies:
-      astro:
-        specifier: 5.18.2
-        version: 5.18.2(@types/node@22.15.30)(rollup@4.71.1)(typescript@5.9.3)(yaml@2.9.1)
 
   packages/model-ujg:
     dependencies:
@@ -302,6 +279,21 @@ importers:
       '@ux-app-patterns/execution-model':
         specifier: workspace:*
         version: link:../execution-model
+
+  tests/mesh:
+    devDependencies:
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../../packages/executor-playwright
+      '@ux-app-patterns/focus':
+        specifier: workspace:*
+        version: link:../../packages/focus
+      '@ux-app-patterns/host':
+        specifier: workspace:*
+        version: link:../../packages/host
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../../packages/model-ujg
 
 packages:
 

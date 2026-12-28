@@ -26,6 +26,8 @@
     "packages/model-ujg",
     "packages/focus",
     "packages/host",
-    "packages/inspector"
+    "packages/inspector",
+    "packages/cli",
+    "tests/mesh"
   ]
 }

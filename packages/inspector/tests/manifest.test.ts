@@ -1,23 +1,81 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { compileManifest } from "../src/manifest.ts";
 
-const model = fileURLToPath(
-  new URL("../../../apps/file-manager/model/model.yamlld", import.meta.url),
-);
+const context = (...names: readonly string[]) =>
+  names.map(
+    (name) => `https://ujg.specs.openuji.org/ed/ns/${name}.context.jsonld`,
+  );
 
-test("compileManifest projects every file-manager ObservationBinding and exact imported source files", () => {
-  const { entries, files } = compileManifest(model);
-  assert.ok(entries.length > 0);
-  for (const { label, kind, locators } of entries) {
-    assert.ok(label.length > 0);
-    assert.ok(kind === "state" || kind === "command");
-    assert.ok(locators.length > 0, `${label} has no locators`);
+test("compileManifest projects every ObservationBinding of a State or Command, and the exact source files", () => {
+  const directory = mkdtempSync(join(tmpdir(), "inspector-"));
+  const write = (name: string, document: object) => {
+    const file = join(directory, name);
+    writeFileSync(file, JSON.stringify(document));
+    return file;
+  };
+  try {
+    const model = write("model.yamlld", {
+      "@context": context("core", "graph"),
+      imports: ["./observed.yamlld"],
+      nodes: [
+        { id: "urn:page", type: "State", label: "Start page" },
+        { id: "urn:save", type: "Command" },
+      ],
+    });
+    const observed = write("observed.yamlld", {
+      "@context": context("core", "surface", "observability"),
+      nodes: [
+        { id: "urn:page-surface", type: "Surface", graphNode: "urn:page" },
+        { id: "urn:save-surface", type: "Surface", graphNode: "urn:save" },
+        {
+          id: "urn:page-binding",
+          type: "ObservationBinding",
+          observeSurface: "urn:page-surface",
+          locators: ["urn:main"],
+        },
+        {
+          id: "urn:save-binding",
+          type: "ObservationBinding",
+          observeSurface: "urn:save-surface",
+          locators: ["urn:button"],
+        },
+        { id: "urn:main", type: "AccessibleLocator", role: "main" },
+        {
+          id: "urn:button",
+          type: "AccessibleLocator",
+          role: "button",
+          contextLocators: ["urn:main"],
+        },
+      ],
+    });
+    write("not-imported.yamlld", { "@context": context("core") });
+
+    const main = {
+      kind: "accessible",
+      locator: "urn:main",
+      role: "main",
+      features: {},
+      relations: [],
+      within: [],
+    };
+    assert.deepEqual(compileManifest(model), {
+      entries: [
+        { label: "Start page", kind: "state", locators: [main] },
+        {
+          label: "save",
+          kind: "command",
+          locators: [
+            { ...main, locator: "urn:button", role: "button", within: [main] },
+          ],
+        },
+      ],
+      files: [model, observed],
+    });
+  } finally {
+    rmSync(directory, { recursive: true });
   }
-  assert.ok(entries.some(({ kind }) => kind === "state"));
-  assert.ok(entries.some(({ kind }) => kind === "command"));
-  assert.ok(files.includes(model));
-  assert.ok(files.length > 1);
-  assert.ok(files.every((file) => file.endsWith(".yamlld")));
 });

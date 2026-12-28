@@ -1,22 +1,32 @@
 // Pure WAI-ARIA focus-tree canonical materialiser (`@ux-app-patterns/focus/navigation-tree`).
 // Depends strictly on @ux-app-patterns/execution-model and @ux-app-patterns/executor-playwright/contract.
-// Never reads live focus or execution failures: derives intended steps solely from RecognizedStructure + ExpectedStart.
-import type { CanonicalMaterialiserPlugin } from "@ux-app-patterns/execution-model";
+// Never reads live focus or execution failures: derives intended steps solely from FocusStructure + ExpectedStart.
+import type {
+  CanonicalMaterialiser,
+  CanonicalMaterialiserPlugin,
+  CanonicalOutcome,
+  InteractionIntent,
+  Locator,
+} from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
-  type CanonicalEnd,
-  type CanonicalRequest,
-  type CanonicalResult,
-  type ExpectedStart,
-  type KeyboardMoveKind,
-  type PlaywrightCanonicalMaterialiser,
   type PlaywrightPlatform,
+  type PlaywrightReadPlatform,
   type RecognizedObject,
   type RecognizedStop,
-  type RecognizedStructure,
   type RecognizedSurface,
   type RecognizedWidget,
 } from "@ux-app-patterns/executor-playwright/contract";
+import { holdsUser, moveKeys, type MoveKind } from "./keys.ts";
+import {
+  enrichStructure,
+  expectFocusContext,
+  focusContextContract,
+  progressionOf,
+  type CanonicalEnd,
+  type ExpectedStart,
+  type FocusStructure,
+} from "./progression.ts";
 import {
   activeSurface,
   buildPhysicalSteps,
@@ -25,7 +35,22 @@ import {
   findObject,
   objectsOf,
   openContainers,
+  widgetsOf,
 } from "./tree.ts";
+
+export {
+  enrichStructure,
+  focusContextContract,
+  initialCanonicalProgression,
+  type CanonicalEnd,
+  type CanonicalProgression,
+  type ExpectedStart,
+  type FocusContext,
+  type FocusStop,
+  type FocusStructure,
+  type FocusSurface,
+  type FocusWidget,
+} from "./progression.ts";
 
 const describeSurface = ({ container }: RecognizedSurface): string =>
   container.role === "document"
@@ -38,11 +63,11 @@ const entryItem = ({
 }: RecognizedWidget): RecognizedObject | undefined =>
   items.find(({ key }) => key === current) ?? items[0];
 
-const repeat = (kind: KeyboardMoveKind, count: number): KeyboardMoveKind[] =>
+const repeat = (kind: MoveKind, count: number): MoveKind[] =>
   Array.from({ length: count }, () => kind);
 
 type MovesResult =
-  | Readonly<{ kind: "moves"; moveKinds: readonly KeyboardMoveKind[] }>
+  | Readonly<{ kind: "moves"; moveKinds: readonly MoveKind[] }>
   | Readonly<{ kind: "unknown"; reason: string }>;
 
 const positionOf = (
@@ -150,7 +175,7 @@ function initialFocus(surface: RecognizedSurface): ExpectedStart {
 
 function openerAfterClose(
   end: Extract<CanonicalEnd, { kind: "interaction" }>,
-  structure: RecognizedStructure,
+  structure: FocusStructure,
 ): ExpectedStart {
   const open = openContainers(structure);
   const closed = containersAround(end.before, end.target.key).filter(
@@ -168,76 +193,150 @@ function openerAfterClose(
   return { kind: "unknown", reason: cause };
 }
 
-export const navigationTreeMaterialiser: PlaywrightCanonicalMaterialiser =
+export function startAfter(
+  end: CanonicalEnd,
+  structure: FocusStructure,
+): ExpectedStart {
+  const surface = activeSurface(structure);
+  const before = end.kind === "entry" ? undefined : openContainers(end.before);
+  if (end.kind === "entry" || !before?.has(surface.container.key))
+    return initialFocus(surface);
+  const menu = widgetsOf(surface).find(
+    ({ container }) => holdsUser(container.role) && !before.has(container.key),
+  );
+  if (menu)
+    return { kind: "object", object: entryItem(menu) ?? menu.container };
+  const acted = findObject(surface, end.target.key);
+  return acted
+    ? { kind: "object", object: acted }
+    : openerAfterClose(end, structure);
+}
+
+export type NavigationRequest = Readonly<{
+  target: RecognizedObject;
+  targetLocators: readonly Locator[];
+  intent: InteractionIntent;
+  start: ExpectedStart;
+  structure: FocusStructure;
+}>;
+
+export function deriveNavigationSteps({
+  target,
+  targetLocators,
+  intent,
+  start,
+  structure,
+}: NavigationRequest): CanonicalOutcome {
+  const surface = activeSurface(structure);
+  if (!findObject(surface, target.key)) {
+    return {
+      kind: "unknown",
+      reason: `${describeObject(target)} is not on ${describeSurface(surface)}, where the user is`,
+    };
+  }
+  if (start.kind === "unknown") return start;
+  const order = surface.stops;
+  const from =
+    start.kind === "document" || start.object.key === surface.container.key
+      ? -1
+      : positionOf(order, start.object);
+  if (
+    start.kind === "object" &&
+    from < 0 &&
+    start.object.key !== surface.container.key
+  ) {
+    return {
+      kind: "unknown",
+      reason: `expected start ${describeObject(start.object)} is not on ${describeSurface(surface)}`,
+    };
+  }
+  const to = positionOf(order, target);
+  const left = from < 0 ? undefined : order[from];
+  if (from !== to && left?.kind === "widget" && holdsUser(left.container.role))
+    return {
+      kind: "unknown",
+      reason: `${describeObject(target)} is outside the open ${describeObject(left.container)}, which closes when it is left`,
+    };
+  const arrival = order[to]!;
+  const moves =
+    arrival.kind === "object"
+      ? stopMoves(order, from, to, target)
+      : widgetMoves(
+          order,
+          from,
+          to,
+          target,
+          arrival,
+          start.kind === "object" ? start.object : undefined,
+        );
+  if (moves.kind === "unknown") return moves;
+  const built = buildPhysicalSteps(
+    moves.moveKinds.map((kind) => moveKeys[kind].key),
+    target,
+    targetLocators,
+    intent,
+  );
+  if (
+    intent.kind === "reach" &&
+    built.kind === "steps" &&
+    !built.steps.length
+  ) {
+    return {
+      kind: "unknown",
+      reason: `${describeObject(target)} is already the expected start, so no reach move can be derived`,
+    };
+  }
+  return built;
+}
+
+export const navigationTreeMaterialiser: CanonicalMaterialiser<PlaywrightReadPlatform> =
   Object.freeze({
-    derive(request: CanonicalRequest): CanonicalResult {
-      const { target, targetLocators, intent, start, structure } = request;
-      const surface = activeSurface(structure);
-      if (!findObject(surface, target.key)) {
-        return {
-          kind: "unknown",
-          reason: `${describeObject(target)} is not on ${describeSurface(surface)}, where the user is`,
-        };
-      }
-      if (start.kind === "unknown") return start;
-      const order = surface.stops;
-      const from =
-        start.kind === "document" || start.object.key === surface.container.key
-          ? -1
-          : positionOf(order, start.object);
-      if (
-        start.kind === "object" &&
-        from < 0 &&
-        start.object.key !== surface.container.key
-      ) {
-        return {
-          kind: "unknown",
-          reason: `expected start ${describeObject(start.object)} is not on ${describeSurface(surface)}`,
-        };
-      }
-      const to = positionOf(order, target);
-      const arrival = order[to]!;
-      const moves =
-        arrival.kind === "object"
-          ? stopMoves(order, from, to, target)
-          : widgetMoves(
-              order,
-              from,
-              to,
-              target,
-              arrival,
-              start.kind === "object" ? start.object : undefined,
-            );
-      if (moves.kind === "unknown") return moves;
-      const steps = buildPhysicalSteps(moves.moveKinds, targetLocators, intent);
-      if (intent.kind === "reach" && steps.length === 0) {
-        return {
-          kind: "unknown",
-          reason: `${describeObject(target)} is already the expected start, so no reach move can be derived`,
-        };
-      }
-      return { kind: "steps", steps };
+    providesContext: focusContextContract,
+    requiresContext: focusContextContract,
+
+    async prepare(observation, target, progression) {
+      if (!observation.recognizeTarget)
+        throw new Error(
+          "Playwright observation platform does not expose target structure recognition",
+        );
+      const prev = progressionOf(progression);
+      const observed = await observation.recognizeTarget(target.locators);
+      const { structure, openers } = enrichStructure(observed.structure, prev);
+      const start = startAfter(prev.end, structure);
+      return {
+        context: {
+          kind: focusContextContract.id,
+          target: observed.target,
+          structure,
+          start,
+        },
+        progression: {
+          end: {
+            kind: "interaction",
+            target: observed.target,
+            before: structure,
+          },
+          openers,
+        },
+      };
     },
 
-    startAfter(
-      end: CanonicalEnd,
-      structure: RecognizedStructure,
-    ): ExpectedStart {
-      const surface = activeSurface(structure);
-      const before =
-        end.kind === "entry" ? undefined : openContainers(end.before);
-      if (end.kind === "entry" || !before?.has(surface.container.key))
-        return initialFocus(surface);
-      const acted = findObject(surface, end.target.key);
-      return acted
-        ? { kind: "object", object: acted }
-        : openerAfterClose(end, structure);
+    derive({ target, intent, context }) {
+      const prepared = expectFocusContext(context);
+      return deriveNavigationSteps({
+        target: prepared.target,
+        targetLocators: target.locators,
+        intent,
+        start: prepared.start,
+        structure: prepared.structure,
+      });
     },
   });
 
 export const navigationTreeMaterialiserPlugin: CanonicalMaterialiserPlugin<PlaywrightPlatform> =
   {
-    kind: "canonical-materialiser",
+    kind: "materialiser",
+    role: "canonical",
     platformContract: playwrightContract,
     requiredInputModes: ["keyboard"],
     create(options) {

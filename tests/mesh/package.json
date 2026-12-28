@@ -1,0 +1,16 @@
+{
+  "name": "@ux-app-patterns/mesh-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test *.test.ts"
+  },
+  "devDependencies": {
+    "@ux-app-patterns/executor-playwright": "workspace:*",
+    "@ux-app-patterns/focus": "workspace:*",
+    "@ux-app-patterns/host": "workspace:*",
+    "@ux-app-patterns/model-ujg": "workspace:*"
+  }
+}

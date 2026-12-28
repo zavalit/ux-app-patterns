@@ -8,7 +8,7 @@
     "build": "pnpm --filter @ux-app-patterns/design-system build && astro build",
     "preview": "astro preview --port 4321",
     "check": "astro check && svelte-check --tsconfig tsconfig.json",
-    "test:e2e": "pnpm exec playwright test"
+    "test:e2e": "pnpm -w mesh:file-manager; live=$?; pnpm -w mesh:file-manager --materialise --replay && exit $live"
   },
   "dependencies": {
     "@ux-app-patterns/design-system": "workspace:*",
@@ -18,5 +18,6 @@
   },
   "devDependencies": {
     "@ux-app-patterns/inspector": "workspace:*"
+    
   }
 }

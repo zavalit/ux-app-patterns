@@ -3,7 +3,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertNever, type Id } from "@ux-app-patterns/execution-model";
+import {
+  assertNever,
+  type Id,
+  type TransitionValue,
+} from "@ux-app-patterns/execution-model";
 import { parse } from "yaml";
 export { assertNever, type Id } from "@ux-app-patterns/execution-model";
 
@@ -56,7 +60,8 @@ type Properties = {
   };
   AccessibleFeature: {
     accessibleFeatureName: string;
-    accessibleFeatureValue: string;
+    accessibleFeatureValue?: string;
+    accessibleFeatureValueMessageMeta?: Id;
   };
   AccessibleRelation: { accessibleRelationType: string; targetLocator: Id };
   MessageMeta: { defaultLocale: Id };
@@ -388,6 +393,40 @@ function messageOf(model: Model, meta: Id): string {
   return message.messageValue;
 }
 
+/** A feature has either a literal value, such as `true`, or a message for a value that people read. */
+function featureValueOf(
+  model: Model,
+  {
+    id,
+    accessibleFeatureValue: literal,
+    accessibleFeatureValueMessageMeta: meta,
+  }: Node<"AccessibleFeature">,
+): string {
+  if (literal !== undefined && meta === undefined) return literal;
+  if (literal === undefined && meta !== undefined)
+    return messageOf(model, meta);
+  throw new Error(`${id} needs either a literal value or a message`);
+}
+
+/** The text that each transition enters. Only a MessageMeta can stand for it so far. */
+export const inputsOf = (
+  model: Model,
+  values: Readonly<Record<Id, TransitionValue>>,
+): ReadonlyMap<Id, string> =>
+  new Map(
+    Object.entries(values).map(([id, value]) => {
+      const trigger = triggerOf(nodeOf(model, id, ...edgeTypes));
+      if (trigger.kind !== "command" || trigger.command === undefined)
+        throw new Error(`${id} has no Command, so nothing can be entered`);
+      if (typeof value === "string") return [id, value];
+      if (!isNodeOf(model, value.resource, "MessageMeta"))
+        throw new Error(
+          `Unsupported: the value of ${id} is ${value.resource}, which is no MessageMeta`,
+        );
+      return [id, messageOf(model, value.resource)];
+    }),
+  );
+
 export type LocatorDescriptor =
   | Readonly<{
       kind: "accessible";
@@ -425,7 +464,7 @@ export function locatorOf(model: Model, id: Id): LocatorDescriptor {
             const feature = nodeOf(model, featureId, "AccessibleFeature");
             return [
               feature.accessibleFeatureName,
-              feature.accessibleFeatureValue,
+              featureValueOf(model, feature),
             ];
           }),
         ),
@@ -531,12 +570,8 @@ export function memberBindingsOf(
   model: Model,
   state: Id,
 ): readonly BindingDescriptor[] {
-  // MVP: one Surface identifies a member; its other controls are modeled by locators.
-  if (
-    nodesOf(model, "Surface").filter(({ graphNode }) => graphNode === state)
-      .length !== 1
-  )
-    throw new Error(`Unsupported: ${state} requires one member Surface`);
+  if (!nodesOf(model, "Surface").some(({ graphNode }) => graphNode === state))
+    throw new Error(`${state} requires a member Surface`);
   return bindingsOf(model, state);
 }
 

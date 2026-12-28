@@ -1,13 +1,13 @@
-// Pure, handle-free contract between executor-playwright and its observers / materialisers.
-// Zero vendor imports, zero browser handles, zero DOM globals, zero executable step builders.
+// Pure, handle-free contract between executor-playwright and its observers / external strategies.
+// Zero vendor imports, zero browser handles, zero DOM globals, zero route orchestration.
 import {
   contract,
   type CheckResult,
   type DeclaredCheck,
   type Description,
-  type InteractionIntent,
   type Locator,
   type PhysicalStep,
+  type PlatformCapabilities,
 } from "@ux-app-patterns/execution-model";
 
 /**
@@ -23,16 +23,43 @@ export type ElementSelectorRelation =
   | Readonly<{ kind: "unknown"; reason: string }>;
 
 /**
- * Handle-free, black-box Web capabilities published strictly to Playwright observers.
- * Never exposes raw browser handles or page controls so plugins cannot leak resources or mutate the page.
+ * Read-only, handle-free Web observation capabilities supplied exclusively to Playwright observers.
+ * Never exposes browser handles, DOM mutations, or physical probing capabilities.
  */
-export type PlaywrightPlatform = Readonly<{
+export type PlaywrightObserverPlatform = Readonly<{
   readonly inputMode: string;
   compareRecordedTarget(
     stepIndex: number,
     selector: string,
   ): Promise<ElementSelectorRelation>;
 }>;
+
+/**
+ * Strictly read-only Web observation capabilities supplied to strategy preparation (`Session.observation`).
+ * Never exposes physical probing or live focus position.
+ */
+export type PlaywrightReadPlatform = Readonly<{
+  readonly inputMode: string;
+  isHovered?(locators: readonly Locator[]): Promise<boolean>;
+  recognizeTarget?(locators: readonly Locator[]): Promise<RecognizedTarget>;
+}>;
+
+/**
+ * Effectful Web recovery capabilities supplied exclusively after continuation is authorized (`Session.recovery`).
+ * Exposes live observed focus and bounded retracing keyboard probing.
+ */
+export type PlaywrightRecoveryPlatform = Readonly<{
+  readonly inputMode: string;
+  recognizeObservedTarget?(
+    locators: readonly Locator[],
+  ): Promise<ObservedTargetPage>;
+  readonly keyboardProbe?: KeyboardProbe;
+}>;
+
+export type PlaywrightPlatform = PlatformCapabilities<
+  PlaywrightReadPlatform,
+  PlaywrightRecoveryPlatform
+>;
 
 export const playwrightContract = contract<PlaywrightPlatform>(
   "@ux-app-patterns/playwright/v1",
@@ -41,30 +68,33 @@ export const playwrightContract = contract<PlaywrightPlatform>(
 export type PlaywrightObserver = Readonly<{
   verify(
     check: DeclaredCheck,
-    platform: PlaywrightPlatform,
+    platform: PlaywrightObserverPlatform,
   ): Promise<CheckResult>;
 }>;
 
-// --- Typed Playwright Keyboard Step & Move Protocol ---
+// --- Typed Playwright Keyboard Step Protocol ---
 
-export type KeyboardMoveKind =
-  "nextStop" | "previousStop" | "nextItem" | "previousItem";
-
-/** Typed physical steps exchanged between keyboard materialisers and executor-playwright. */
+/**
+ * All that the keyboard executor can do. Which key it is and what it means is known only to strategies.
+ * `focus: "moves"`: the key only moves the focus, onto `target` when there is one.
+ * `focus: "at"`: the focus has to be at `target` before. Without `focus`, `target` only has to be there.
+ * `chooses`: after the key, `target` is a select in which the option of this name is chosen.
+ * A press that does not only move the focus may take the transition, so no recovery follows it.
+ */
 export type PlaywrightKeyboardStep = (
   | Readonly<{
-      kind: "MoveStep";
+      kind: "press";
       target?: readonly Locator[];
-      params: Readonly<{ moveKind: KeyboardMoveKind }>;
+      params: Readonly<{
+        key: string;
+        focus?: "moves" | "at";
+        chooses?: string;
+      }>;
     }>
   | Readonly<{
-      kind: "ActivationStep";
+      kind: "type";
       target?: readonly Locator[];
-    }>
-  | Readonly<{
-      kind: "MutationStep";
-      target?: readonly Locator[];
-      params: Readonly<{ value: string }>;
+      params: Readonly<{ text: string }>;
     }>
 ) &
   PhysicalStep;
@@ -88,6 +118,13 @@ export const compositeWidgetRoles: ReadonlySet<string> = new Set(
   Object.values(compositeContainers).flat(),
 );
 
+/** An option that a select shows in its list. */
+export type RecognizedOption = Readonly<{
+  name: string;
+  chosen: boolean;
+  disabled: boolean;
+}>;
+
 /** One recognized object on the page that a user can be at or act on. */
 export type RecognizedObject = Readonly<{
   /** Stable key within a single document lifecycle. */
@@ -99,6 +136,8 @@ export type RecognizedObject = Readonly<{
    * `missing`: control left unfocusable. `none`: not a control.
    */
   focus: "stop" | "programmatic" | "missing" | "none";
+  /** Only for a native select that opens a list to choose one option from, in the order of that list. */
+  options?: readonly RecognizedOption[];
 }>;
 
 /** A recognized composite widget whose items are ordered in document order. */
@@ -108,7 +147,6 @@ export type RecognizedWidget = Readonly<{
   items: readonly RecognizedObject[];
   /** Key of the currently selected, checked, or active item. */
   current?: string;
-  openers: readonly RecognizedObject[];
 }>;
 
 /** One entry in the document order of a surface. */
@@ -121,7 +159,6 @@ export type RecognizedSurface = Readonly<{
   container: RecognizedObject;
   autofocus?: string;
   stops: readonly RecognizedStop[];
-  openers: readonly RecognizedObject[];
 }>;
 
 /** The document surface first, topmost modal surface last. */
@@ -129,53 +166,30 @@ export type RecognizedStructure = Readonly<{
   surfaces: readonly [RecognizedSurface, ...RecognizedSurface[]];
 }>;
 
-// --- Pure Canonical & Safe Fallback Materialiser Contracts ---
-
-/** Where the user is expected to be based purely on intended canonical progression (never live focus). */
-export type ExpectedStart =
-  | Readonly<{ kind: "document" }>
-  | Readonly<{ kind: "object"; object: RecognizedObject }>
-  | Readonly<{ kind: "unknown"; reason: string }>;
-
-/** End of the prior intended canonical progression. */
-export type CanonicalEnd =
-  | Readonly<{ kind: "entry" }>
-  | Readonly<{
-      kind: "interaction";
-      target: RecognizedObject;
-      before: RecognizedStructure;
-    }>;
-
-export type CanonicalRequest = Readonly<{
-  inputMode: string;
-  target: RecognizedObject;
-  targetLocators: readonly Locator[];
-  intent: InteractionIntent;
-  start: ExpectedStart;
+/** Stateless read-only snapshot of visible UI structure and target object (never includes live focus). */
+export type RecognizedTarget = Readonly<{
   structure: RecognizedStructure;
+  target: RecognizedObject;
 }>;
 
-export type CanonicalResult =
-  | Readonly<{ kind: "steps"; steps: readonly PlaywrightKeyboardStep[] }>
-  | Readonly<{ kind: "unknown"; reason: string }>;
+/** Observed UI snapshot including live focus position, supplied exclusively during authorized recovery. */
+export type ObservedTargetPage = RecognizedTarget &
+  Readonly<{
+    observedPosition?: RecognizedObject;
+  }>;
 
-/**
- * Pure canonical derivation contract: operates strictly on RecognizedStructure and ExpectedStart.
- * Never receives live focus or execution failures.
- */
-export type PlaywrightCanonicalMaterialiser = Readonly<{
-  derive(request: CanonicalRequest): CanonicalResult;
-  startAfter(end: CanonicalEnd, structure: RecognizedStructure): ExpectedStart;
-}>;
+// --- Bounded Keyboard Probe Capability ---
 
 export type ProbeLeg = Readonly<{
-  moveKind: KeyboardMoveKind;
+  key: string;
+  /** The key that undoes it. */
+  back: string;
   max: number;
   stopAtKeys: readonly string[];
 }>;
 
 export type MoveProbeResult =
-  | Readonly<{ kind: "moves"; moveKinds: readonly KeyboardMoveKind[] }>
+  | Readonly<{ kind: "arrived"; pressed: readonly string[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
 /** Handle-free, bounded, retracing probe executed by executor-playwright under AttemptOutcome observation. */
@@ -186,23 +200,4 @@ export type KeyboardProbe = Readonly<{
       routes: readonly (readonly ProbeLeg[])[];
     }>,
   ): Promise<MoveProbeResult>;
-}>;
-
-export type FallbackRequest = Readonly<{
-  inputMode: string;
-  target: RecognizedObject;
-  targetLocators: readonly Locator[];
-  intent: InteractionIntent;
-  structure: RecognizedStructure;
-  observedPosition?: RecognizedObject;
-  probe: KeyboardProbe;
-}>;
-
-export type FallbackResult =
-  | Readonly<{ kind: "steps"; steps: readonly PlaywrightKeyboardStep[] }>
-  | Readonly<{ kind: "none"; reason: string }>;
-
-/** Safe fallback recovery contract, invoked only after runner authorizes continuation. */
-export type PlaywrightFallbackMaterialiser = Readonly<{
-  recover(request: FallbackRequest): Promise<FallbackResult>;
 }>;

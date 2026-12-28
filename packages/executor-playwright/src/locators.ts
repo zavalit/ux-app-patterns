@@ -111,6 +111,8 @@ function basePlaywrightLocator(
         roleOptions(query),
       );
       for (const [feature, value] of Object.entries(features)) {
+        // No selector sees what a text control holds now; `resolveLocatorHandles` reads it.
+        if (feature === "value") continue;
         if (!isComputed(feature)) {
           locator = locator.and(
             page.locator(`[${attributeOf(feature)}=${JSON.stringify(value)}]`),
@@ -154,6 +156,25 @@ async function filterRelated(
       b: others.map((entry) => entry.handle),
       relation,
     },
+  );
+  return candidates.filter((_, index) => keep[index]);
+}
+
+/** The text controls among `candidates` that hold exactly `value` now. */
+async function filterHolding(
+  page: Page,
+  candidates: readonly ResolvedElement[],
+  value: string,
+): Promise<readonly ResolvedElement[]> {
+  const keep = await page.evaluate(
+    ({ elements, value }) =>
+      elements.map(
+        (el) =>
+          (el instanceof HTMLInputElement ||
+            el instanceof HTMLTextAreaElement) &&
+          el.value === value,
+      ),
+    { elements: candidates.map(({ handle }) => handle), value },
   );
   return candidates.filter((_, index) => keep[index]);
 }
@@ -208,6 +229,9 @@ async function resolveLocatorHandles(
   }
 
   if (query.kind === "accessible") {
+    const { value } = query.features;
+    if (value !== undefined)
+      matched = await filterHolding(page, matched, value);
     for (const relation of query.relations) {
       const targets = await resolveLocatorHandles(
         page,
@@ -297,6 +321,19 @@ async function describeElement(
 ): Promise<Description> {
   const snapshot = await locator.ariaSnapshot({ timeout: 1000 });
   return readSnapshot(snapshot);
+}
+
+/** Reads an element's accessible role and name for diagnostics, returning empty on browser lifecycle interruptions. */
+export async function describeLocator(
+  locator: PlaywrightLocator,
+): Promise<Description> {
+  try {
+    const snapshot = await locator.ariaSnapshot({ timeout: 500 });
+    return readSnapshot(snapshot);
+  } catch (error) {
+    if (!isInterrupted(error)) throw error;
+    return {};
+  }
 }
 
 /** Black-box View implementation using portable locators and disposed out-of-band handles. */

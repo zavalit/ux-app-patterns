@@ -1,6 +1,6 @@
 // Generic execution seam: zero platform UX concepts, zero modality constants, zero UJG.
 import type { CheckResult, DeclaredCheck } from "./checks.ts";
-import type { Id } from "./core.ts";
+import type { Contract, Id } from "./core.ts";
 import type { Description, Locator, View } from "./observation.ts";
 
 export type InteractionIntent =
@@ -8,12 +8,11 @@ export type InteractionIntent =
   | Readonly<{ kind: "activate" }>
   | Readonly<{ kind: "mutate"; value: string }>;
 
-export type InteractionTarget = Description &
-  Readonly<{
-    locators: readonly Locator[];
-    /** Step index when the executor tracks out-of-band check targets during live runs. */
-    stepIndex?: number;
-  }>;
+export type InteractionTarget = Readonly<{
+  locators: readonly Locator[];
+  /** This interaction leaves what an earlier one opened. */
+  returns?: true;
+}>;
 
 /** Modality-owned description of one physical action performed, for traces and diagnostics. */
 export type PerformedAction = Description &
@@ -24,7 +23,7 @@ export type PerformedAction = Description &
   }>;
 
 /**
- * One recorded physical step in a Materialisation.
+ * One physical step executed by a Session and recorded in a Materialisation.
  * Intermediate moves omit `target`; only the final move (or activation when 0 moves)
  * carries the modeled target locator, failing closed if it does not resolve uniquely.
  */
@@ -34,29 +33,29 @@ export type PhysicalStep = Readonly<{
   params?: Readonly<Record<string, unknown>>;
 }>;
 
-export type InteractionEvent = Readonly<{
-  performed: PerformedAction;
-  step?: PhysicalStep;
-}>;
-
 /** What an executor observed of the application during a failed interaction attempt. */
 export type AttemptOutcome =
   | Readonly<{ kind: "unchanged" }>
   | Readonly<{ kind: "uncertain"; reason: string }>;
 
-/** Thrown by a Session when an interaction or replay fails with an observed AttemptOutcome. */
-export class AttemptError extends Error {
-  override readonly name = "AttemptError";
-  readonly outcome: AttemptOutcome;
-  constructor(
-    message: string,
-    outcome: AttemptOutcome,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.outcome = outcome;
-  }
-}
+/** Outcome of performing one physical step sequence under AttemptOutcome observation. */
+export type AttemptResult =
+  | Readonly<{
+      kind: "succeeded";
+      performed: readonly PerformedAction[];
+    }>
+  | Readonly<{
+      kind: "failed";
+      performed: readonly PerformedAction[];
+      outcome: AttemptOutcome;
+      message: string;
+      cause?: unknown;
+    }>;
+
+export type PerformOptions = Readonly<{
+  /** Step index when the executor tracks out-of-band check targets. */
+  stepIndex?: number;
+}>;
 
 export type ContinuationAuthorization =
   | Readonly<{ kind: "authorized" }>
@@ -64,7 +63,7 @@ export type ContinuationAuthorization =
 
 /** Runner-owned continuation gate injected by host when fallback recovery is evaluated. */
 export type ContinuationGate = (
-  error: unknown,
+  outcome: AttemptOutcome,
   confirmBefore: () => Promise<boolean>,
 ) => Promise<ContinuationAuthorization>;
 
@@ -72,38 +71,98 @@ export type RecoveryResult =
   | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
   | Readonly<{ kind: "none"; reason: string }>;
 
-/** One black-box execution session bound to a single composite inputMode. */
-export interface Session {
-  readonly inputMode: Id;
-  /** The longest that a recognition is awaited. */
-  readonly timeoutMs: number;
-  /** What `work` reads, or undefined when the interface changed while it was reading. */
-  read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
-  /** Performs one semantic interaction intent through this session's single inputMode. */
-  interact(
+/**
+ * Separates read-only strategy observation (`read`) from effectful authorized recovery (`recovery`).
+ * Keeps canonical derivation structurally unable to probe or mutate the application.
+ */
+export type PlatformCapabilities<R = unknown, E = unknown> = Readonly<{
+  readonly read: R;
+  readonly recovery: E;
+}>;
+
+/** Result of asking one canonical materialiser to derive physical steps. */
+export type CanonicalOutcome =
+  | Readonly<{ kind: "steps"; steps: readonly PhysicalStep[] }>
+  | Readonly<{ kind: "unknown"; reason: string }>;
+
+/**
+ * One canonical route contributor. When multiple canonical materialisers are composed
+ * in declared order, at most one provides `prepare` (over read-only observation `R`)
+ * declaring `providesContext`, and each materialiser's `derive` is a pure synchronous
+ * transformation from prepared context + intent to physical steps (no platform access).
+ */
+export type CanonicalMaterialiser<R = unknown, C = unknown> = Readonly<{
+  /** Context contract produced by `prepare`, verified by `id` during host preflight. */
+  readonly providesContext?: Contract<C>;
+  /** Context contract required by `derive`, verified by `id` against the preparer at preflight. */
+  readonly requiresContext?: Contract<C>;
+  prepare?(
+    observation: R,
     target: InteractionTarget,
-    intent: InteractionIntent,
-    record: (event: InteractionEvent) => void | Promise<void>,
-  ): Promise<void>;
-  /** Pure canonical step derivation when a canonical materialiser is attached (never executes or retries). */
-  derive?(
-    target: InteractionTarget,
-    intent: InteractionIntent,
-  ): Promise<readonly PhysicalStep[]>;
-  /** Safe fallback step discovery from observed state when a fallback materialiser is attached. */
-  recover?(
+    progression?: unknown,
+  ): Promise<Readonly<{ context: C; progression?: unknown }>>;
+  derive(
+    request: Readonly<{
+      target: InteractionTarget;
+      intent: InteractionIntent;
+      context: C;
+    }>,
+  ): CanonicalOutcome;
+}>;
+
+/** Safe fallback route discovery invoked only after continuation is authorized. */
+export type FallbackMaterialiser<E = unknown> = Readonly<{
+  recover(
+    recovery: E,
     target: InteractionTarget,
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
+}>;
+
+/** Pure output of canonical derivation: physical steps plus the next opaque progression value. */
+export type DerivationResult = Readonly<{
+  steps: readonly PhysicalStep[];
+  progression?: unknown;
+}>;
+
+/**
+ * Owns how semantic interaction intents become physical steps (canonical derivation over read-only `R`)
+ * and, optionally, how alternative safe routes are discovered (over authorized recovery `E`).
+ * Separate from Session, which only reads views, performs physical steps, and reports outcomes.
+ */
+export interface InteractionStrategy<R = unknown, E = unknown> {
+  derive(
+    observation: R,
+    target: InteractionTarget,
+    intent: InteractionIntent,
+    progression?: unknown,
+  ): Promise<DerivationResult>;
+  recover?(
+    recovery: E,
+    target: InteractionTarget,
+    intent: InteractionIntent,
+  ): Promise<RecoveryResult>;
+}
+
+/** One black-box execution session bound to a single composite inputMode. */
+export interface Session<R = unknown, E = unknown> {
+  readonly inputMode: Id;
+  /** The longest that a recognition is awaited. */
+  readonly timeoutMs: number;
+  /** Strictly read-only platform observation capabilities supplied to canonical derivation. */
+  readonly observation?: R;
+  /** Effectful platform recovery capabilities supplied only after continuation is authorized. */
+  readonly recovery?: E;
+  /** What `work` reads, or undefined when the interface changed while it was reading. */
+  read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
   /**
-   * Replays all recorded physical steps of one interaction under AttemptOutcome observation;
-   * any `step.target` is already verified unique.
+   * Performs physical steps under AttemptOutcome observation, returning performed actions
+   * (including partial actions on failure) by value. Rejects upfront on unknown or malformed steps.
    */
-  replay(
+  perform(
     steps: readonly PhysicalStep[],
-    stepIndex: number,
-    record?: (performed: PerformedAction) => void | Promise<void>,
-  ): Promise<void>;
+    options?: PerformOptions,
+  ): Promise<AttemptResult>;
   /** Verifies a declared behavioral check via the executor's bound observer. */
   verifyCheck?(check: DeclaredCheck): Promise<CheckResult>;
 }
@@ -114,21 +173,54 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
-export interface Executor {
+/** Directory allocated for session-scoped diagnostic artifacts. */
+export type ArtifactDirectory = Readonly<{
+  path: string;
+}>;
+
+/** Reference to one diagnostic artifact produced during a session. */
+export type ArtifactRef = Readonly<{
+  path: string;
+}>;
+
+export type SessionOptions = Readonly<{
+  trackTargets?: TargetTracking;
+  artifacts?: ArtifactDirectory;
+}>;
+
+/** Outcome of one session lifecycle, returning artifacts and any teardown failures alongside the session result. */
+export type SessionResult<A> =
+  | Readonly<{
+      kind: "completed";
+      result: A;
+      artifacts: readonly ArtifactRef[];
+      lifecycleErrors?: readonly string[];
+    }>
+  | Readonly<{
+      kind: "failed";
+      error: Error;
+      artifacts: readonly ArtifactRef[];
+      lifecycleErrors?: readonly string[];
+    }>;
+
+export interface Executor<R = unknown, E = unknown> {
   readonly inputMode: Id;
   /** Bound observer check kinds keyed by suite check binding id, for fail-closed preflight before opening a session. */
   readonly boundChecks?: Readonly<Record<string, string>>;
   /** Opens `entry` and closes the session when `work` is done. */
   withSession<T>(
     entry: Id,
-    work: (session: Session) => Promise<T>,
-    options?: Readonly<{
-      trackTargets?: TargetTracking;
-    }>,
-  ): Promise<T>;
+    work: (session: Session<R, E>) => Promise<T>,
+    options?: SessionOptions,
+  ): Promise<SessionResult<T>>;
 }
 
-/** Knows where one application's entries are. */
+/** Concrete input: the text itself, or a resource of the model that states it. */
+export type TransitionValue = string | Readonly<{ resource: Id }>;
+
+/** Knows where one application's entries are, and what is entered into it. */
 export interface Client {
   urlOf(entry: Id): string;
+  /** Input data by transition, and nothing else. One client has one value for a transition, wherever it is taken. */
+  readonly transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }

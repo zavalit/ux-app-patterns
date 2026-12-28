@@ -7,8 +7,9 @@ export type CliOptions = Readonly<{
   materialise: boolean;
   replay: boolean;
   headed: boolean;
-  pauseMs?: number;
   outDir: string;
+  artifactsDir?: string;
+  report?: string;
   baseUrl?: string;
   serveDir?: string;
   tests: readonly string[];
@@ -37,11 +38,12 @@ Filters:
 
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
-  --pause <ms>            Pause between live steps in ms (default: 700 with --headed, 0 headless)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
+  --artifacts <dir>       Root directory for per-invocation diagnostic artifacts (default: .mesh/runs)
+  --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
   --base-url <url>        Override BASE_URL for suite interpolation
   --serve <dir>           Serve a static build directory locally and set BASE_URL
-  --plugins <module>      Additional plugin module exporting Registry (repeatable)
+  --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
   -h, --help              Show this help message`;
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
@@ -55,8 +57,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       materialise: { type: "boolean", default: false },
       replay: { type: "boolean", default: false },
       headed: { type: "boolean", default: false },
-      pause: { type: "string" },
       out: { type: "string", default: ".materialisations" },
+      artifacts: { type: "string" },
+      report: { type: "string" },
       "base-url": { type: "string" },
       serve: { type: "string" },
       test: { type: "string", multiple: true, default: [] },
@@ -88,16 +91,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
   if (positionals.length !== 1) {
     throw new Error(
       positionals.length === 0
-        ? "Missing path to a suite file (e.g. apps/file-manager/mesh.yaml)"
+        ? "Missing path to a suite file (e.g. path/to/mesh.yaml)"
         : `Expected one suite file, got: ${positionals.join(", ")}`,
     );
-  }
-
-  let pauseMs: number | undefined;
-  if (values.pause !== undefined) {
-    pauseMs = Number(values.pause);
-    if (!Number.isFinite(pauseMs) || pauseMs < 0)
-      throw new Error(`Invalid --pause value: ${values.pause}`);
   }
 
   return {
@@ -107,8 +103,9 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     materialise: values.materialise,
     replay: values.replay,
     headed: values.headed,
-    ...(pauseMs !== undefined && { pauseMs }),
     outDir: values.out,
+    ...(values.artifacts !== undefined && { artifactsDir: values.artifacts }),
+    ...(values.report !== undefined && { report: values.report }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
     ...(values.serve !== undefined && { serveDir: values.serve }),
     tests: values.test,

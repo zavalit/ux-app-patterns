@@ -1,30 +1,38 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import type { Run } from "@ux-app-patterns/host";
+import {
+  contract,
+  type CheckResult,
+  type ExecutionStep,
+} from "@ux-app-patterns/execution-model";
+import { loadSuite, type Registry, type Run } from "@ux-app-patterns/host";
 import {
   artifactFileName,
   filterRuns,
   parseCliArgs,
+  performRuns,
   runCli,
+  type RunReport,
 } from "../src/index.ts";
-
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
   const parsed = parseCliArgs([
-    "apps/file-manager/mesh.yaml",
+    "suites/mesh.yaml",
     "--materialise",
     "--replay",
     "--headed",
-    "--pause",
-    "250",
     "--out",
     "tmp/mats",
+    "--artifacts",
+    "tmp/runs",
     "--base-url",
     "http://localhost:4321/",
     "--serve",
-    "apps/file-manager/dist",
+    "suites/dist",
     "--test",
     "moved-file",
     "--test",
@@ -42,16 +50,16 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
   ]);
 
   assert.deepEqual(parsed, {
-    suite: "apps/file-manager/mesh.yaml",
+    suite: "suites/mesh.yaml",
     help: false,
     list: false,
     materialise: true,
     replay: true,
     headed: true,
-    pauseMs: 250,
     outDir: "tmp/mats",
+    artifactsDir: "tmp/runs",
     baseUrl: "http://localhost:4321/",
-    serveDir: "apps/file-manager/dist",
+    serveDir: "suites/dist",
     tests: ["moved-file", "searched-file"],
     journeys: ["move"],
     executors: ["web-keyboard"],
@@ -61,7 +69,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
   });
 });
 
-test("parseCliArgs rejects missing suite, unknown flags, and invalid pause", () => {
+test("parseCliArgs rejects missing suite and unknown flags", () => {
   assert.throws(() => parseCliArgs([]), /Missing path to a suite file/);
   assert.throws(
     () => parseCliArgs(["a.yaml", "b.yaml"]),
@@ -70,10 +78,6 @@ test("parseCliArgs rejects missing suite, unknown flags, and invalid pause", () 
   assert.throws(
     () => parseCliArgs(["a.yaml", "--verify"]),
     /Unknown option '--verify'/,
-  );
-  assert.throws(
-    () => parseCliArgs(["a.yaml", "--pause=-1"]),
-    /Invalid --pause value/,
   );
   assert.equal(parseCliArgs(["--help"]).help, true);
 });
@@ -103,7 +107,13 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     fields: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
   ): Run => ({
     ...fields,
-    execute: () => Promise.resolve("ok"),
+    checks: [],
+    execute: () =>
+      Promise.resolve({
+        kind: "completed",
+        result: { kind: "completed", steps: [], summary: "ok" },
+        artifacts: [],
+      }),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () => Promise.reject(new Error("unused")),
   });
@@ -136,39 +146,532 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   );
 });
 
-test("runCli --list loads apps/file-manager/mesh.yaml without launching a browser", async () => {
+test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and reports what was executed", async () => {
+  const performed: string[] = [];
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
+  const run = (
+    name: string,
+    status?: CheckResult["status"],
+    declared = true,
+  ): Run => {
+    const checks: CheckResult[] = status
+      ? [{ checkId: "check", kind: "kind", status }]
+      : [];
+    return {
+      test: name,
+      journey: "j",
+      executor: "e",
+      inputMode: "keyboard",
+      checks: declared ? ["check"] : [],
+      async execute() {
+        performed.push(name);
+        return {
+          kind: "completed",
+          result: {
+            kind: "completed",
+            steps: [
+              {
+                relationship: "r",
+                performed: [],
+                outcome: "entered",
+                checks,
+                trace: name,
+              },
+            ],
+            summary: name,
+          },
+          artifacts: [],
+        };
+      },
+      materialise: () => Promise.reject(new Error("unused")),
+      verify: () => Promise.reject(new Error("unused")),
+    };
+  };
+  const options = {
+    materialise: false,
+    replay: false,
+    outDir: "",
+  };
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await performRuns(
+      [run("undeclared", undefined, false), run("regular", "passed")],
+      options,
+    );
+    performed.length = 0;
+    await assert.rejects(
+      performRuns(
+        [
+          {
+            ...run("crash"),
+            execute: () =>
+              Promise.resolve({
+                kind: "completed",
+                result: {
+                  kind: "failed",
+                  steps: [],
+                  failedStep: {
+                    stepIndex: 0,
+                    relationship: "r",
+                    performed: [{ kind: "press", detail: "Enter" }],
+                  },
+                  error: new Error("no way through"),
+                },
+                artifacts: [{ path: "/tmp/crash/playwright-trace.zip" }],
+              }),
+          },
+          run("finding", "failed"),
+          run("never-checked"),
+          run("regular", "passed"),
+        ],
+        { ...options, report },
+      ),
+      (error: Error) =>
+        /3 of 4 runs/.test(error.message) &&
+        /crash[^]*no way through[^]*finding[^]*never-checked/.test(
+          error.message,
+        ) &&
+        !/regular/.test(error.message),
+    );
+    assert.equal(performed.length, 3);
+    const reported = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly RunReport[];
+    assert.deepEqual(
+      reported.map(
+        ({
+          test,
+          status,
+          declaredChecks,
+          findings,
+          steps,
+          failedStep,
+          artifacts,
+          error,
+        }) => [
+          test,
+          status,
+          declaredChecks,
+          findings,
+          steps.flatMap(({ checks = [] }) =>
+            checks.map(({ status }) => status),
+          ),
+          failedStep?.performed.map(({ kind }) => kind),
+          artifacts.map(({ path }) => path),
+          error,
+        ],
+      ),
+      [
+        [
+          "crash",
+          "failed",
+          ["check"],
+          [],
+          [],
+          ["press"],
+          ["/tmp/crash/playwright-trace.zip"],
+          "no way through",
+        ],
+        [
+          "finding",
+          "failed",
+          ["check"],
+          ["check failed"],
+          ["failed"],
+          undefined,
+          [],
+          undefined,
+        ],
+        [
+          "never-checked",
+          "failed",
+          ["check"],
+          ["check never ran"],
+          [],
+          undefined,
+          [],
+          undefined,
+        ],
+        [
+          "regular",
+          "passed",
+          ["check"],
+          [],
+          ["passed"],
+          undefined,
+          [],
+          undefined,
+        ],
+      ],
+    );
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("a live run says when the canonical route failed and the fallback stepped in", async () => {
   const lines: string[] = [];
   const originalLog = console.log;
-  console.log = (...args: unknown[]) => {
-    lines.push(args.map(String).join(" "));
-  };
+  console.log = (line: string) => lines.push(line);
+  const step = (relationship: string, message?: string): ExecutionStep => ({
+    relationship,
+    performed: [],
+    outcome: "entered",
+    trace: relationship,
+    ...(message !== undefined && {
+      canonicalFailure: {
+        stepIndex: 0,
+        relationship,
+        message,
+      },
+    }),
+  });
   try {
-    await runCli(
-      ["apps/file-manager/mesh.yaml", "--list", "--input-mode", "keyboard"],
-      repoRoot,
+    await performRuns(
+      [
+        {
+          test: "t",
+          journey: "j",
+          executor: "e",
+          inputMode: "keyboard",
+          checks: [],
+          execute: () =>
+            Promise.resolve({
+              kind: "completed",
+              result: {
+                kind: "completed",
+                steps: [step("walked"), step("recovered", "no focus")],
+                summary: "done",
+              },
+              artifacts: [],
+            }),
+          materialise: () => Promise.reject(new Error("unused")),
+          verify: () => Promise.reject(new Error("unused")),
+        },
+      ],
+      { materialise: false, replay: false, outDir: "" },
     );
   } finally {
     console.log = originalLog;
   }
+  assert.deepEqual(lines.slice(1), [
+    "walked",
+    "recovered",
+    "   canonical failed (no focus): continued with the fallback",
+    "✓ done",
+  ]);
+});
 
-  assert.equal(lines.length, 4);
-  assert.ok(lines.every((line) => line.includes("keyboard")));
+test("the report of a replay holds its path, failedStep, status, and artifacts, also when it fails", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
+  const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
+  const trace = [{ path: "/tmp/replay/playwright-trace.zip" }];
+  const run = (test: string, fails: boolean): Run => ({
+    test,
+    journey: "j",
+    executor: "e",
+    inputMode: "keyboard",
+    checks: [],
+    execute: () => Promise.reject(new Error("unused")),
+    materialise: () => Promise.reject(new Error("unused")),
+    verify: () =>
+      Promise.resolve({
+        kind: "completed",
+        result: fails
+          ? {
+              kind: "failed",
+              steps: taken,
+              failedStep: {
+                stepIndex: 1,
+                relationship: "next",
+                performed: [{ kind: "activate" }],
+              },
+              error: new Error("stuck"),
+            }
+          : {
+              kind: "completed",
+              steps: taken,
+              result: {
+                unverified: [],
+                assumed: [],
+                checks: [],
+                canonicalFailures: [],
+              },
+            },
+        artifacts: trace,
+      }),
+  });
+  const runs = [run("passes", false), run("fails", true)];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    for (const item of runs)
+      writeFileSync(join(directory, artifactFileName(item)), "{}");
+    await assert.rejects(
+      performRuns(runs, {
+        materialise: false,
+        replay: true,
+        outDir: directory,
+        report,
+      }),
+      /1 of 2 runs/,
+    );
+    const steps = [{ relationship: "taken", performed: [{ kind: "press" }] }];
+    const [passes, fails] = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly RunReport[];
+    assert.equal(passes?.status, "passed");
+    assert.deepEqual(passes?.replayed, {
+      status: "passed",
+      materialisationPath: join(directory, artifactFileName(runs[0]!)),
+      steps,
+      unverified: [],
+      assumed: [],
+      findings: [],
+      artifacts: trace,
+    });
+    assert.equal(fails?.status, "failed");
+    assert.deepEqual(fails?.replayed, {
+      status: "failed",
+      materialisationPath: join(directory, artifactFileName(runs[1]!)),
+      steps,
+      failedStep: {
+        stepIndex: 1,
+        relationship: "next",
+        performed: [{ kind: "activate" }],
+      },
+      findings: [],
+      artifacts: trace,
+      error: "stuck",
+    });
+    assert.equal(fails?.error, undefined);
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test("runCli --replay fails with a clear message when artifacts do not exist", async () => {
-  await assert.rejects(
-    () =>
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    writeFileSync(
+      join(directory, "mesh.yaml"),
+      `
+kind: suite
+model: { use: test/model }
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver: { use: test/resolver }
+executors:
+  web:
+    use: test/executor
+    inputMode: default
+    client: { use: test/client }
+`,
+    );
+    await assert.rejects(
       runCli(
         [
-          "apps/file-manager/mesh.yaml",
+          "mesh.yaml",
+          "--plugins",
+          fileURLToPath(new URL("stub-registry.ts", import.meta.url)),
           "--replay",
-          "--test",
-          "unselected-file",
           "--out",
-          "/tmp/mesh-cli-missing-artifacts",
+          "artifacts",
         ],
-        repoRoot,
+        directory,
       ),
-    /Materialisation artifact not found:.*Run with --materialise first/,
+      /Materialisation artifact not found:.*t--j--default\.json.*Run with --materialise first/,
+    );
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("materialisation write failure preserves collected steps, artifacts, and lifecycleErrors without claiming materialisationPath", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const report = join(directory, "report.json");
+  // Place a regular file where outDir expects a directory so writing the artifact fails.
+  const blockedOutDir = join(directory, "blocked");
+  writeFileSync(blockedOutDir, "not a directory");
+  const trace = [{ path: "/tmp/mat/playwright-trace.zip" }];
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(
+      performRuns(
+        [
+          {
+            test: "t",
+            journey: "j",
+            executor: "e",
+            inputMode: "keyboard",
+            checks: [],
+            execute: () => Promise.reject(new Error("unused")),
+            materialise: () =>
+              Promise.resolve({
+                kind: "completed",
+                result: {
+                  kind: "completed",
+                  steps: [
+                    {
+                      relationship: "urn:rel",
+                      performed: [{ kind: "press", detail: "Enter" }],
+                      outcome: "entered",
+                      trace: "step",
+                    },
+                  ],
+                  materialisation: {
+                    version: 4,
+                    entry: "urn:entry",
+                    inputMode: "keyboard",
+                    opening: [],
+                    relationships: [],
+                  },
+                },
+                artifacts: trace,
+                lifecycleErrors: ["browser close: already closed"],
+              }),
+            verify: () => Promise.reject(new Error("unused")),
+          },
+        ],
+        {
+          materialise: true,
+          replay: false,
+          outDir: blockedOutDir,
+          report,
+        },
+      ),
+      /1 of 1 runs/,
+    );
+    const [entry] = JSON.parse(
+      readFileSync(report, "utf8"),
+    ) as readonly RunReport[];
+    assert.equal(entry?.status, "failed");
+    assert.equal(entry?.materialisationPath, undefined);
+    assert.equal(entry?.steps.length, 1);
+    assert.deepEqual(entry?.artifacts, trace);
+    assert.deepEqual(entry?.lifecycleErrors, ["browser close: already closed"]);
+    assert.ok(entry?.error);
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("explicit artifactsDir still isolates invocations and unique runs underneath it", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const suiteFile = join(directory, "mesh.yaml");
+  const artifactsRoot = join(directory, "results");
+  writeFileSync(
+    suiteFile,
+    `
+kind: suite
+model: { use: test/model }
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver: { use: test/resolver }
+executors:
+  web:
+    use: test/executor
+    inputMode: default
+    client: { use: test/client }
+`,
   );
+  const seenPaths: string[] = [];
+  const modelContract = contract("test-model/v1");
+  const platformContract = contract("test-platform/v1");
+  const registry: Registry = {
+    "test/model": {
+      kind: "model",
+      modelContract,
+      create: () => ({
+        modelContract,
+        prepare: ({ select }) => [
+          {
+            entry: select,
+            execute: async () => ({
+              kind: "completed",
+              steps: [],
+              summary: "ok",
+            }),
+            materialise: () => Promise.reject(new Error("unused")),
+          },
+        ],
+      }),
+    },
+    "test/resolver": { kind: "resolver", modelContract, create: () => ({}) },
+    "test/executor": {
+      kind: "executor",
+      platformContract,
+      supportedInputModes: ["default"],
+      create: ({ inputMode }) => ({
+        inputMode,
+        async withSession(_entry, work, options) {
+          if (options?.artifacts?.path) seenPaths.push(options.artifacts.path);
+          return {
+            kind: "completed",
+            result: await work({
+              inputMode,
+              timeoutMs: 10,
+              read: async () => undefined,
+              perform: async () => ({ kind: "succeeded", performed: [] }),
+            }),
+            artifacts: [],
+          };
+        },
+      }),
+      defaultStrategy: () => ({
+        derive: async () => ({ steps: [] }),
+      }),
+    },
+    "test/client": {
+      kind: "client",
+      create: () => ({ urlOf: () => "http://localhost/" }),
+    },
+  };
+  try {
+    const [first] = loadSuite(suiteFile, registry, {
+      artifactsDir: artifactsRoot,
+    });
+    const [second] = loadSuite(suiteFile, registry, {
+      artifactsDir: artifactsRoot,
+    });
+    await first!.execute();
+    await second!.execute();
+    assert.equal(seenPaths.length, 2);
+    const [p1, p2] = seenPaths;
+    assert.notEqual(p1, p2);
+    for (const allocated of seenPaths) {
+      assert.ok(allocated.startsWith(`${artifactsRoot}/`));
+      const relativeParts = allocated
+        .slice(artifactsRoot.length + 1)
+        .split("/");
+      // <invocationId>/<runId>/execute
+      assert.equal(relativeParts.length, 3);
+      assert.equal(relativeParts[2], "execute");
+    }
+    const inv1 = p1!.slice(artifactsRoot.length + 1).split("/")[0];
+    const inv2 = p2!.slice(artifactsRoot.length + 1).split("/")[0];
+    assert.notEqual(inv1, inv2);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });

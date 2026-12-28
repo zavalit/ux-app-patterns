@@ -9,6 +9,7 @@
   },
   "exports": {
     "./button": "./src/components/Button/Button.svelte",
+    "./icon": "./src/components/Icon/Icon.svelte",
     "./menu-button": "./src/components/MenuButton/MenuButton.svelte",
     "./tokens.css": "./src/styles/generated/tokens.css",
     "./base.css": "./src/styles/base.css",

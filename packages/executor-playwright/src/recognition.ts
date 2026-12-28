@@ -5,11 +5,13 @@ import type { Locator } from "@ux-app-patterns/execution-model";
 import {
   compositeContainers,
   compositeWidgetRoles,
+  type ObservedTargetPage,
   type RecognizedObject,
+  type RecognizedOption,
   type RecognizedStop,
   type RecognizedStructure,
   type RecognizedSurface,
-  type RecognizedWidget,
+  type RecognizedTarget,
 } from "./contract.ts";
 import {
   isInterrupted,
@@ -157,13 +159,26 @@ const readPage = ({
       }
       return "";
     },
+    optionsOf(el: Element): readonly RecognizedOption[] | undefined {
+      if (!(el instanceof HTMLSelectElement) || el.multiple || el.size > 1)
+        return undefined;
+      return [...el.options]
+        .filter((option) => getComputedStyle(option).display !== "none")
+        .map((option) => ({
+          name: option.label,
+          chosen: option.selected,
+          disabled: option.matches(":disabled"),
+        }));
+    },
     describe(el: Element): RecognizedObject {
       const role = dom.roleOf(el);
+      const options = dom.optionsOf(el);
       return {
         key: dom.keyOf(el),
         role,
         name: dom.nameOf(el, role),
         focus: dom.focusOf(el, role),
+        ...(options && { options }),
       };
     },
     visit(el: Element, within: readonly string[]): void {
@@ -230,19 +245,16 @@ const objectOf = ({
   role,
   name,
   focus,
+  options,
 }: RecognizedObject): RecognizedObject => ({
   key,
   role,
   name,
   focus,
+  ...(options && { options }),
 });
 
-type OpenersOf = (container: string) => readonly RecognizedObject[];
-
-function stopsOf(
-  members: readonly PageObject[],
-  openersOf: OpenersOf,
-): readonly RecognizedStop[] {
+function stopsOf(members: readonly PageObject[]): readonly RecognizedStop[] {
   const widgets = new Map(
     members.filter((item) => item.widget).map((item) => [item.key, item]),
   );
@@ -261,7 +273,6 @@ function stopsOf(
         container: objectOf(item),
         items: items.map(objectOf),
         ...(current ? { current } : {}),
-        openers: openersOf(item.key),
       });
     } else {
       stops.push({ kind: "object", object: objectOf(item) });
@@ -270,10 +281,10 @@ function stopsOf(
   return stops;
 }
 
-function structureOf(
-  { document, objects }: Pick<PageReading, "document" | "objects">,
-  openersOf: OpenersOf,
-): RecognizedStructure {
+function structureOf({
+  document,
+  objects,
+}: Pick<PageReading, "document" | "objects">): RecognizedStructure {
   const modals = (["declared", "top-layer"] as const).flatMap((kind) =>
     objects.filter(({ modal }) => modal === kind),
   );
@@ -288,8 +299,7 @@ function structureOf(
       kind: "surface",
       container,
       ...(autofocus ? { autofocus } : {}),
-      stops: stopsOf(members, openersOf),
-      openers: openersOf(container.key),
+      stops: stopsOf(members),
     };
   };
   return {
@@ -300,84 +310,29 @@ function structureOf(
   };
 }
 
-function openContainerKeys({
-  surfaces,
-}: RecognizedStructure): ReadonlySet<string> {
-  return new Set(
-    surfaces.flatMap((surface) => [
-      surface.container.key,
-      ...surface.stops
-        .filter((stop): stop is RecognizedWidget => stop.kind === "widget")
-        .map((widget) => widget.container.key),
-    ]),
-  );
-}
-
-function enclosingOpeners(
-  { surfaces }: RecognizedStructure,
-  key: string,
-): readonly RecognizedObject[] {
-  for (const surface of surfaces) {
-    const stop = surface.stops.find((candidate) =>
-      candidate.kind === "object"
-        ? candidate.object.key === key
-        : candidate.container.key === key ||
-          candidate.items.some((item) => item.key === key),
-    );
-    if (!stop) continue;
-    return stop.kind === "widget"
-      ? [...stop.openers, ...surface.openers]
-      : surface.openers;
-  }
-  return [];
-}
-
-export type RecognizedTargetPage = Readonly<{
-  structure: RecognizedStructure;
-  target: RecognizedObject;
-  observedPosition?: RecognizedObject;
-}>;
-
-/** Session-scoped read-only UI structure recognizer with out-of-band handle disposal. */
+/** Session-scoped stateless read-only UI structure recognizer with out-of-band handle disposal. */
 export class PlaywrightRecognition {
   private readonly page: Page;
   private readonly adapters: LocatorAdapters;
   private registry: JSHandle<ElementRegistry> | undefined;
-  private readonly openers = new Map<string, readonly RecognizedObject[]>();
-  private lastInteraction?: Readonly<{
-    target: RecognizedObject;
-    before: RecognizedStructure;
-  }>;
 
   constructor(page: Page, adapters: LocatorAdapters) {
     this.page = page;
     this.adapters = adapters;
   }
 
-  recordOpenedFrom(
-    target: RecognizedObject,
-    before: RecognizedStructure,
-  ): void {
-    this.lastInteraction = { target, before };
-  }
-
-  private openersOf(container: string): readonly RecognizedObject[] {
-    if (
-      this.lastInteraction &&
-      !openContainerKeys(this.lastInteraction.before).has(container)
-    ) {
-      const { before, target } = this.lastInteraction;
-      this.openers.set(container, [
-        target,
-        ...enclosingOpeners(before, target.key),
-      ]);
-    }
-    return this.openers.get(container) ?? [];
-  }
-
+  /** Pure structural read: never exposes live focus position. */
   async recognizeTarget(
     locators: readonly Locator[],
-  ): Promise<RecognizedTargetPage> {
+  ): Promise<RecognizedTarget> {
+    const { structure, target } = await this.recognizeObservedTarget(locators);
+    return { structure, target };
+  }
+
+  /** Observed read including live focus position, for authorized recovery only. */
+  async recognizeObservedTarget(
+    locators: readonly Locator[],
+  ): Promise<ObservedTargetPage> {
     return withUniqueElement(
       this.page,
       this.adapters,
@@ -388,7 +343,7 @@ export class PlaywrightRecognition {
 
   private async recognizeHandle(
     target: ElementHandle<HTMLElement>,
-  ): Promise<RecognizedTargetPage> {
+  ): Promise<ObservedTargetPage> {
     const registry = await this.currentRegistry();
     const reading = await this.page.evaluate(readPage, {
       registry,
@@ -403,7 +358,7 @@ export class PlaywrightRecognition {
         "The target element is not part of the recognized visible UI structure",
       );
     return {
-      structure: structureOf(reading, (container) => this.openersOf(container)),
+      structure: structureOf(reading),
       target: objectOf(found),
       ...(reading.position ? { observedPosition: reading.position } : {}),
     };
@@ -446,6 +401,5 @@ export class PlaywrightRecognition {
       await this.registry.dispose().catch(() => {});
       this.registry = undefined;
     }
-    this.openers.clear();
   }
 }

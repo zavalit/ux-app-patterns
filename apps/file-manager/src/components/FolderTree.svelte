@@ -1,14 +1,18 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import Icon from "@ux-app-patterns/design-system/icon";
   import st from "./FolderTree.module.css";
   let {
     folders,
+    counts,
     current,
     revealFolder = "",
     declared = false,
     navigationTree = false,
   }: {
     folders: string[];
+    /** How many items each folder holds itself. */
+    counts: Record<string, number>;
     current: string;
     revealFolder?: string;
     declared?: boolean;
@@ -142,7 +146,7 @@
       >
         {#if children(f).length}<span
             aria-hidden="true"
-            class={st.caret}
+            class={[st.caret, expanded.includes(f) && st.open]}
             onclick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -150,8 +154,11 @@
               focus(f);
             }}
           >
-            {expanded.includes(f) ? "▾" : "▸"}
-          </span>{/if}{name(f)}
+            <Icon name="chevron" />
+          </span>{/if}
+        <span class={st.icon}><Icon name="folder" /></span>
+        <span class={st.label}>{name(f)}</span>
+        <span class={st.count} data-count={counts[f]}></span>
       </a>
       {#if children(f).length && expanded.includes(f)}<ul
           role="group"

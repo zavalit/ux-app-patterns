@@ -1,28 +1,37 @@
 // Reads a suite configuration and composes plugins purely by Contract.id.
 // Zero dependency on model-ujg, executor-playwright, or any concern package.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
+  ArtifactDirectory,
   BoundCheck,
   BoundExecutorCheck,
+  CanonicalMaterialiser,
   CanonicalMaterialiserPlugin,
   CheckProviderPlugin,
   Client,
   ClientPlugin,
-  ExecutionStep,
+  ExecutionOutcome,
   ExecutorPlugin,
+  FallbackMaterialiser,
   FallbackMaterialiserPlugin,
   Id,
+  InteractionStrategy,
+  JourneyRunOptions,
   Materialisation,
-  MaterialisationResult,
+  MaterialisationOutcome,
+  MaterialiseOutcome,
+  MaterialiserRole,
   ModelPlugin,
   ObserverPlugin,
   Plugin,
   ResolverPlugin,
+  SessionResult,
   Settings,
 } from "@ux-app-patterns/execution-model";
 import {
-  continuationGate,
+  authorizeContinuation,
   executeMaterialisation,
 } from "@ux-app-patterns/runner";
 import { parse } from "yaml";
@@ -153,14 +162,41 @@ export type Run = Readonly<{
   caseId?: string;
   executor: string;
   inputMode: Id;
+  /** The ids of the checks this journey declares; each of them has to run. */
+  checks: readonly string[];
   execute(
-    record: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<string>;
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<ExecutionOutcome>>;
   materialise(
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
-  verify(materialisation: Materialisation): Promise<MaterialisationResult>;
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<MaterialiseOutcome>>;
+  verify(
+    materialisation: Materialisation,
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<MaterialisationOutcome>>;
 }>;
+
+export type LoadSuiteOptions = Readonly<{
+  /** Root directory where per-invocation execution artifact folders are stored (default: .mesh/runs). */
+  artifactsDir?: string;
+}>;
+
+function sanitizePathSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function newInvocationId(): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  return `${stamp}-${randomUUID().slice(0, 8)}`;
+}
+
+function runSlugOf(
+  run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
+): string {
+  const parts = [run.test, run.journey, run.executor, run.inputMode];
+  if (run.caseId !== undefined) parts.push(run.caseId);
+  return parts.map(sanitizePathSegment).join("--");
+}
 
 function parseExecutor(
   name: string,
@@ -212,8 +248,90 @@ function parseExecutor(
   return { name, plugin, inputMode, options, client, checks };
 }
 
+/** Composes ordered canonical materialisers and an optional fallback into a stateless InteractionStrategy. */
+export function composeStrategy<R, E>(
+  canonical: readonly CanonicalMaterialiser<R>[],
+  fallback?: FallbackMaterialiser<E>,
+): InteractionStrategy<R, E> {
+  if (!canonical.length)
+    throw new Error(
+      "A composed strategy requires at least one canonical materialiser",
+    );
+  const preparers = canonical.filter((item) => item.prepare);
+  if (preparers.length > 1)
+    throw new Error(
+      "At most one canonical materialiser may prepare shared progression state",
+    );
+  const preparer = preparers[0];
+  if (preparer && !preparer.providesContext)
+    throw new Error(
+      "A canonical materialiser with prepare must declare providesContext",
+    );
+  for (const materialiser of canonical) {
+    if (!materialiser.requiresContext) continue;
+    if (!preparer?.providesContext)
+      throw new Error(
+        `Canonical materialiser requires context ${materialiser.requiresContext.id}, but no canonical materialiser prepares it`,
+      );
+    if (preparer.providesContext.id !== materialiser.requiresContext.id)
+      throw new Error(
+        `Canonical materialiser requires context ${materialiser.requiresContext.id}, incompatible with prepared context ${preparer.providesContext.id}`,
+      );
+  }
+  const prepare = preparer?.prepare;
+
+  return {
+    async derive(observation, target, intent, progression) {
+      const prepared = prepare
+        ? await prepare(observation, target, progression)
+        : { context: undefined, progression };
+      const reasons: string[] = [];
+      for (const materialiser of canonical) {
+        const result = materialiser.derive({
+          target,
+          intent,
+          context: prepared.context,
+        });
+        if (result.kind === "steps") {
+          return {
+            steps: result.steps,
+            ...(prepared.progression !== undefined && {
+              progression: prepared.progression,
+            }),
+          };
+        }
+        reasons.push(result.reason);
+      }
+      throw new Error(
+        `Canonical interaction is unknown: ${reasons.join("; ")}`,
+      );
+    },
+    ...(fallback
+      ? {
+          recover: (recovery, target, intent) =>
+            fallback.recover(recovery, target, intent),
+        }
+      : {}),
+  };
+}
+
 /** Everything `file` configures, composed and preflight-checked before opening any session. */
-export function loadSuite(file: string, registry: Registry): readonly Run[] {
+export function loadSuite(
+  file: string,
+  registry: Registry,
+  options?: LoadSuiteOptions,
+): readonly Run[] {
+  const baseArtifactsDir = options?.artifactsDir
+    ? resolvePath(options.artifactsDir)
+    : resolvePath(process.cwd(), ".mesh", "runs");
+  const invocationRoot = resolvePath(baseArtifactsDir, newInvocationId());
+  const allocateRunRoot = (
+    run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
+  ): string =>
+    resolvePath(
+      invocationRoot,
+      `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`,
+    );
   const suite = new Section(
     parse(interpolate(readFileSync(file, "utf8"))),
     "suite",
@@ -269,66 +387,59 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
         );
 
-      let canonical:
-        | Readonly<{ plugin: CanonicalMaterialiserPlugin; options: Settings }>
-        | undefined;
+      const parseMaterialiser = <R extends MaterialiserRole>(
+        role: R,
+        declared: unknown,
+      ): Readonly<{
+        plugin: R extends "canonical"
+          ? CanonicalMaterialiserPlugin
+          : FallbackMaterialiserPlugin;
+        options: Settings;
+      }> => {
+        const { use, options } = parseComponentRef(
+          declared,
+          `tests.${test}.${journeyId}.materialisation.${role}`,
+        );
+        const plugin = lookUp(registry, use, "materialiser");
+        const { platformContract } = configuredExecutor.plugin;
+        if (plugin.role !== role)
+          throw new Error(`Journey ${journeyId}: ${use} is no ${role}`);
+        if (plugin.platformContract.id !== platformContract.id)
+          throw new Error(
+            `Journey ${journeyId}: ${role} ${use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${platformContract.id})`,
+          );
+        if (
+          plugin.requiredInputModes &&
+          !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
+        )
+          throw new Error(
+            `Journey ${journeyId}: ${role} ${use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
+          );
+        return {
+          plugin: plugin as R extends "canonical"
+            ? CanonicalMaterialiserPlugin
+            : FallbackMaterialiserPlugin,
+          options,
+        };
+      };
+      let canonical: readonly Readonly<{
+        plugin: CanonicalMaterialiserPlugin;
+        options: Settings;
+      }>[] = [];
       let fallback:
-        | Readonly<{ plugin: FallbackMaterialiserPlugin; options: Settings }>
+        | Readonly<{
+            plugin: FallbackMaterialiserPlugin;
+            options: Settings;
+          }>
         | undefined;
       if (journeySection.has("materialisation")) {
         const matSection = journeySection.section("materialisation");
-        if (matSection.has("canonical")) {
-          const ref = parseComponentRef(
-            matSection.take("canonical"),
-            `tests.${test}.${journeyId}.materialisation.canonical`,
-          );
-          const plugin: CanonicalMaterialiserPlugin = lookUp(
-            registry,
-            ref.use,
-            "canonical-materialiser",
-          );
-          if (
-            plugin.platformContract.id !==
-            configuredExecutor.plugin.platformContract.id
-          )
-            throw new Error(
-              `Journey ${journeyId}: canonical ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
-            );
-          if (
-            plugin.requiredInputModes &&
-            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
-          )
-            throw new Error(
-              `Journey ${journeyId}: canonical ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
-            );
-          canonical = { plugin, options: ref.options };
-        }
-        if (matSection.has("fallback")) {
-          const ref = parseComponentRef(
-            matSection.take("fallback"),
-            `tests.${test}.${journeyId}.materialisation.fallback`,
-          );
-          const plugin: FallbackMaterialiserPlugin = lookUp(
-            registry,
-            ref.use,
-            "fallback-materialiser",
-          );
-          if (
-            plugin.platformContract.id !==
-            configuredExecutor.plugin.platformContract.id
-          )
-            throw new Error(
-              `Journey ${journeyId}: fallback ${ref.use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${configuredExecutor.plugin.platformContract.id})`,
-            );
-          if (
-            plugin.requiredInputModes &&
-            !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
-          )
-            throw new Error(
-              `Journey ${journeyId}: fallback ${ref.use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
-            );
-          fallback = { plugin, options: ref.options };
-        }
+        const declared = matSection.take("canonical") ?? [];
+        canonical = (Array.isArray(declared) ? declared : [declared]).map(
+          (item) => parseMaterialiser("canonical", item),
+        );
+        if (matSection.has("fallback"))
+          fallback = parseMaterialiser("fallback", matSection.take("fallback"));
         matSection.end();
       }
 
@@ -380,31 +491,90 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         options: configuredExecutor.options,
         client: configuredExecutor.client,
         checks: executorChecks,
-        ...(canonical ? { canonical } : {}),
-        ...(fallback ? { fallback } : {}),
       });
 
+      const strategy =
+        canonical.length || fallback
+          ? (() => {
+              if (!canonical.length)
+                throw new Error(
+                  `Journey ${journeyId}: fallback materialiser requires a canonical materialiser`,
+                );
+              return composeStrategy(
+                canonical.map(({ plugin, options }) => plugin.create(options)),
+                fallback?.plugin.create(fallback.options),
+              );
+            })()
+          : configuredExecutor.plugin.defaultStrategy?.(
+              configuredExecutor.inputMode,
+            );
+      if (!strategy)
+        throw new Error(
+          `Journey ${journeyId}: inputMode ${configuredExecutor.inputMode} has no route of its own, so it needs a canonical materialiser`,
+        );
+
+      const { transitionValues } = configuredExecutor.client;
       const prepared = modelBinding.prepare({
         source,
         select,
         resolver: { plugin: resolverPlugin, options: resolverOptions },
         checks: boundChecks,
-        continuation: continuationGate,
+        strategy,
+        continuation: authorizeContinuation,
+        ...(transitionValues && { transitionValues }),
       });
 
       for (const item of prepared) {
-        runs.push({
+        const meta = {
           test,
           journey: journeyId,
           ...(item.caseId !== undefined && { caseId: item.caseId }),
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
-          execute: (record) => item.execute(executor, record),
-          materialise: (record) => item.materialise(executor, record),
-          verify: (materialisation) => {
+        };
+        const runRoot = allocateRunRoot(meta);
+        const phaseCounts = new Map<string, number>();
+        const resolveRunOptions = (
+          phase: "execute" | "materialise" | "replay",
+          override?: JourneyRunOptions,
+        ): JourneyRunOptions => {
+          if (override?.artifacts) return override;
+          const count = (phaseCounts.get(phase) ?? 0) + 1;
+          phaseCounts.set(phase, count);
+          const dirName = count === 1 ? phase : `${phase}-${count}`;
+          const artifacts: ArtifactDirectory = {
+            path: resolvePath(runRoot, dirName),
+          };
+          return { artifacts };
+        };
+        runs.push({
+          ...meta,
+          checks: boundChecks.map(({ id }) => id),
+          execute: (runOptions) =>
+            executor.withSession(
+              item.entry,
+              (session) => item.execute(session),
+              {
+                ...(item.trackTargets
+                  ? { trackTargets: item.trackTargets }
+                  : {}),
+                ...resolveRunOptions("execute", runOptions),
+              },
+            ),
+          materialise: (runOptions) =>
+            executor.withSession(
+              item.entry,
+              (session) => item.materialise(session),
+              resolveRunOptions("materialise", runOptions),
+            ),
+          verify: (materialisation, runOptions) => {
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation);
+            return executeMaterialisation(
+              executor,
+              materialisation,
+              resolveRunOptions("replay", runOptions),
+            );
           },
         });
       }

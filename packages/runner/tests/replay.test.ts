@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  AttemptError,
-  type CheckResult,
-  type DeclaredCheck,
-  type Executor,
-  type Expectation,
-  type Locator,
-  type Materialisation,
-  type PhysicalStep,
-  type View,
+import type {
+  ArtifactRef,
+  AttemptOutcome,
+  CheckResult,
+  DeclaredCheck,
+  Executor,
+  Expectation,
+  Locator,
+  Materialisation,
+  PerformedAction,
+  PhysicalStep,
+  View,
 } from "@ux-app-patterns/execution-model";
 import { executeMaterialisation } from "../src/index.ts";
 
@@ -28,11 +30,20 @@ const exp = (subject: string, id = subject): Expectation => ({
   locators: [loc(id)],
 });
 
+type StepFailure = Readonly<{
+  message: string;
+  outcome: AttemptOutcome;
+}>;
+
 function stubExecutor(config: {
   inputMode?: string;
   counts?: Readonly<Record<string, number>>;
   boundChecks?: Readonly<Record<string, string>>;
-  onReplay?: (step: PhysicalStep, stepIndex: number) => Promise<void> | void;
+  artifacts?: readonly ArtifactRef[];
+  onPerform?: (
+    step: PhysicalStep,
+    stepIndex: number | undefined,
+  ) => Promise<StepFailure | void> | StepFailure | void;
   verifyCheck?: (check: DeclaredCheck) => Promise<CheckResult>;
 }): Executor {
   const inputMode = config.inputMode ?? "keyboard";
@@ -51,20 +62,35 @@ function stubExecutor(config: {
           };
         },
       };
-      return work({
+      const result = await work({
         inputMode,
         timeoutMs: 25,
         async read(fn) {
           return fn(view);
         },
-        async interact() {
-          throw new Error("live interact should not be called during replay");
-        },
-        async replay(steps, stepIndex) {
-          for (const step of steps) await config.onReplay?.(step, stepIndex);
+        async perform(steps, options) {
+          const performed: PerformedAction[] = [];
+          for (const step of steps) {
+            const failure = await config.onPerform?.(step, options?.stepIndex);
+            if (failure) {
+              return {
+                kind: "failed",
+                performed,
+                outcome: failure.outcome,
+                message: failure.message,
+              };
+            }
+            performed.push({ kind: step.kind });
+          }
+          return { kind: "succeeded", performed };
         },
         ...(config.verifyCheck ? { verifyCheck: config.verifyCheck } : {}),
       });
+      return {
+        kind: "completed",
+        result,
+        artifacts: config.artifacts ?? [],
+      };
     },
   };
 }
@@ -81,7 +107,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [],
@@ -92,18 +118,18 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 2,
+      version: 3,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
       relationships: [],
     } as unknown as Materialisation),
-    /Unsupported materialisation/,
+    /it has format 3, and this runner needs 4/,
   );
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "default",
       opening: [exp("urn:open")],
@@ -114,7 +140,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -127,7 +153,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
             inputMode: "keyboard",
             steps: [{ kind: "move", params: { moveKind: "nextStop" } }],
           },
-          after: [exp("urn:after")],
+          after: [exp("urn:after", "after")],
         },
       ],
     }),
@@ -136,7 +162,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -145,7 +171,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
           relationship: "urn:rel:1",
           destination: "urn:dest",
           before: [],
-          after: [exp("urn:after")],
+          after: [exp("urn:after", "after")],
         },
       ],
       checks: [
@@ -163,7 +189,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -172,7 +198,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
           relationship: "urn:rel:1",
           destination: "urn:dest",
           before: [],
-          after: [exp("urn:after")],
+          after: [exp("urn:after", "after")],
         },
       ],
       checks: [
@@ -190,10 +216,70 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
   assert.equal(opened, false);
 });
 
+test("an interaction or fallback of another inputMode is refused before a session is opened", async () => {
+  const replayWith = async (interaction: string, fallback: string) => {
+    let opened = false;
+    const executor = stubExecutor({});
+    const recorded = (inputMode: string) => ({
+      inputMode,
+      steps: [{ kind: "press", target: [loc("button")] }],
+    });
+    const replay = executeMaterialisation(
+      {
+        ...executor,
+        withSession(...session) {
+          opened = true;
+          return executor.withSession(...session);
+        },
+      },
+      {
+        version: 4,
+        entry: "urn:entry",
+        inputMode: "keyboard",
+        opening: [exp("urn:open")],
+        relationships: [
+          {
+            relationship: "urn:rel:open",
+            destination: "urn:dest",
+            before: [],
+            interaction: recorded(interaction),
+            fallback: recorded(fallback),
+            after: [exp("urn:after", "after")],
+          },
+        ],
+      },
+    );
+    const failure = await replay.then(
+      (session) =>
+        session.kind === "failed"
+          ? session.error.message
+          : session.result.kind === "failed"
+            ? session.result.error.message
+            : undefined,
+      (error: Error) => error.message,
+    );
+    return { opened, failure };
+  };
+  const refused = {
+    opened: false,
+    failure:
+      "urn:rel:open: interaction inputMode touch does not match materialisation inputMode keyboard",
+  };
+  assert.deepEqual(await replayWith("touch", "keyboard"), refused);
+  assert.deepEqual(await replayWith("keyboard", "touch"), {
+    ...refused,
+    failure: refused.failure.replace("interaction", "fallback"),
+  });
+  assert.deepEqual(await replayWith("keyboard", "keyboard"), {
+    opened: true,
+    failure: undefined,
+  });
+});
+
 test("intermediate move steps omit target and final targeted step fails closed when not unique", async () => {
   const replayed: PhysicalStep[] = [];
   const plan: Materialisation = {
-    version: 3,
+    version: 4,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -214,14 +300,14 @@ test("intermediate move steps omit target and final targeted step fails closed w
             { kind: "activate" },
           ],
         },
-        after: [exp("urn:after")],
+        after: [exp("urn:after", "after")],
       },
     ],
   };
 
-  const result = await executeMaterialisation(
+  const session = await executeMaterialisation(
     stubExecutor({
-      onReplay(step) {
+      onPerform(step) {
         replayed.push(step);
       },
     }),
@@ -230,25 +316,97 @@ test("intermediate move steps omit target and final targeted step fails closed w
   assert.equal(replayed.length, 3);
   assert.equal(replayed[0]!.target, undefined);
   assert.ok(replayed[1]!.target);
-  assert.deepEqual(result, {
+  assert.equal(session.kind, "completed");
+  assert.equal(session.result.kind, "completed");
+  assert.deepEqual(session.result.result, {
     unverified: [],
     assumed: [],
     checks: [],
     canonicalFailures: [],
   });
 
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({ counts: { "urn:loc:target": 2 } }),
-      plan,
-    ),
-    /Physical target is not unique/,
+  const nonUnique = await executeMaterialisation(
+    stubExecutor({ counts: { "urn:loc:target": 2 } }),
+    plan,
   );
+  assert.equal(nonUnique.kind, "completed");
+  assert.equal(nonUnique.result.kind, "failed");
+  assert.match(nonUnique.result.error.message, /Physical target is not unique/);
+});
+
+test("a replay returns every relationship that it took, plus failedStep and artifacts when a later one fails", async () => {
+  const relationship = (name: string) => ({
+    relationship: `urn:rel:${name}`,
+    destination: "urn:dest",
+    before: [],
+    interaction: {
+      inputMode: "keyboard",
+      steps: [
+        { kind: `${name}-prep` },
+        { kind: name, target: [loc("button")] },
+      ],
+    },
+    after: [exp("urn:after")],
+  });
+  const plan: Materialisation = {
+    version: 4,
+    entry: "urn:entry",
+    inputMode: "keyboard",
+    opening: [exp("urn:open")],
+    relationships: [relationship("first"), relationship("second")],
+  };
+  const artifacts = [{ path: "/tmp/replay/playwright-trace.zip" }];
+  const runReplay = (failing?: string) =>
+    executeMaterialisation(
+      stubExecutor({
+        artifacts,
+        onPerform(step) {
+          if (step.kind === failing)
+            return {
+              message: "stuck",
+              outcome: { kind: "uncertain", reason: "stuck" },
+            };
+        },
+      }),
+      plan,
+    );
+  const completed = await runReplay();
+  assert.equal(completed.kind, "completed");
+  assert.deepEqual(completed.artifacts, artifacts);
+  assert.equal(completed.result.kind, "completed");
+  assert.deepEqual(
+    completed.result.steps.map(({ relationship: id, performed }) => [
+      id,
+      performed.map(({ kind }) => kind),
+    ]),
+    [
+      ["urn:rel:first", ["first-prep", "first"]],
+      ["urn:rel:second", ["second-prep", "second"]],
+    ],
+  );
+
+  const failed = await runReplay("second");
+  assert.equal(failed.kind, "completed");
+  assert.deepEqual(failed.artifacts, artifacts);
+  assert.equal(failed.result.kind, "failed");
+  assert.match(failed.result.error.message, /urn:rel:second: stuck/);
+  assert.deepEqual(
+    failed.result.steps.map(({ relationship: id, performed }) => [
+      id,
+      performed.map(({ kind }) => kind),
+    ]),
+    [["urn:rel:first", ["first-prep", "first"]]],
+  );
+  assert.deepEqual(failed.result.failedStep, {
+    stepIndex: 1,
+    relationship: "urn:rel:second",
+    performed: [{ kind: "second-prep" }],
+  });
 });
 
 test("fallback runs only when AttemptOutcome is unchanged and before expectations still hold, keeping canonical failure recorded", async () => {
   const plan: Materialisation = {
-    version: 3,
+    version: 4,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -261,13 +419,11 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
           inputMode: "keyboard",
           steps: [{ kind: "canonical-step", target: [loc("btn")] }],
         },
-        fallbacks: [
-          {
-            inputMode: "keyboard",
-            steps: [{ kind: "fallback-step", target: [loc("btn")] }],
-          },
-        ],
-        after: [exp("urn:after")],
+        fallback: {
+          inputMode: "keyboard",
+          steps: [{ kind: "fallback-step", target: [loc("btn")] }],
+        },
+        after: [exp("urn:after", "after")],
       },
     ],
   };
@@ -275,61 +431,109 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
   // 1. Unchanged + before holds -> continues via fallback and records canonical failure honestly.
   const ok = await executeMaterialisation(
     stubExecutor({
-      onReplay(step) {
+      onPerform(step) {
         if (step.kind === "canonical-step")
-          throw new AttemptError("focus order mismatch", { kind: "unchanged" });
+          return {
+            message: "focus order mismatch",
+            outcome: { kind: "unchanged" },
+          };
       },
     }),
     plan,
   );
-  assert.deepEqual(ok.canonicalFailures, [
+  assert.equal(ok.kind, "completed");
+  assert.equal(ok.result.kind, "completed");
+  assert.deepEqual(ok.result.result.canonicalFailures, [
     {
       stepIndex: 0,
       relationship: "urn:rel:move",
       message: "focus order mismatch",
-      continuedWithFallbackIndex: 0,
+    },
+  ]);
+  assert.deepEqual(ok.result.steps, [
+    {
+      relationship: "urn:rel:move",
+      performed: [{ kind: "fallback-step" }],
+      canonicalFailure: ok.result.result.canonicalFailures[0],
     },
   ]);
 
+  const bothFailed = await executeMaterialisation(
+    stubExecutor({
+      onPerform({ kind }) {
+        return { message: `no ${kind}`, outcome: { kind: "unchanged" } };
+      },
+    }),
+    plan,
+  );
+  assert.equal(bothFailed.kind, "completed");
+  assert.equal(bothFailed.result.kind, "failed");
+  assert.match(
+    bothFailed.result.error.message,
+    /Canonical interaction failed \(no canonical-step\); fallback failed: no fallback-step/,
+  );
+
   // 2. Uncertain outcome -> fallback refused.
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        onReplay(step) {
-          if (step.kind === "canonical-step")
-            throw new AttemptError("partial navigation", {
-              kind: "uncertain",
-              reason: "page navigated",
-            });
-        },
-      }),
-      plan,
-    ),
+  const uncertain = await executeMaterialisation(
+    stubExecutor({
+      onPerform(step) {
+        if (step.kind === "canonical-step")
+          return {
+            message: "partial navigation",
+            outcome: { kind: "uncertain", reason: "page navigated" },
+          };
+      },
+    }),
+    plan,
+  );
+  assert.equal(uncertain.kind, "completed");
+  assert.equal(uncertain.result.kind, "failed");
+  assert.match(
+    uncertain.result.error.message,
     /fallback refused: application may have changed: page navigated/,
   );
 
   // 3. Unchanged outcome but before expectation broke -> fallback refused.
   const counts: Record<string, number> = { "urn:loc:before": 1 };
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        counts,
-        onReplay(step) {
-          if (step.kind === "canonical-step") {
-            counts["urn:loc:before"] = 0;
-            throw new AttemptError("missed", { kind: "unchanged" });
-          }
-        },
-      }),
-      plan,
-    ),
+  const brokeBefore = await executeMaterialisation(
+    stubExecutor({
+      counts,
+      onPerform(step) {
+        if (step.kind === "canonical-step") {
+          counts["urn:loc:before"] = 0;
+          return { message: "missed", outcome: { kind: "unchanged" } };
+        }
+      },
+    }),
+    plan,
+  );
+  assert.equal(brokeBefore.kind, "completed");
+  assert.equal(brokeBefore.result.kind, "failed");
+  assert.match(
+    brokeBefore.result.error.message,
     /fallback refused: before expectations no longer hold/,
   );
+
+  // 4. Failure after perform succeeds (destination did not hold) -> fallback never runs.
+  let fallbackAttempted = false;
+  const afterMissed = await executeMaterialisation(
+    stubExecutor({
+      counts: { "urn:loc:after": 0 },
+      onPerform(step) {
+        if (step.kind === "fallback-step") fallbackAttempted = true;
+      },
+    }),
+    plan,
+  );
+  assert.equal(afterMissed.kind, "completed");
+  assert.equal(afterMissed.result.kind, "failed");
+  assert.match(afterMissed.result.error.message, /urn:after did not hold/);
+  assert.equal(fallbackAttempted, false);
 });
 
 test("declared checks execute at atStep and fail closed if no observer is attached", async () => {
   const plan: Materialisation = {
-    version: 3,
+    version: 4,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -371,7 +575,7 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     /expects other\/kind, got @ux-app-patterns\/focus\/restore/,
   );
 
-  const result = await executeMaterialisation(
+  const session = await executeMaterialisation(
     stubExecutor({
       boundChecks: { "focus-restore": "@ux-app-patterns/focus/restore" },
       async verifyCheck(check) {
@@ -384,7 +588,9 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     }),
     plan,
   );
-  assert.deepEqual(result.checks, [
+  assert.equal(session.kind, "completed");
+  assert.equal(session.result.kind, "completed");
+  assert.deepEqual(session.result.result.checks, [
     {
       checkId: "focus-restore",
       kind: "@ux-app-patterns/focus/restore",

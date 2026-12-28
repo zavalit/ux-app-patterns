@@ -102,8 +102,15 @@ export const subtree = (frame: Frame, id: OccurrenceId) =>
 export const hasInvocation = (frame: Frame) =>
   frame.items.some((item) => item.invocation);
 
-const suspended = (frame: Frame, item: Stay) =>
+/** Whether an invocation from `item`, or from within it, is still open. */
+export const isSuspended = (frame: Frame, item: Stay) =>
   subtree(frame, item.id).some((child) => child !== item && child.invocation);
+
+/** Where `vertex` is experienced. While an invocation suspends it, it is not. */
+export const experiencedAt = (frame: Frame, vertex: Id): Stay | undefined =>
+  staysOf(frame).find(
+    (stay) => stay.vertex === vertex && !isSuspended(frame, stay),
+  );
 
 export function locatorKey(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
@@ -124,7 +131,7 @@ export const sameMember = (a?: Member, b?: Member) =>
 
 export function permittedIn(model: Model, frame: Frame): readonly Offer[] {
   return staysOf(frame)
-    .filter((stay) => !suspended(frame, stay))
+    .filter((stay) => !isSuspended(frame, stay))
     .flatMap((stay) => {
       const collection = collectionOf(model, stay.vertex);
       return outgoingRelationshipsOf(
@@ -216,13 +223,13 @@ export function route(
           ...(source.invokedBy ? { invokedBy: source.invokedBy } : {}),
         };
       }
-      const member = source.member;
+      const collection = collectionOf(model, source.vertex)?.id;
       const within =
-        member &&
-        (topology.to === source.vertex || topology.to === member.collection);
+        collection !== undefined &&
+        (topology.to === source.vertex || topology.to === collection);
       if (!within && collectionOf(model, topology.to))
         throw new RouteError(
-          "The relationship names a member State without a member",
+          "The relationship names a member State from outside its collection",
         );
       const membership: MemberConstraint | undefined = within
         ? offer.direction !== undefined
@@ -236,7 +243,7 @@ export function route(
         remove: source,
         into: {
           ...location(source),
-          target: within ? member.collection : topology.to,
+          target: within ? collection : topology.to,
           entry: topology.toEntry,
         },
         ...(membership !== undefined && { membership }),
@@ -324,111 +331,188 @@ export function splice(
   };
 }
 
-// --- Pure Structural Frame Simulation (no browser / no Conditions evaluated) ---
+/** How an unresolved entry is resolved: it is entered again, where it waits. */
+export const resolutionOf = (model: Model, waiting: UnresolvedEntry): Edit => ({
+  kind: "enter",
+  remove: waiting,
+  into: {
+    ...entryFor(model, waiting.journey, waiting.entry),
+    ...location(waiting),
+  },
+});
 
-type ExpandedBranch = Readonly<{ items: readonly Occurrence[]; next: number }>;
+// --- What a route establishes. Recognition finds one arrival on the page; a search without a page takes each. ---
 
-function structuralExpand(
+export type Arrival =
+  /** What was there stays, with everything inside it. */
+  | Readonly<{ kind: "current"; stay: Stay }>
+  | Readonly<{ kind: "state"; vertex: Id }>
+  /** `member` is known only where a page was looked at. */
+  | Readonly<{ kind: "member"; state: Id; member?: Member }>
+  /** Members are shown, and which of them is current is chosen next. */
+  | Readonly<{ kind: "open"; collection: Id; entry: Id }>;
+
+/** Everything that `plan` can establish where it leads, by the Graph alone. */
+export function arrivalsAt(
   model: Model,
-  entry: Entry,
-  startNext: number,
-  resolveCollection?: Readonly<{ collection: Id; state: Id }>,
-): readonly ExpandedBranch[] {
-  let next = startNext;
-  const fresh = () => `o${next++}`;
-  const id = fresh();
-  const slot = entry.slot ?? fresh();
-  const base = {
-    id,
-    slot,
-    journey: entry.journey,
-    parent: entry.parent,
-    invocation: entry.invocation,
-    invokedBy: entry.invokedBy,
-  };
-  const vertex = describeVertex(model, entry.target);
-  let at: Occurrence;
-  if (vertex.kind === "collection") {
-    if (
-      resolveCollection &&
-      resolveCollection.collection === vertex.id &&
-      vertex.memberStates.includes(resolveCollection.state)
-    ) {
-      at = { kind: "stay", ...base, vertex: resolveCollection.state };
-    } else if (entry.entry) {
-      at = {
-        kind: "unresolved",
-        ...base,
-        entry: entry.entry,
-        collection: vertex.id,
-      };
-    } else {
-      at = { kind: "stay", ...base, vertex: vertex.memberStates[0]! };
-    }
-  } else {
-    at = { kind: "stay", ...base, vertex: entry.target };
-  }
+  { into, remove, retain, membership }: Edit,
+): readonly Arrival[] {
+  const from = remove && isStay(remove) ? remove : undefined;
+  const at = (vertex: Id): Arrival =>
+    retain && from?.vertex === vertex
+      ? { kind: "current", stay: from }
+      : { kind: "state", vertex };
+  const target = describeVertex(model, into.target);
+  if (target.kind !== "collection") return [at(target.id)];
 
-  let branches: ExpandedBranch[] = [{ items: [at], next }];
-  if (isStay(at)) {
-    for (const childJourney of subjourneysOf(model, at.vertex)) {
-      const childEntries = entriesInto(model, childJourney, entry.entry);
-      if (!childEntries.length) continue;
-      const expanded: ExpandedBranch[] = [];
-      for (const branch of branches) {
-        for (const childEntry of childEntries) {
-          for (const childBranch of structuralExpand(
-            model,
-            { ...entryFor(model, childJourney, childEntry), parent: at.id },
-            branch.next,
-            resolveCollection,
-          )) {
-            expanded.push({
-              items: [...branch.items, ...childBranch.items],
-              next: childBranch.next,
-            });
-          }
-        }
-      }
-      branches = expanded;
-    }
+  const members = target.memberStates.map((state): Arrival => ({
+    kind: "member",
+    state,
+  }));
+  if (from && membership === "same")
+    return [{ kind: "member", state: from.vertex }];
+  if (membership) return members;
+  const none = target.emptyState !== undefined ? [at(target.emptyState)] : [];
+  // Where a member of this collection was current, it stays or another one is current at once. That is never left open.
+  if (from && target.memberStates.includes(from.vertex))
+    return [
+      ...(retain ? [{ kind: "current" as const, stay: from }] : []),
+      ...members,
+      ...none,
+    ];
+  return [
+    ...(into.entry
+      ? [{ kind: "open" as const, collection: target.id, entry: into.entry }]
+      : members),
+    ...none,
+  ];
+}
+
+/** The occurrence that `arrival` is, where `into` leads. */
+export function occupy(
+  into: Entry,
+  arrival: Arrival,
+  fresh: () => OccurrenceId,
+): Occurrence {
+  if (arrival.kind === "current") return arrival.stay;
+  const { journey, parent, invocation, invokedBy } = into;
+  const id = fresh();
+  const slot = into.slot ?? fresh();
+  const place = { id, slot, journey, parent, invocation, invokedBy };
+  switch (arrival.kind) {
+    case "state":
+      return { kind: "stay", ...place, vertex: arrival.vertex };
+    case "member":
+      return {
+        kind: "stay",
+        ...place,
+        vertex: arrival.state,
+        ...(arrival.member && { member: arrival.member }),
+      };
+    case "open":
+      return {
+        kind: "unresolved",
+        ...place,
+        entry: arrival.entry,
+        collection: arrival.collection,
+      };
+    default:
+      return assertNever(arrival, "Unexpected arrival");
+  }
+}
+
+/** The child Journeys that begin at `at`, each with the entries it can begin with. `via` is the entry that led to `at`. */
+export const childEntriesOf = (
+  model: Model,
+  at: Occurrence,
+  via: Id | undefined,
+): readonly Readonly<{ journey: Id; entries: readonly Entry[] }>[] =>
+  isStay(at)
+    ? subjourneysOf(model, at.vertex).map((journey) => ({
+        journey,
+        entries: entriesInto(model, journey, via).map((entry) => ({
+          ...entryFor(model, journey, entry),
+          parent: at.id,
+        })),
+      }))
+    : [];
+
+type Branch = Readonly<{ items: readonly Occurrence[]; next: number }>;
+
+/** `arrival` with everything inside it, once for every way to enter its child Journeys. */
+function branchesOf(
+  model: Model,
+  into: Entry,
+  arrival: Arrival,
+  start: number,
+): readonly Branch[] {
+  let next = start;
+  const at = occupy(into, arrival, () => `o${next++}`);
+  let branches: readonly Branch[] = [{ items: [at], next }];
+  for (const { entries } of childEntriesOf(model, at, into.entry)) {
+    const children = entries.flatMap((child) =>
+      arrivalsAt(model, { kind: "enter", into: child }).map((inside) => ({
+        child,
+        inside,
+      })),
+    );
+    branches = branches.flatMap((before) =>
+      children.flatMap(({ child, inside }) =>
+        branchesOf(model, child, inside, before.next).map((branch) => ({
+          items: [...before.items, ...branch.items],
+          next: branch.next,
+        })),
+      ),
+    );
   }
   return branches;
 }
 
-/** Opens a Journey's default entry structurally across all valid subjourney entry branches. */
-export function openStructural(model: Model, journey: Id): readonly Frame[] {
-  return structuralExpand(model, entryFor(model, journey), 1);
-}
+const framesAfter = (
+  model: Model,
+  frame: Frame,
+  plan: Edit,
+  arrivals: readonly Arrival[] = arrivalsAt(model, plan),
+): readonly Frame[] =>
+  arrivals.flatMap((arrival) =>
+    arrival.kind === "current"
+      ? [frame]
+      : branchesOf(model, plan.into, arrival, frame.next).map(
+          ({ items, next }) => splice(frame, plan.remove, items, next),
+        ),
+  );
 
-/** Structurally resolves one unresolved StateCollection entry to a specific member State. */
-export function resolveStructural(
+/** Every Frame in which a Journey can open. */
+export const openStructural = (model: Model, journey: Id): readonly Frame[] =>
+  framesAfter(model, empty, { kind: "enter", into: entryFor(model, journey) });
+
+/** Every Frame in which `memberState` is chosen where `unresolved` waits. */
+export const resolveStructural = (
   model: Model,
   frame: Frame,
   unresolved: UnresolvedEntry,
   memberState: Id,
-): readonly Frame[] {
-  return structuralExpand(
-    model,
-    {
-      ...entryFor(model, unresolved.journey, unresolved.entry),
-      parent: unresolved.parent,
-      invocation: unresolved.invocation,
-      invokedBy: unresolved.invokedBy,
-      slot: unresolved.slot,
-    },
-    frame.next,
-    { collection: unresolved.collection, state: memberState },
-  ).map((branch) => splice(frame, unresolved, branch.items, branch.next));
-}
+): readonly Frame[] =>
+  framesAfter(model, frame, resolutionOf(model, unresolved), [
+    { kind: "member", state: memberState },
+  ]);
 
-/** Order-invariant structural key for deduplicating Frames during graph search. */
+/**
+ * Order-invariant structural key for deduplicating Frames during graph search.
+ * An invocation counts with its Transition and invoking State, because they decide what its return resumes.
+ * An unresolved entry counts with its JourneyEntry, because that decides which child entries it can establish.
+ * Occurrence ids and step indexes stay out, because they differ between structurally equal Frames.
+ */
 export function frameKey(frame: Frame): string {
+  const originOf = (item: Occurrence) =>
+    item.invocation
+      ? `${item.invokedBy?.invocation ?? ""}@${item.parent ? stayOf(frame, item.parent).vertex : ""}`
+      : "";
   const parts = frame.items
     .map((item) =>
       isStay(item)
-        ? `s:${item.journey}:${item.vertex}:${item.invocation ? "i" : ""}`
-        : `u:${item.journey}:${item.collection}:${item.invocation ? "i" : ""}`,
+        ? `s:${item.journey}:${item.vertex}:${originOf(item)}`
+        : `u:${item.journey}:${item.collection}:${item.entry}:${originOf(item)}`,
     )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   return JSON.stringify(parts);
@@ -459,7 +543,7 @@ export type StructuralStep =
   | Readonly<{ kind: "applied"; frames: readonly Frame[]; route: Route }>
   | Readonly<{ kind: "inapplicable"; reason: string }>;
 
-/** Structurally applies one permitted Offer using the Graph's own `route` and `splice`. */
+/** Every Frame to which one permitted Offer can lead. */
 export function applyStructural(
   model: Model,
   frame: Frame,
@@ -480,8 +564,9 @@ export function applyStructural(
       route: plan,
     };
   }
-  const frames = structuralExpand(model, plan.into, frame.next).map((branch) =>
-    splice(frame, plan.remove, branch.items, branch.next),
-  );
-  return { kind: "applied", frames, route: plan };
+  return {
+    kind: "applied",
+    frames: framesAfter(model, frame, plan),
+    route: plan,
+  };
 }

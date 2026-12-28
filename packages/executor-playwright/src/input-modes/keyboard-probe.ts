@@ -3,25 +3,11 @@
 // so focus is never left displaced by an expired search deadline.
 import type { Page } from "@playwright/test";
 import { withObservation } from "../attempt.ts";
-import type {
-  KeyboardMoveKind,
-  KeyboardProbe,
-  MoveProbeResult,
-  ProbeLeg,
-} from "../contract.ts";
-import type { PlaywrightRecognition } from "../recognition.ts";
-
-const oppositeMove: Readonly<Record<KeyboardMoveKind, KeyboardMoveKind>> = {
-  nextStop: "previousStop",
-  previousStop: "nextStop",
-  nextItem: "previousItem",
-  previousItem: "nextItem",
-};
+import type { KeyboardProbe, MoveProbeResult, ProbeLeg } from "../contract.ts";
 
 export function createKeyboardProbe(
   page: Page,
-  recognition: PlaywrightRecognition,
-  moveKeys: Readonly<Record<KeyboardMoveKind, string>>,
+  focusedKey: () => Promise<string | undefined>,
   timeoutMs: number,
 ): KeyboardProbe {
   return {
@@ -29,17 +15,16 @@ export function createKeyboardProbe(
       withObservation(page, async ({ send, observed }) => {
         const deadline = Date.now() + timeoutMs;
 
-        const press = async (moveKind: KeyboardMoveKind): Promise<void> => {
-          await send("move", () => page.keyboard.press(moveKeys[moveKind]));
-        };
+        const press = (key: string): Promise<void> =>
+          send("move", () => page.keyboard.press(key));
 
         const follow = async (
           route: readonly ProbeLeg[],
         ): Promise<
-          Readonly<{ moves: readonly KeyboardMoveKind[]; arrived: boolean }>
+          Readonly<{ moves: readonly ProbeLeg[]; arrived: boolean }>
         > => {
-          const moves: KeyboardMoveKind[] = [];
-          let at = await recognition.focusedKey();
+          const moves: ProbeLeg[] = [];
+          let at = await focusedKey();
           for (const leg of route) {
             const stopAt = new Set(leg.stopAtKeys);
             const passed = new Set<string | undefined>([at]);
@@ -47,10 +32,10 @@ export function createKeyboardProbe(
               const before = at;
               if (count >= leg.max || Date.now() >= deadline)
                 return { moves, arrived: false };
-              await press(leg.moveKind);
-              at = await recognition.focusedKey();
+              await press(leg.key);
+              at = await focusedKey();
               if (at === before) return { moves, arrived: false };
-              moves.push(leg.moveKind);
+              moves.push(leg);
               if (at === fromKey) return { moves: [], arrived: false };
               if (passed.has(at)) return { moves, arrived: false };
               passed.add(at);
@@ -60,12 +45,12 @@ export function createKeyboardProbe(
         };
 
         const retrace = async (
-          moves: readonly KeyboardMoveKind[],
+          moves: readonly ProbeLeg[],
         ): Promise<boolean> => {
-          for (const moveKind of [...moves].reverse()) {
-            await press(oppositeMove[moveKind]);
+          for (const { back } of [...moves].reverse()) {
+            await press(back);
           }
-          return (await recognition.focusedKey()) === fromKey;
+          return (await focusedKey()) === fromKey;
         };
 
         for (const route of routes) {
@@ -82,7 +67,8 @@ export function createKeyboardProbe(
               kind: "none",
               reason: `the application may have changed: ${outcome.reason}`,
             };
-          if (arrived) return { kind: "moves", moveKinds: moves };
+          if (arrived)
+            return { kind: "arrived", pressed: moves.map(({ key }) => key) };
         }
         return {
           kind: "none",

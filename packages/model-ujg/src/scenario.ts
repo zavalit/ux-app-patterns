@@ -1,92 +1,278 @@
 // Resolves a UJG Scenario from its own declarations. Exported as a normal ResolverPlugin.
+// The Steps say what is experienced, in which order and under which Conditions. The Graph says how to get from one to
+// the next: by the one transition that leads there. Nothing here names a transition.
 import type { ResolverPlugin } from "@ux-app-patterns/execution-model";
 import { defineUjgResolverPlugin } from "./binding.ts";
-import { presentationOf, staysOf } from "./frame.ts";
+import {
+  applyStructural,
+  experiencedAt,
+  presentationOf,
+  staysOf,
+  unresolvedOf,
+  type Frame,
+  type Offer,
+  type Stay,
+} from "./frame.ts";
 import {
   classifyCondition,
+  conditionOf,
+  enters,
   isComposite,
+  memberStatesOf,
   nodeOf,
   nodesOf,
   type Id,
   type Model,
 } from "./model.ts";
-import type { Resolver } from "./resolve.ts";
+import type { Intent, Resolver, Situation } from "./resolve.ts";
 
-function stepOf(model: Model, scenario: Id) {
+type Experience = Readonly<{
+  id: Id;
+  /** The CompositeState that is experienced. */
+  subject: Id;
+  /** The collection at whose current member the Conditions `atMember` have to hold. */
+  collection?: Id;
+  atMember: readonly Id[];
+  /** The other observable Conditions. They have to hold where the subject is experienced. */
+  atSubject: readonly Id[];
+  /** Conditions that cannot be observed. The transition that is taken from the Step is the one that assumes them. */
+  circumstances: readonly Id[];
+}>;
+
+/** The Steps of `scenario` in the order of their `previous` references. */
+function orderedStepsOf(model: Model, scenario: Id) {
   nodeOf(model, scenario, "Scenario");
   const steps = nodesOf(model, "Step").filter(
     (step) => step.scenario === scenario,
   );
-  const [step] = steps;
-  if (!step || steps.length > 1)
+  const after = (previous?: Id) =>
+    steps.filter((step) => step.previous === previous);
+  const ordered: typeof steps = [];
+  for (
+    let next = after();
+    next.length && ordered.length < steps.length;
+    next = after(next[0]!.id)
+  ) {
+    if (next.length > 1)
+      throw new Error(
+        `${scenario} has no single order: ${next.map(({ id }) => id).join(", ")}`,
+      );
+    ordered.push(next[0]!);
+  }
+  if (!ordered.length || ordered.length !== steps.length)
     throw new Error(
-      `Unsupported: ${scenario} has ${steps.length} Steps, and only one can be resolved`,
+      `${scenario} has ${steps.length} Steps, and ${ordered.length} of them form its sequence`,
     );
-  if (!isComposite(model, step.subject))
-    throw new Error(`Unsupported: ${step.id} refers to another Scenario`);
-  return step;
+  return ordered;
 }
 
-/** The collection at whose members every one of `conditions` can be observed. */
-function collectionFor(model: Model, step: Id, conditions: readonly Id[]): Id {
+function experienceOf(
+  model: Model,
+  { id, subject, conditions = [] }: ReturnType<typeof orderedStepsOf>[number],
+): Experience {
+  if (!isComposite(model, subject))
+    throw new Error(`Unsupported: ${id} refers to another Scenario`);
   const collections = new Set<Id>();
-  for (const id of conditions) {
-    const descriptor = classifyCondition(model, id);
-    if (descriptor.kind !== "observable")
-      throw new Error(`Unsupported: ${id} of ${step} cannot be observed`);
-    if (descriptor.collection === undefined)
-      throw new Error(
-        `Unsupported: ${id} of ${step} does not scope to one collection`,
-      );
+  const atMember: Id[] = [];
+  const atSubject: Id[] = [];
+  const circumstances: Id[] = [];
+  for (const condition of conditions) {
+    const descriptor = classifyCondition(model, condition);
+    if (descriptor.kind !== "observable") {
+      circumstances.push(condition);
+      continue;
+    }
+    if (descriptor.collection === undefined) {
+      atSubject.push(condition);
+      continue;
+    }
     collections.add(descriptor.collection);
+    atMember.push(condition);
   }
-  const [collection] = collections;
-  if (collection === undefined || collections.size > 1)
+  if (collections.size > 1)
     throw new Error(
-      `Unsupported: the Conditions of ${step} do not concern one collection`,
+      `Unsupported: the Conditions of ${id} do not concern one collection`,
     );
-  return collection;
+  const [collection] = collections;
+  return {
+    id,
+    subject,
+    ...(collection !== undefined && { collection }),
+    atMember,
+    atSubject,
+    circumstances,
+  };
+}
+
+/** For a Step from which no transition assumes its circumstances: then nothing vouches for them. */
+function refuseUnassumed({ id, circumstances }: Experience) {
+  if (circumstances.length)
+    throw new Error(
+      `Unsupported: ${circumstances.join(", ")} of ${id} cannot be observed, and no transition taken from it assumes it`,
+    );
+}
+
+/** Whether `offer` assumes exactly the circumstances of the Step that it leaves. */
+function assumes(model: Model, offer: Offer, { circumstances }: Experience) {
+  const guard = conditionOf(model, offer.relationship);
+  return guard === undefined
+    ? !circumstances.length
+    : circumstances.length === 1 && circumstances[0] === guard;
+}
+
+const isWithin = (frame: Frame, id: string, { id: outer }: Stay) =>
+  presentationOf(frame, id).some((stay) => stay.id === outer);
+
+/** Whether a member of `collection` is or contains `subject`. */
+const leadsInto = (model: Model, collection: Id, subject: Id, entry: Id) =>
+  memberStatesOf(model, collection).some((state) =>
+    enters(model, state, subject, entry),
+  );
+
+/** The offers that lead to the experience in one movement, by the Graph alone. */
+function waysTo(
+  model: Model,
+  { frame, permitted }: Situation,
+  subject: Id,
+  member: Stay | undefined,
+): readonly Offer[] {
+  return permitted.filter((offer) => {
+    const applied = applyStructural(model, frame, offer);
+    if (applied.kind === "inapplicable") return false;
+    // The subject stays, and no Condition says what is intended, so something has to change at its member.
+    if (member)
+      return (
+        offer.source === member.id &&
+        applied.route.kind === "enter" &&
+        applied.route.membership === "same"
+      );
+    return applied.frames.some(
+      (next) =>
+        experiencedAt(next, subject) ||
+        unresolvedOf(next).some(({ collection, entry }) =>
+          leadsInto(model, collection, subject, entry),
+        ),
+    );
+  });
 }
 
 export function scenarioResolver(model: Model, scenario: Id): Resolver {
-  const { id, subject, conditions = [] } = stepOf(model, scenario);
-  const collection = collectionFor(model, id, conditions);
-  return {
-    async select({ frame, unresolved, evaluate }) {
-      const isWithinSubject = (stay: string) =>
-        presentationOf(frame, stay).some(({ vertex }) => vertex === subject);
-      const established = staysOf(frame).find(
-        (stay) =>
-          stay.member?.collection === collection && isWithinSubject(stay.id),
-      );
-      if (established) {
-        for (const condition of conditions) {
-          const outcome = await evaluate(condition, established.id);
-          if (outcome !== "holds")
-            throw new Error(
-              `${id} is not experienced: ${condition} ${outcome} at the current member`,
-            );
-        }
-        return {
-          kind: "complete",
-          completed: `${id} is experienced at a member where its Conditions hold`,
-        };
-      }
-      const entry = unresolved.find(
+  const experiences = orderedStepsOf(model, scenario).map((step) =>
+    experienceOf(model, step),
+  );
+  refuseUnassumed(experiences.at(-1)!);
+  let index = 0;
+  // An intent succeeds only when the Step's subject is recognized and its Conditions hold.
+  let pursued = false;
+
+  /** The way to a Step from the one `before` it. Undefined when the first is experienced where the Journey opened. */
+  const pursue = async (
+    now: Situation,
+    { id, subject, collection, atMember, atSubject }: Experience,
+    before: Experience | undefined,
+  ): Promise<Intent | undefined> => {
+    const { frame } = now;
+    const choice =
+      collection === undefined
+        ? undefined
+        : { collection, conditions: atMember };
+    const arrival = {
+      ...(choice && { choice }),
+      ...(atSubject.length && {
+        expected: { subject, conditions: atSubject },
+      }),
+    };
+    const declared = before !== undefined && before.circumstances.length > 0;
+    const current = experiencedAt(frame, subject);
+    const waiting =
+      current &&
+      now.unresolved.find(
         (item) =>
           item.collection === collection &&
           !item.invocation &&
           item.parent !== undefined &&
-          isWithinSubject(item.parent),
+          isWithin(frame, item.parent, current),
       );
-      if (!entry)
+    if (waiting && choice && !declared)
+      return { kind: "resolve", entry: waiting.id, ...arrival, choice };
+
+    const member =
+      current &&
+      staysOf(frame).find(
+        (stay) =>
+          stay.member?.collection === collection &&
+          collection !== undefined &&
+          isWithin(frame, stay.id, current),
+      );
+    if (current && (member || !choice)) {
+      const outcomes = await Promise.all([
+        ...(member
+          ? atMember.map((condition) => now.evaluate(condition, member.id))
+          : []),
+        ...atSubject.map((condition) => now.evaluate(condition, current.id)),
+      ]);
+      const holds = outcomes.every((outcome) => outcome === "holds");
+      // Nothing is taken to get here, so a Materialisation would lose what was observed.
+      if (holds && !before && outcomes.length)
         throw new Error(
-          `Unsupported: ${subject} is not current with an entry of ${collection}, and the Scenario does not say how to get there`,
+          `Unsupported: the Conditions of ${id} hold where the Journey opens, and no relationship records them`,
         );
+      if (holds && !before) return undefined;
+      if (holds)
+        throw new Error(
+          `Unsupported: ${id} already holds where ${before!.id} is experienced, so nothing tells them apart`,
+        );
+    }
+    if (!before)
+      throw new Error(
+        `Unsupported: ${id} is not experienced where the Journey opens, and the Scenario does not say how to get there`,
+      );
+
+    const from = experiencedAt(frame, before.subject);
+    const eligible = waysTo(
+      model,
+      now,
+      subject,
+      declared ? undefined : member,
+    ).filter(
+      (offer) =>
+        from !== undefined &&
+        isWithin(frame, offer.source, from) &&
+        assumes(model, offer, before),
+    );
+    if (!eligible.length) refuseUnassumed(before);
+    // What the page does not offer is no way. It is only asked when the Graph leaves a choice.
+    const ways = eligible.length > 1 ? await now.offered(eligible) : eligible;
+    const [way] = ways;
+    if (!way || ways.length > 1)
+      throw new Error(
+        `Unsupported: ${ways.length} ways lead from ${before.id} to ${id}, exactly one is required${ways.length ? `: ${ways.map(({ relationship }) => relationship.id).join(", ")}` : ""}`,
+      );
+    return {
+      kind: "take",
+      ...way,
+      ...arrival,
+      ...(declared && { assuming: before.circumstances }),
+    };
+  };
+
+  return {
+    async select(now) {
+      if (pursued) index++;
+      pursued = false;
+      for (; index < experiences.length; index++) {
+        const intent = await pursue(
+          now,
+          experiences[index]!,
+          experiences[index - 1],
+        );
+        if (!intent) continue;
+        pursued = true;
+        return intent;
+      }
       return {
-        kind: "resolve",
-        entry: entry.id,
-        choice: { collection, conditions },
+        kind: "complete",
+        completed: `Every Step of ${scenario} is experienced`,
       };
     },
   };

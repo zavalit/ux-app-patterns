@@ -14,6 +14,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
+  import Icon from "../Icon/Icon.svelte";
   import styles from "./MenuButton.module.css";
   let {
     label,
@@ -207,7 +208,7 @@
 </script>
 
 <button
-  class={styles.trigger}
+  class={[styles.trigger, compact && styles.compact]}
   id={triggerId}
   bind:this={trigger}
   role={menubar ? "menuitem" : undefined}
@@ -226,7 +227,9 @@
     }
   }}
 >
-  {#if compact}<span aria-hidden="true">⋯</span>{:else}{label}{/if}
+  {#if compact}<Icon name="more" />{:else}{label}{#if !menubar}<Icon
+        name="down"
+      />{/if}{/if}
 </button>
 <div
   bind:this={popup}
@@ -271,7 +274,7 @@
         class:active={active === i}
         onclick={() => choose(i)}
       >
-        {item.label}{#if item.children}<span aria-hidden="true">›</span>{/if}
+        {item.label}{#if item.children}<Icon name="chevron" />{/if}
       </button>{/if}{/each}
   {#if branch >= 0}<div
       bind:this={sub}

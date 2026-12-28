@@ -14,54 +14,6 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
-  neighboring-file:
-    journeys:
-      - id: neighbor
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/cancel-neighbor-move
-  sorted-and-filtered:
-    journeys:
-      - id: rearrange
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/rearrange
-  searched-file:
-    journeys:
-      - id: search
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/search-and-select
-  searched-file-keyboard:
-    journeys:
-      - id: search
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard
-        resolver:
-          use: file-manager/search-and-select
-  moved-file:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-default
-        resolver:
-          use: file-manager/move-and-revisit
-  moved-file-keyboard:
-    journeys:
-      - id: move
-        source: ./model/model.yamlld
-        select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard
-        resolver:
-          use: file-manager/move-and-revisit
   unselected-file-portrait:
     journeys:
       - id: browse
@@ -72,38 +24,175 @@ tests:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
             scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
-  searched-file-portrait:
+  cancelled-bulk-move:
     journeys:
-      - id: search
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:cancelled-bulk-move
+  search-then-filter:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  # Each runs against a page that ignores one of the controls, so it has to fail.
+  search-then-filter-broken-search:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-broken-search
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  search-then-filter-broken-filter:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-broken-filter
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  # The client opens Media. That is preparation: how to get there is not tested, nor is the complete order.
+  sort-within-media:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-media
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  sort-within-media-broken:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-media-broken-sort
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  # The same Scenarios and values by other input modes.
+  search-then-filter-keyboard:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-inputs
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+        materialisation: &enter-by-keyboard
+          canonical:
+            - "@ux-app-patterns/focus/navigation-tree"
+  search-then-filter-touch:
+    journeys:
+      - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
         resolver:
-          use: file-manager/search-and-select
-  searched-file-portrait-keyboard:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:search-then-filter
+  sort-within-media-keyboard:
     journeys:
-      - id: search
+      - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-keyboard
+        executor: web-keyboard-media
         resolver:
-          use: file-manager/search-and-select
-  moved-file-portrait:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+        materialisation: *enter-by-keyboard
+  sort-within-media-touch:
     journeys:
-      - id: move
+      - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-touch
+        executor: phone-touch-media
         resolver:
-          use: file-manager/move-and-revisit
-  moved-file-portrait-keyboard:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:sort-within-media
+  focus-restore:
     journeys:
-      - id: move
+      - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-keyboard
+        executor: web-keyboard
         resolver:
-          use: file-manager/move-and-revisit
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: &walk
+          canonical:
+            - "@ux-app-patterns/focus/navigation-tree"
+            - "@ux-app-patterns/focus/shortcuts"
+          fallback: "@ux-app-patterns/focus/materialisation-fallback"
+        checks: &focus-returns
+          - id: focus-restore
+            use: "@ux-app-patterns/focus/restore"
+  # Runs against a page with a deliberate defect, so its paths complete with findings.
+  focus-restore-broken:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-broken-focus
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: *walk
+        checks: *focus-returns
+  # The same paths, but every dialog and menu is left by its shortcut. No fallback: the shortcut has to work.
+  shortcuts:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: &leave-by-shortcut
+          canonical:
+            - "@ux-app-patterns/focus/shortcuts"
+            - "@ux-app-patterns/focus/navigation-tree"
+        checks: *focus-returns
+  shortcuts-broken:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-broken-focus
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: *leave-by-shortcut
+        checks: *focus-returns
+  # Tab reaches the search box first there, so the canonical route misses and the fallback has to find the way.
+  fallback:
+    journeys:
+      - id: dialog-returns
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-keyboard-broken-order
+        resolver:
+          use: "@ux-app-patterns/focus/invocations"
+        materialisation: *walk
+        checks: *focus-returns
 
 executors:
   web-default:
@@ -111,39 +200,160 @@ executors:
     inputMode: default
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
+        # What is entered when a transition is taken: one value for each, wherever this client is used.
+        transitionValues: &inputs
+          urn:ux-app-patterns:file-manager:search:
+            resource: urn:ux-app-patterns:file-manager:input-search-report
+          urn:ux-app-patterns:file-manager:filter:
+            resource: urn:ux-app-patterns:file-manager:option-type-text
+          urn:ux-app-patterns:file-manager:sort:
+            resource: urn:ux-app-patterns:file-manager:option-order-descending
+
+  web-broken-search:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-search/"
+        transitionValues: *inputs
+
+  web-broken-filter:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-filter/"
+        transitionValues: *inputs
+
+  web-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs
+
+  web-media-broken-sort:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "broken-sort/#Media"
+        transitionValues: *inputs
 
   web-keyboard:
     use: "@ux-app-patterns/executor-playwright"
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    checks: &focus-observed
+      focus-restore:
+        observer: "@ux-app-patterns/focus/observer"
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
+
+  web-keyboard-broken-focus:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    checks: *focus-observed
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: broken-focus-restore/
+
+  web-keyboard-broken-order:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    checks: *focus-observed
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: broken-focus-order/
 
   phone-touch:
     use: "@ux-app-patterns/executor-playwright"
     inputMode: touch
     options:
       headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
       phone: portrait
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
+        transitionValues: *inputs
 
-  phone-keyboard:
+  phone-touch-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: touch
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      phone: portrait
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs
+
+  web-keyboard-inputs:
     use: "@ux-app-patterns/executor-playwright"
     inputMode: keyboard
     options:
       headless: ${HEADLESS:-true}
-      phone: portrait
+      trace: ${TRACE:-false}
     client:
-      use: file-manager-client
+      use: "@ux-app-patterns/executor-playwright/url"
       options:
-        baseURL: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4520/}
+        transitionValues: *inputs
+
+  web-keyboard-media:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: keyboard
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+    client:
+      use: "@ux-app-patterns/executor-playwright/url"
+      options:
+        url: ${BASE_URL:-http://localhost:4520/}
+        path: "#Media"
+        transitionValues: *inputs

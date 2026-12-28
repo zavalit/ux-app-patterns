@@ -10,3 +10,4 @@ vendor
 coverage.md
 
 .venv
+.impeccable

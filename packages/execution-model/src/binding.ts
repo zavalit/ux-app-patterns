@@ -1,26 +1,34 @@
 // Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
-import type { CheckResult } from "./checks.ts";
 import type { Contract, Id } from "./core.ts";
-import type { Client, ContinuationGate, Executor } from "./executor.ts";
 import type {
-  CanonicalFailure,
+  ArtifactDirectory,
+  CanonicalMaterialiser,
+  Client,
+  ContinuationGate,
+  Executor,
+  FallbackMaterialiser,
+  InteractionStrategy,
+  PlatformCapabilities,
+  Session,
+  TargetTracking,
+  TransitionValue,
+} from "./executor.ts";
+import type {
+  FailedStep,
   Materialisation,
   RelationshipMaterialisation,
+  TakenStep,
 } from "./materialisation.ts";
 
 export type Settings = Readonly<Record<string, unknown>>;
 
-/** Traceable step emitted during live execution or materialisation. */
-export type ExecutionStep = Readonly<{
-  relationship: Id;
-  outcome: string;
-  materialisation?: RelationshipMaterialisation;
-  checks?: readonly CheckResult[];
-  canonicalFailure?: CanonicalFailure;
-  trace(): string;
-  /** Model-specific step payload, opaque to host and runner. */
-  detail?: unknown;
-}>;
+/** Traceable step produced during live execution or materialisation. */
+export type ExecutionStep = TakenStep &
+  Readonly<{
+    outcome: string;
+    materialisation?: RelationshipMaterialisation;
+    trace: string;
+  }>;
 
 export type ResolverPlugin<M = unknown> = Readonly<{
   kind: "resolver";
@@ -43,19 +51,32 @@ export type ObserverPlugin<P = unknown> = Readonly<{
   create(options: Settings): unknown;
 }>;
 
+/** Canonical is the intended route, fallback the one that works for now. */
+export type MaterialiserRole = "canonical" | "fallback";
+
+type ReadOf<P> = P extends PlatformCapabilities<infer R, unknown> ? R : unknown;
+type RecoveryOf<P> =
+  P extends PlatformCapabilities<unknown, infer E> ? E : unknown;
+
 export type CanonicalMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "canonical-materialiser";
+  kind: "materialiser";
+  role: "canonical";
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
-  create(options: Settings): unknown;
+  create(options: Settings): CanonicalMaterialiser<ReadOf<P>>;
 }>;
 
 export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "fallback-materialiser";
+  kind: "materialiser";
+  role: "fallback";
   platformContract: Contract<P>;
   requiredInputModes?: readonly Id[];
-  create(options: Settings): unknown;
+  create(options: Settings): FallbackMaterialiser<RecoveryOf<P>>;
 }>;
+
+/** One way to find a route. */
+export type MaterialiserPlugin<P = unknown> =
+  CanonicalMaterialiserPlugin<P> | FallbackMaterialiserPlugin<P>;
 
 export type ClientPlugin = Readonly<{
   kind: "client";
@@ -73,20 +94,51 @@ export type PrepareJourneyRequest = Readonly<{
   select: Id;
   resolver: Readonly<{ plugin: ResolverPlugin; options: Settings }>;
   checks: readonly BoundCheck[];
+  strategy?: InteractionStrategy;
   continuation?: ContinuationGate;
+  /** What the client enters, by transition. */
+  transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }>;
+
+export type JourneyRunOptions = Readonly<{
+  artifacts?: ArtifactDirectory;
+}>;
+
+/** Semantic result of executing a journey live; preserves taken steps and failed step actions. */
+export type ExecutionOutcome =
+  | Readonly<{
+      kind: "completed";
+      steps: readonly ExecutionStep[];
+      summary: string;
+    }>
+  | Readonly<{
+      kind: "failed";
+      steps: readonly ExecutionStep[];
+      failedStep?: FailedStep;
+      error: Error;
+    }>;
+
+/** Semantic result of materialising a journey; preserves taken steps and failed step actions. */
+export type MaterialiseOutcome =
+  | Readonly<{
+      kind: "completed";
+      steps: readonly ExecutionStep[];
+      materialisation: Materialisation;
+    }>
+  | Readonly<{
+      kind: "failed";
+      steps: readonly ExecutionStep[];
+      failedStep?: FailedStep;
+      error: Error;
+    }>;
 
 export type PreparedJourney = Readonly<{
   caseId?: string;
   entry: Id;
-  execute(
-    executor: Executor,
-    record: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<string>;
-  materialise(
-    executor: Executor,
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
+  /** Out-of-band target tracking needed during live execution. */
+  trackTargets?: TargetTracking;
+  execute(session: Session): Promise<ExecutionOutcome>;
+  materialise(session: Session): Promise<MaterialiseOutcome>;
 }>;
 
 export interface ModelBinding<M = unknown> {
@@ -111,21 +163,17 @@ export type ExecutorCreateInput<P = unknown> = Readonly<{
   options: Settings;
   client: Client;
   checks: readonly BoundExecutorCheck<P>[];
-  canonical?: Readonly<{
-    plugin: CanonicalMaterialiserPlugin<P>;
-    options: Settings;
-  }>;
-  fallback?: Readonly<{
-    plugin: FallbackMaterialiserPlugin<P>;
-    options: Settings;
-  }>;
 }>;
 
 export type ExecutorPlugin<P = unknown> = Readonly<{
   kind: "executor";
   platformContract: Contract<P>;
   supportedInputModes: readonly Id[];
-  create(input: ExecutorCreateInput<P>): Executor;
+  create(input: ExecutorCreateInput<P>): Executor<ReadOf<P>, RecoveryOf<P>>;
+  /** Built-in strategy for input modes that have a route of their own without external materialisers. */
+  defaultStrategy?(
+    inputMode: Id,
+  ): InteractionStrategy<ReadOf<P>, RecoveryOf<P>> | undefined;
 }>;
 
 export type Plugin =
@@ -134,6 +182,5 @@ export type Plugin =
   | CheckProviderPlugin
   | ExecutorPlugin
   | ObserverPlugin
-  | CanonicalMaterialiserPlugin
-  | FallbackMaterialiserPlugin
+  | MaterialiserPlugin
   | ClientPlugin;
