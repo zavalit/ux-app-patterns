@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   assertNever,
   type ArtifactRef,
+  type CheckResult,
   type DataProducer,
   type ExecutionOutcome,
   type Materialisation,
@@ -37,6 +38,7 @@ import type {
   ExecutionScopeId,
   LoadedSuite,
   Run,
+  RunDescriptor,
 } from "./suite.ts";
 
 export type EvidenceSuiteTarget = Pick<
@@ -541,6 +543,32 @@ async function runPlanned(
     default:
       return assertNever(planned, "Unexpected planned run");
   }
+}
+
+/**
+ * Verifies every declared check ran and reports missing or failed checks.
+ * Empty when every declared check ran and passed.
+ */
+export function findingsOf(
+  run: Pick<RunDescriptor, "checks">,
+  results: readonly CheckResult[],
+): readonly string[] {
+  // Later results of one check are numbered: `id`, `id#2`, ...
+  const missing = run.checks
+    .filter(
+      (id) =>
+        !results.some(
+          ({ checkId }) => checkId === id || checkId.startsWith(`${id}#`),
+        ),
+    )
+    .map((id) => `${id} never ran`);
+  const failed = results
+    .filter(({ status }) => status === "failed")
+    .map(
+      ({ checkId, message }) =>
+        `${checkId} failed${message ? `: ${message}` : ""}`,
+    );
+  return [...missing, ...failed];
 }
 
 /**

@@ -8,11 +8,13 @@ export {
   type LoadSuiteOptions,
   type Registry,
   type Run,
+  type RunDescriptor,
   type RunId,
   type SuiteExecutionId,
 } from "./suite.ts";
 export {
   executeSuite,
+  findingsOf,
   type EvidenceSuiteTarget,
   type ExecutionMode,
   type LiveRunResult,
@@ -47,17 +49,3 @@ export {
   type ScopeAvailability,
   type SerializedMaterialisationWrite,
 } from "./evidence/index.ts";
-export {
-  emptyRunReport,
-  failedRunReport,
-  findingsOf,
-  summarizeExecution,
-  summarizeMaterialisation,
-  summarizeReplay,
-  takenOf,
-  withReplay,
-  type ReplayReport,
-  type RunDescriptor,
-  type RunReport,
-  type RunStatus,
-} from "./report.ts";

@@ -1,5 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -11,14 +10,9 @@ import {
   type PerformedAction,
 } from "@ux-app-patterns/execution-model";
 import {
-  emptyRunReport,
   executeSuite,
-  failedRunReport,
+  findingsOf,
   loadSuite,
-  summarizeExecution,
-  summarizeMaterialisation,
-  summarizeReplay,
-  withReplay,
   type EvidenceSuiteTarget,
   type ExecutionMode,
   type LiveRunResult,
@@ -26,18 +20,11 @@ import {
   type Registry,
   type ReplayRunResult,
   type Run,
-  type RunReport,
   type SuiteRunResult,
 } from "@ux-app-patterns/host";
 import { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
 
 export { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
-export type { RunReport } from "@ux-app-patterns/host";
-
-function writeJson(file: string, value: unknown): void {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(value, null, 2) + "\n");
-}
 
 function sanitizeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
@@ -146,7 +133,6 @@ type PerformOptions = Readonly<{
   materialise: boolean;
   replay: boolean;
   outDir: string;
-  report?: string;
 }>;
 
 function printStep(step: ExecutionStep) {
@@ -208,41 +194,31 @@ function printVerdict(findings: readonly string[], okMessage: string) {
   if (!findings.length) console.log(`✓ ${okMessage}`);
 }
 
-type RunResult = Readonly<{
-  problem?: string;
-  report: RunReport;
-}>;
-
 function failRun(
   header: string,
   message: string,
-  report: RunReport,
   artifacts: readonly ArtifactRef[] = [],
   lifecycleErrors?: readonly string[],
   failedStep?: FailedStep,
-): RunResult {
+): string {
   printFailedStep(failedStep);
   printArtifacts(artifacts, lifecycleErrors);
   console.log(`✗ ${message}`);
-  return { problem: `${header}: ${message}`, report };
+  return `${header}: ${message}`;
 }
 
 function presentLive(
   header: string,
   { run, attempt, evidenceErrors }: LiveRunResult,
-): RunResult {
+): string | undefined {
   printEvidenceErrors(evidenceErrors);
-  if (attempt.kind === "rejected") {
-    const report = failedRunReport(run, attempt.error);
-    return failRun(header, report.error!, report);
-  }
+  if (attempt.kind === "rejected")
+    return failRun(header, attempt.error.message);
   const { session } = attempt;
-  const report = summarizeExecution(run, session);
   if (session.kind === "failed") {
     return failRun(
       header,
       session.error.message,
-      report,
       session.artifacts,
       session.lifecycleErrors,
     );
@@ -257,18 +233,17 @@ function presentLive(
       return failRun(
         header,
         outcome.error.message,
-        report,
         session.artifacts,
         session.lifecycleErrors,
         outcome.failedStep,
       );
-    case "completed":
+    case "completed": {
+      const checks = outcome.steps.flatMap(({ checks = [] }) => checks);
+      const findings = findingsOf(run, checks);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      printVerdict(report.findings, outcome.summary);
-      return {
-        ...(report.status === "passed" ? {} : { problem: header }),
-        report,
-      };
+      printVerdict(findings, outcome.summary);
+      return findings.length ? header : undefined;
+    }
     default:
       return assertNever(outcome, "Unexpected execution outcome");
   }
@@ -276,20 +251,16 @@ function presentLive(
 
 function presentMaterialise(
   header: string,
-  { run, attempt, evidenceErrors }: MaterialiseRunResult,
-): RunResult {
+  { attempt, evidenceErrors }: MaterialiseRunResult,
+): string | undefined {
   printEvidenceErrors(evidenceErrors);
-  if (attempt.kind === "rejected") {
-    const report = failedRunReport(run, attempt.error);
-    return failRun(header, report.error!, report);
-  }
+  if (attempt.kind === "rejected")
+    return failRun(header, attempt.error.message);
   const { session } = attempt;
-  const baseReport = summarizeMaterialisation(run, session);
   if (session.kind === "failed") {
     return failRun(
       header,
       session.error.message,
-      baseReport,
       session.artifacts,
       session.lifecycleErrors,
     );
@@ -301,27 +272,22 @@ function presentMaterialise(
       return failRun(
         header,
         outcome.error.message,
-        baseReport,
         session.artifacts,
         session.lifecycleErrors,
         outcome.failedStep,
       );
     case "completed":
       if (outcome.write.kind === "failed") {
-        const report = failedRunReport(run, outcome.write.error, baseReport);
         return failRun(
           header,
-          report.error!,
-          report,
+          outcome.write.error.message,
           session.artifacts,
           session.lifecycleErrors,
         );
       }
       console.log(`Materialised ${outcome.write.path}`);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      return {
-        report: { ...baseReport, materialisationPath: outcome.write.path },
-      };
+      return undefined;
     default:
       return assertNever(outcome, "Unexpected materialise outcome");
   }
@@ -329,22 +295,16 @@ function presentMaterialise(
 
 function presentReplay(
   header: string,
-  { run, materialisationPath, attempt, evidenceErrors }: ReplayRunResult,
-  baseReport: RunReport,
-): RunResult {
+  { run, attempt, evidenceErrors }: ReplayRunResult,
+): string | undefined {
   printEvidenceErrors(evidenceErrors);
-  if (attempt.kind === "rejected") {
-    const report = failedRunReport(run, attempt.error, baseReport);
-    return failRun(header, report.error!, report);
-  }
+  if (attempt.kind === "rejected")
+    return failRun(header, attempt.error.message);
   const { session } = attempt;
-  const replayed = summarizeReplay(run, session, materialisationPath);
-  const report = withReplay(baseReport, replayed);
   if (session.kind === "failed") {
     return failRun(
       header,
       session.error.message,
-      report,
       session.artifacts,
       session.lifecycleErrors,
     );
@@ -355,28 +315,25 @@ function presentReplay(
       return failRun(
         header,
         outcome.error.message,
-        report,
         session.artifacts,
         session.lifecycleErrors,
         outcome.failedStep,
       );
     case "completed": {
       const { checks, ...result } = outcome.result;
+      const findings = findingsOf(run, checks);
       for (const check of checks) console.log(formatCheck(check));
       console.log("Replay completed", result);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      printVerdict(replayed.findings, "Replayed");
-      return {
-        ...(report.status === "passed" ? {} : { problem: header }),
-        report,
-      };
+      printVerdict(findings, "Replayed");
+      return findings.length ? header : undefined;
     }
     default:
       return assertNever(outcome, "Unexpected replay outcome");
   }
 }
 
-function presentRun(item: SuiteRunResult): RunResult {
+function presentRun(item: SuiteRunResult): string | undefined {
   const header = formatRunHeader(item.run);
   console.log(`\n── ${header}`);
   switch (item.kind) {
@@ -385,13 +342,13 @@ function presentRun(item: SuiteRunResult): RunResult {
     case "materialise":
       return presentMaterialise(header, item);
     case "replay":
-      return presentReplay(header, item, emptyRunReport(item.run));
+      return presentReplay(header, item);
     case "materialise-and-replay": {
-      const mat = presentMaterialise(header, item.materialise);
+      const matProblem = presentMaterialise(header, item.materialise);
       if (item.replay.kind === "replay")
-        return presentReplay(header, item.replay, mat.report);
+        return presentReplay(header, item.replay) ?? matProblem;
       printEvidenceErrors(item.replay.evidenceErrors);
-      return mat;
+      return matProblem;
     }
     default:
       return assertNever(item, "Unexpected suite run result");
@@ -420,7 +377,7 @@ export async function performRuns(
   options: PerformOptions,
 ): Promise<void> {
   const problems: string[] = [];
-  const reported: RunReport[] = [];
+  let yielded = 0;
   let persistenceError: unknown;
 
   try {
@@ -429,18 +386,17 @@ export async function performRuns(
       runs,
       executionModeOf(options),
     )) {
-      const result = presentRun(item);
-      reported.push(result.report);
-      if (result.problem) problems.push(result.problem);
+      yielded++;
+      const problem = presentRun(item);
+      if (problem) problems.push(problem);
     }
   } catch (cause) {
     persistenceError = cause;
   } finally {
-    if (reported.length || !persistenceError)
+    if (yielded > 0 || !persistenceError)
       console.log(`\nEvidence manifest: ${options.suite.manifestPath}`);
   }
 
-  if (options.report && reported.length) writeJson(options.report, reported);
   if (problems.length && persistenceError) {
     const persistMsg =
       persistenceError instanceof Error
@@ -506,9 +462,6 @@ export async function runCli(
       materialise: options.materialise,
       replay: options.replay,
       outDir: resolve(cwd, options.outDir),
-      ...(options.report !== undefined && {
-        report: resolve(cwd, options.report),
-      }),
     });
   } finally {
     stopServer?.();

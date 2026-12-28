@@ -8,11 +8,11 @@ import type {
   SerializedError,
 } from "@ux-app-patterns/execution-model";
 import type { MaterialiseResult, SessionAttempt } from "../execute.ts";
-import type { RunDescriptor } from "../report.ts";
 import type {
   ExecutionScope,
   ExecutionScopeId,
   Run,
+  RunDescriptor,
   RunId,
   SuiteExecutionId,
 } from "../suite.ts";

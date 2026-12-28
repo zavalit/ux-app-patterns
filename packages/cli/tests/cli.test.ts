@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,14 @@ import {
   type ExecutionStep,
 } from "@ux-app-patterns/execution-model";
 import {
+  findingsOf,
+  LIVE_EXECUTION_OUTCOME_CONTRACT,
   loadSuite,
+  MATERIALISE_OUTCOME_CONTRACT,
+  readEvidenceCollection,
+  readPersistedOutcome,
+  REPLAY_OUTCOME_CONTRACT,
+  resolveEvidencePath,
   type ExecutionPhase,
   type ExecutionScope,
   type LoadedSuite,
@@ -29,7 +36,6 @@ import {
   parseCliArgs,
   performRuns,
   runCli,
-  type RunReport,
 } from "../src/index.ts";
 
 function stubSuite(
@@ -123,6 +129,10 @@ test("parseCliArgs rejects missing suite and unknown flags", () => {
     () => parseCliArgs(["a.yaml", "--verify"]),
     /Unknown option '--verify'/,
   );
+  assert.throws(
+    () => parseCliArgs(["a.yaml", "--report", "out.json"]),
+    /Unknown option '--report'/,
+  );
   assert.equal(parseCliArgs(["--help"]).help, true);
 });
 
@@ -194,12 +204,11 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   );
 });
 
-test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and reports what was executed", async () => {
+test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and preserves persisted evidence", async () => {
   const performed: string[] = [];
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const exec1Root = join(directory, "exec-1");
   const exec2Root = join(directory, "exec-2");
-  const report = join(directory, "report.json");
   let activeRoot = exec1Root;
   const run = (
     name: string,
@@ -256,14 +265,15 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
     );
     performed.length = 0;
     activeRoot = exec2Root;
-    let crashTracePath = "";
     await assert.rejects(
       performRuns(
         [
           {
             ...run("crash"),
             execute: async (runOptions) => {
-              crashTracePath = writeStubTrace(runOptions!.artifacts!.path);
+              const crashTracePath = writeStubTrace(
+                runOptions!.artifacts!.path,
+              );
               return {
                 kind: "completed",
                 result: {
@@ -289,7 +299,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
           run("never-checked"),
           run("regular", "passed"),
         ],
-        { ...options, suite: stubSuite(exec2Root), report },
+        { ...options, suite: stubSuite(exec2Root) },
       ),
       (error: Error) =>
         /3 of 4 runs/.test(error.message) &&
@@ -299,76 +309,84 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
         !/regular/.test(error.message),
     );
     assert.equal(performed.length, 3);
-    const reported = JSON.parse(
-      readFileSync(report, "utf8"),
-    ) as readonly RunReport[];
-    assert.deepEqual(
-      reported.map(
-        ({
-          test,
-          status,
-          declaredChecks,
-          findings,
-          steps,
-          failedStep,
-          artifacts,
-          error,
-        }) => [
-          test,
-          status,
-          declaredChecks,
-          findings,
-          steps.flatMap(({ checks = [] }) =>
-            checks.map(({ status }) => status),
-          ),
-          failedStep?.performed.map(({ kind }) => kind),
-          artifacts.map(({ path }) => path),
-          error,
-        ],
-      ),
-      [
-        [
-          "crash",
-          "failed",
-          ["check"],
-          [],
-          [],
-          ["press"],
-          [crashTracePath],
-          "no way through",
-        ],
-        [
-          "finding",
-          "failed",
-          ["check"],
-          ["check failed"],
-          ["failed"],
-          undefined,
-          [],
-          undefined,
-        ],
-        [
-          "never-checked",
-          "failed",
-          ["check"],
-          ["check never ran"],
-          [],
-          undefined,
-          [],
-          undefined,
-        ],
-        [
-          "regular",
-          "passed",
-          ["check"],
-          [],
-          ["passed"],
-          undefined,
-          [],
-          undefined,
-        ],
-      ],
+    const { rootDir, collection } = readEvidenceCollection(exec2Root);
+    assert.equal(collection.availability, "complete");
+    const outcomeEntries = collection.entries.filter(
+      (entry) => entry.contract === LIVE_EXECUTION_OUTCOME_CONTRACT,
     );
+    const decoded = outcomeEntries.map((entry) => {
+      const outcome = readPersistedOutcome(rootDir, entry);
+      assert.equal(outcome.contract, LIVE_EXECUTION_OUTCOME_CONTRACT);
+      assert.equal(outcome.session.kind, "completed");
+      const tracePaths = collection.entries
+        .filter(
+          (other) =>
+            other.scope === entry.scope &&
+            other.contract === "playwright/trace",
+        )
+        .map((other) => {
+          assert.ok(
+            statSync(resolveEvidencePath(rootDir, other.path)).isFile(),
+          );
+          return other.path;
+        });
+      const result = outcome.session.outcome;
+      const checks = result.steps.flatMap(({ checks = [] }) => checks);
+      return [
+        outcome.run.test,
+        result.kind,
+        outcome.run.checks,
+        result.kind === "completed" ? findingsOf(outcome.run, checks) : [],
+        checks.map(({ status }) => status),
+        result.kind === "failed"
+          ? result.failedStep?.performed.map(({ kind }) => kind)
+          : undefined,
+        tracePaths,
+        result.kind === "failed" ? result.error.message : undefined,
+      ];
+    });
+    assert.deepEqual(decoded, [
+      [
+        "crash",
+        "failed",
+        ["check"],
+        [],
+        [],
+        ["press"],
+        ["crash--j/execute/playwright-trace.zip"],
+        "no way through",
+      ],
+      [
+        "finding",
+        "completed",
+        ["check"],
+        ["check failed"],
+        ["failed"],
+        undefined,
+        [],
+        undefined,
+      ],
+      [
+        "never-checked",
+        "completed",
+        ["check"],
+        ["check never ran"],
+        [],
+        undefined,
+        [],
+        undefined,
+      ],
+      [
+        "regular",
+        "completed",
+        ["check"],
+        [],
+        ["passed"],
+        undefined,
+        [],
+        undefined,
+      ],
+    ]);
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });
@@ -438,12 +456,10 @@ test("a live run says when the canonical route failed and the fallback stepped i
   ]);
 });
 
-test("the report of a replay holds its path, failedStep, status, and artifacts, also when it fails", async () => {
+test("replay evidence preserves path, failedStep, outcomes, and artifacts, also when it fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const execRoot = join(directory, "exec");
-  const report = join(directory, "report.json");
   const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
-  const tracePaths: Record<string, string> = {};
   const run = (test: string, fails: boolean): Run => ({
     id: `${test}--j`,
     suiteExecution: "test-exec",
@@ -457,7 +473,6 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
     materialise: () => Promise.reject(new Error("unused")),
     verify: async (_mat, runOptions) => {
       const tracePath = writeStubTrace(runOptions!.artifacts!.path);
-      tracePaths[test] = tracePath;
       return {
         kind: "completed",
         result: fails
@@ -496,40 +511,62 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
         materialise: false,
         replay: true,
         outDir: directory,
-        report,
         suite: stubSuite(execRoot),
       }),
       /1 of 2 runs/,
     );
-    const steps = [{ relationship: "taken", performed: [{ kind: "press" }] }];
-    const [passes, fails] = JSON.parse(
-      readFileSync(report, "utf8"),
-    ) as readonly RunReport[];
-    assert.equal(passes?.status, "passed");
-    assert.deepEqual(passes?.replayed, {
-      status: "passed",
-      materialisationPath: join(directory, artifactFileName(runs[0]!)),
-      steps,
-      unverified: [],
-      assumed: [],
-      findings: [],
-      artifacts: [{ path: tracePaths.passes!, contract: "playwright/trace" }],
+    const { rootDir, collection } = readEvidenceCollection(execRoot);
+    assert.equal(collection.availability, "complete");
+    const replayEntries = collection.entries.filter(
+      (entry) => entry.contract === REPLAY_OUTCOME_CONTRACT,
+    );
+    assert.equal(replayEntries.length, 2);
+    const [passes, fails] = replayEntries.map((entry) => {
+      const outcome = readPersistedOutcome(rootDir, entry);
+      assert.equal(outcome.contract, REPLAY_OUTCOME_CONTRACT);
+      return outcome;
     });
-    assert.equal(fails?.status, "failed");
-    assert.deepEqual(fails?.replayed, {
-      status: "failed",
-      materialisationPath: join(directory, artifactFileName(runs[1]!)),
-      steps,
-      failedStep: {
-        stepIndex: 1,
-        relationship: "next",
-        performed: [{ kind: "activate" }],
+    assert.equal(
+      passes?.materialisationPath,
+      join(directory, artifactFileName(runs[0]!)),
+    );
+    assert.deepEqual(passes?.session, {
+      kind: "completed",
+      outcome: {
+        kind: "completed",
+        steps: taken,
+        result: {
+          unverified: [],
+          assumed: [],
+          checks: [],
+          canonicalFailures: [],
+        },
       },
-      findings: [],
-      artifacts: [{ path: tracePaths.fails!, contract: "playwright/trace" }],
-      error: "stuck",
     });
-    assert.equal(fails?.error, undefined);
+    assert.equal(
+      fails?.materialisationPath,
+      join(directory, artifactFileName(runs[1]!)),
+    );
+    assert.deepEqual(fails?.session, {
+      kind: "completed",
+      outcome: {
+        kind: "failed",
+        steps: taken,
+        failedStep: {
+          stepIndex: 1,
+          relationship: "next",
+          performed: [{ kind: "activate" }],
+        },
+        error: { name: "Error", message: "stuck" },
+      },
+    });
+    const traces = collection.entries
+      .filter((entry) => entry.contract === "playwright/trace")
+      .map((entry) => entry.path);
+    assert.deepEqual(traces, [
+      "passes--j/replay/playwright-trace.zip",
+      "fails--j/replay/playwright-trace.zip",
+    ]);
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });
@@ -581,14 +618,12 @@ executors:
   }
 });
 
-test("materialisation write failure preserves collected steps, artifacts, and lifecycleErrors without claiming materialisationPath", async () => {
+test("materialisation write failure preserves collected steps, artifacts, and lifecycleErrors with a failed write outcome", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const execRoot = join(directory, "exec");
-  const report = join(directory, "report.json");
   // Place a regular file where outDir expects a directory so writing the artifact fails.
   const blockedOutDir = join(directory, "blocked");
   writeFileSync(blockedOutDir, "not a directory");
-  let tracePath = "";
   const originalLog = console.log;
   console.log = () => {};
   try {
@@ -606,7 +641,7 @@ test("materialisation write failure preserves collected steps, artifacts, and li
             allocateScope: (phase) => stubScope(execRoot, "t--j", phase),
             execute: () => Promise.reject(new Error("unused")),
             materialise: async (runOptions) => {
-              tracePath = writeStubTrace(runOptions!.artifacts!.path);
+              const tracePath = writeStubTrace(runOptions!.artifacts!.path);
               return {
                 kind: "completed",
                 result: {
@@ -638,23 +673,38 @@ test("materialisation write failure preserves collected steps, artifacts, and li
           materialise: true,
           replay: false,
           outDir: blockedOutDir,
-          report,
           suite: stubSuite(execRoot),
         },
       ),
       /1 of 1 runs/,
     );
-    const [entry] = JSON.parse(
-      readFileSync(report, "utf8"),
-    ) as readonly RunReport[];
-    assert.equal(entry?.status, "failed");
-    assert.equal(entry?.materialisationPath, undefined);
-    assert.equal(entry?.steps.length, 1);
-    assert.deepEqual(entry?.artifacts, [
-      { path: tracePath, contract: "playwright/trace" },
+    const { rootDir, collection } = readEvidenceCollection(execRoot);
+    assert.equal(collection.availability, "complete");
+    const outcomeEntry = collection.entries.find(
+      (entry) => entry.contract === MATERIALISE_OUTCOME_CONTRACT,
+    );
+    assert.ok(outcomeEntry);
+    const outcome = readPersistedOutcome(rootDir, outcomeEntry);
+    assert.equal(outcome.contract, MATERIALISE_OUTCOME_CONTRACT);
+    assert.equal(outcome.session.kind, "completed");
+    assert.equal(outcome.session.outcome.kind, "completed");
+    assert.equal(outcome.session.outcome.steps.length, 1);
+    assert.equal(outcome.session.outcome.write.kind, "failed");
+    assert.ok(outcome.session.outcome.write.error.message);
+    assert.deepEqual(outcome.lifecycleErrors, [
+      "browser close: already closed",
     ]);
-    assert.deepEqual(entry?.lifecycleErrors, ["browser close: already closed"]);
-    assert.ok(entry?.error);
+    assert.deepEqual(
+      collection.entries
+        .filter((entry) => entry.contract === "playwright/trace")
+        .map((entry) => ({ path: entry.path, contract: entry.contract })),
+      [
+        {
+          path: "t--j/materialise/playwright-trace.zip",
+          contract: "playwright/trace",
+        },
+      ],
+    );
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });

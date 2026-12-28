@@ -172,9 +172,7 @@ export type ExecutionScope = Readonly<{
   directory: ArtifactDirectory;
 }>;
 
-export type Run = Readonly<{
-  id: RunId;
-  suiteExecution: SuiteExecutionId;
+export type RunDescriptor = Readonly<{
   test: string;
   journey: string;
   caseId?: string;
@@ -182,21 +180,27 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  allocateScope(
-    phase: ExecutionPhase,
-    override?: ArtifactDirectory,
-  ): ExecutionScope;
-  execute(
-    options?: JourneyRunOptions,
-  ): Promise<SessionResult<ExecutionOutcome>>;
-  materialise(
-    options?: JourneyRunOptions,
-  ): Promise<SessionResult<MaterialiseOutcome>>;
-  verify(
-    materialisation: Materialisation,
-    options?: JourneyRunOptions,
-  ): Promise<SessionResult<MaterialisationOutcome>>;
 }>;
+
+export type Run = RunDescriptor &
+  Readonly<{
+    id: RunId;
+    suiteExecution: SuiteExecutionId;
+    allocateScope(
+      phase: ExecutionPhase,
+      override?: ArtifactDirectory,
+    ): ExecutionScope;
+    execute(
+      options?: JourneyRunOptions,
+    ): Promise<SessionResult<ExecutionOutcome>>;
+    materialise(
+      options?: JourneyRunOptions,
+    ): Promise<SessionResult<MaterialiseOutcome>>;
+    verify(
+      materialisation: Materialisation,
+      options?: JourneyRunOptions,
+    ): Promise<SessionResult<MaterialisationOutcome>>;
+  }>;
 
 export type LoadedSuite = Readonly<{
   executionId: SuiteExecutionId;
