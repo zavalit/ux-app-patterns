@@ -1,3 +1,4 @@
+/** @minLength 1 */
 export type Id = string;
 
 export function assertNever(value: never, context = "Unexpected value"): never {
@@ -15,3 +16,10 @@ export function contract<T>(id: string): Contract<T> {
     throw new Error("Contract id must be a nonempty string");
   return Object.freeze({ id });
 }
+
+/** Serialized form of a runtime Error value in persisted execution data. */
+export type SerializedError = Readonly<{
+  /** @minLength 1 */
+  name: string;
+  message: string;
+}>;

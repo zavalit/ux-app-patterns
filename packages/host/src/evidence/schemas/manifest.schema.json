@@ -1,0 +1,84 @@
+{
+  "$id": "mesh/evidence-manifest/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/EvidenceCollection",
+  "definitions": {
+    "EvidenceCollection": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "number", "const": 1 },
+        "contract": { "type": "string", "const": "mesh/evidence-manifest/v1" },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "availability": { "$ref": "#/definitions/EvidenceAvailability" },
+        "scopes": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/EvidenceScope" }
+        },
+        "entries": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/EvidenceReference" }
+        }
+      },
+      "required": [
+        "version",
+        "contract",
+        "suiteExecution",
+        "availability",
+        "scopes",
+        "entries"
+      ],
+      "additionalProperties": false
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "EvidenceAvailability": {
+      "type": "string",
+      "enum": ["in-progress", "complete", "interrupted"]
+    },
+    "EvidenceScope": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/definitions/ExecutionScopeId" },
+        "availability": { "$ref": "#/definitions/ScopeAvailability" }
+      },
+      "required": ["id", "availability"],
+      "additionalProperties": false
+    },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 },
+    "ScopeAvailability": {
+      "type": "string",
+      "enum": ["planned", "in-progress", "complete", "interrupted"]
+    },
+    "EvidenceReference": {
+      "type": "object",
+      "properties": {
+        "scope": { "$ref": "#/definitions/ExecutionScopeId" },
+        "path": {
+          "type": "string",
+          "description": "Portable POSIX relative path rooted at the suite execution directory.",
+          "minLength": 1
+        },
+        "contract": { "$ref": "#/definitions/DataContractId" },
+        "mediaType": { "type": "string", "minLength": 1 },
+        "producer": { "$ref": "#/definitions/DataProducer" },
+        "availability": { "$ref": "#/definitions/EvidenceAvailability" }
+      },
+      "required": ["scope", "path", "contract", "availability"],
+      "additionalProperties": false
+    },
+    "DataContractId": {
+      "type": "string",
+      "description": "Identifier of a defined, versioned data schema or identifiable native artifact format.",
+      "minLength": 1
+    },
+    "DataProducer": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name"],
+      "additionalProperties": false,
+      "description": "Identifies the producer and version that generated a data product, enabling compatible reader selection."
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,17 +8,19 @@ import {
   type CheckResult,
   type ExecutionStep,
   type FailedStep,
+  type Materialisation,
   type PerformedAction,
 } from "@ux-app-patterns/execution-model";
 import {
   emptyRunReport,
+  executeLiveRuns,
   failedRunReport,
   loadSuite,
   summarizeExecution,
   summarizeMaterialisation,
   summarizeReplay,
   withReplay,
-  type ExecutionPhase,
+  type LiveExecutionAttempt,
   type Registry,
   type Run,
   type RunReport,
@@ -202,6 +204,49 @@ type RunResult = Readonly<{
   report: RunReport;
 }>;
 
+function presentLiveExecution(
+  run: Run,
+  header: string,
+  attempt: LiveExecutionAttempt,
+  evidenceErrors: readonly string[] = [],
+): RunResult {
+  for (const error of evidenceErrors)
+    console.log(`   evidence error: ${error}`);
+  if (attempt.kind === "rejected") {
+    const report = failedRunReport(run, attempt.error);
+    console.log(`✗ ${report.error}`);
+    return { problem: `${header}: ${report.error}`, report };
+  }
+  const { session } = attempt;
+  const report = summarizeExecution(run, session);
+  if (session.kind === "failed") {
+    printArtifacts(session.artifacts, session.lifecycleErrors);
+    console.log(`✗ ${session.error.message}`);
+    return { problem: `${header}: ${session.error.message}`, report };
+  }
+  const outcome = session.result;
+  for (const step of outcome.steps) {
+    printStep(step);
+    for (const check of step.checks ?? []) console.log(formatCheck(check));
+  }
+  switch (outcome.kind) {
+    case "failed":
+      printFailedStep(outcome.failedStep);
+      printArtifacts(session.artifacts, session.lifecycleErrors);
+      console.log(`✗ ${outcome.error.message}`);
+      return { problem: `${header}: ${outcome.error.message}`, report };
+    case "completed":
+      printArtifacts(session.artifacts, session.lifecycleErrors);
+      printVerdict(report.findings, outcome.summary);
+      return {
+        ...(report.status === "passed" ? {} : { problem: header }),
+        report,
+      };
+    default:
+      return assertNever(outcome, "Unexpected execution outcome");
+  }
+}
+
 /** Performs one run and delegates report construction to host's self-contained RunReport model. */
 async function performRun(
   run: Run,
@@ -210,33 +255,7 @@ async function performRun(
 ): Promise<RunResult> {
   if (!materialise && !replay) {
     const session = await run.execute();
-    const report = summarizeExecution(run, session);
-    if (session.kind === "failed") {
-      printArtifacts(session.artifacts, session.lifecycleErrors);
-      console.log(`✗ ${session.error.message}`);
-      return { problem: `${header}: ${session.error.message}`, report };
-    }
-    const outcome = session.result;
-    for (const step of outcome.steps) {
-      printStep(step);
-      for (const check of step.checks ?? []) console.log(formatCheck(check));
-    }
-    switch (outcome.kind) {
-      case "failed":
-        printFailedStep(outcome.failedStep);
-        printArtifacts(session.artifacts, session.lifecycleErrors);
-        console.log(`✗ ${outcome.error.message}`);
-        return { problem: `${header}: ${outcome.error.message}`, report };
-      case "completed":
-        printArtifacts(session.artifacts, session.lifecycleErrors);
-        printVerdict(report.findings, outcome.summary);
-        return {
-          ...(report.status === "passed" ? {} : { problem: header }),
-          report,
-        };
-      default:
-        return assertNever(outcome, "Unexpected execution outcome");
-    }
+    return presentLiveExecution(run, header, { kind: "session", session });
   }
 
   const artifactPath = resolve(outDir, artifactFileName(run));
@@ -283,7 +302,13 @@ async function performRun(
   if (!replay) return { report: baseReport };
 
   try {
-    const session = await run.verify({ file: artifactPath });
+    if (!existsSync(artifactPath))
+      throw new Error(
+        `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
+      );
+    const session = await run.verify(
+      JSON.parse(readFileSync(artifactPath, "utf8")) as Materialisation,
+    );
     const replayed = summarizeReplay(run, session, artifactPath);
     const report = withReplay(baseReport, replayed);
     if (session.kind === "failed") {
@@ -393,28 +418,57 @@ export async function runCli(
       return;
     }
 
-    const phases: readonly ExecutionPhase[] =
-      !options.materialise && !options.replay
-        ? ["execute"]
-        : [
-            ...(options.materialise ? (["materialise"] as const) : []),
-            ...(options.replay ? (["replay"] as const) : []),
-          ];
-
-    try {
-      await suite.runExecution(runs, phases, () =>
-        performRuns(runs, {
-          materialise: options.materialise,
-          replay: options.replay,
-          outDir: resolve(cwd, options.outDir),
-          ...(options.report !== undefined && {
-            report: resolve(cwd, options.report),
-          }),
-        }),
-      );
-    } finally {
-      console.log(`\nEvidence manifest: ${suite.manifestPath}`);
+    if (!options.materialise && !options.replay) {
+      const problems: string[] = [];
+      const reported: RunReport[] = [];
+      let persistenceError: unknown;
+      try {
+        for await (const { run, attempt, evidenceErrors } of executeLiveRuns(
+          suite,
+          runs,
+        )) {
+          const header = formatRunHeader(run);
+          console.log(`\n── ${header}`);
+          const result = presentLiveExecution(
+            run,
+            header,
+            attempt,
+            evidenceErrors,
+          );
+          reported.push(result.report);
+          if (result.problem) problems.push(result.problem);
+        }
+      } catch (cause) {
+        persistenceError = cause;
+      } finally {
+        console.log(`\nEvidence manifest: ${suite.manifestPath}`);
+      }
+      if (options.report) writeJson(resolve(cwd, options.report), reported);
+      if (problems.length && persistenceError) {
+        const persistMsg =
+          persistenceError instanceof Error
+            ? persistenceError.message
+            : String(persistenceError);
+        throw new Error(
+          `\n${problems.length} of ${runs.length} runs failed:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n${persistMsg}`,
+        );
+      }
+      if (persistenceError) throw persistenceError;
+      if (problems.length)
+        throw new Error(
+          `\n${problems.length} of ${runs.length} runs failed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
+        );
+      return;
     }
+
+    await performRuns(runs, {
+      materialise: options.materialise,
+      replay: options.replay,
+      outDir: resolve(cwd, options.outDir),
+      ...(options.report !== undefined && {
+        report: resolve(cwd, options.report),
+      }),
+    });
   } finally {
     stopServer?.();
     if (previousHeadless === undefined) delete process.env.HEADLESS;

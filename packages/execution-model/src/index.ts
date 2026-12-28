@@ -1,4 +1,10 @@
-export { assertNever, contract, type Contract, type Id } from "./core.ts";
+export {
+  assertNever,
+  contract,
+  type Contract,
+  type Id,
+  type SerializedError,
+} from "./core.ts";
 export {
   holds,
   holdsAll,
@@ -58,16 +64,6 @@ export type {
   RelationshipMaterialisation,
   TakenStep,
 } from "./materialisation.ts";
-export {
-  assertJsonSchema,
-  executionOutcomeSchemaDefs,
-  type JsonSchema,
-  type ReplaceError,
-  type SerializedError,
-  type SerializedExecutionOutcome,
-  type SerializedMaterialiseOutcome,
-  type SerializedReplayOutcome,
-} from "./outcome-schema.ts";
 export type {
   BoundCheck,
   BoundExecutorCheck,

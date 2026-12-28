@@ -1,5 +1,5 @@
-// Stateless persistence boundary for EvidenceCollection manifests and portable artifacts.
-// Contract-agnostic: knows nothing about specific outcome or artifact formats.
+// Stateless, contract-agnostic persistence and generic scope aggregation boundary.
+// Uses Ajv with the generated manifest JSON Schema; knows nothing about journeys or outcomes.
 import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
@@ -17,13 +17,26 @@ import {
   resolve as resolvePath,
   sep,
 } from "node:path";
-import type { DataProducer } from "@ux-app-patterns/execution-model";
+import { Ajv } from "ajv";
+import type {
+  ArtifactRef,
+  DataContractId,
+  DataProducer,
+} from "@ux-app-patterns/execution-model";
+import type { ExecutionScopeId } from "../suite.ts";
 import {
+  addEvidence,
+  assertManifestInvariants,
   assertPortableRelativePath,
-  decodeManifest,
+  EVIDENCE_MANIFEST_CONTRACT,
+  transitionScope,
   type EvidenceCollection,
   type EvidenceReference,
 } from "./collection.ts";
+import manifestSchema from "./schemas/manifest.schema.json" with { type: "json" };
+
+const ajv = new Ajv({ allErrors: true });
+const validateManifest = ajv.compile<EvidenceCollection>(manifestSchema);
 
 export const hostProducer: DataProducer = (() => {
   const raw = JSON.parse(
@@ -42,6 +55,9 @@ export const hostProducer: DataProducer = (() => {
     ...(version !== undefined && { version }),
   });
 })();
+
+const errorMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
 
 function writeAtomicJson(filePath: string, value: unknown): void {
   const dir = dirname(filePath);
@@ -105,16 +121,93 @@ export function writeManifest(
   writeAtomicJson(manifestPath, collection);
 }
 
+/** Atomically writes one structured data product and returns its contract-aware ArtifactRef. */
 export function writeEvidenceJson(
   rootDir: string,
   scopeDir: string,
   fileName: string,
   data: unknown,
-): string {
+  contract: DataContractId,
+  producer?: DataProducer,
+): ArtifactRef {
   const filePath = resolvePath(scopeDir, fileName);
-  const portablePath = relativizeEvidencePath(rootDir, scopeDir, filePath);
+  // Validate containment inside rootDir before writing.
+  relativizeEvidencePath(rootDir, scopeDir, filePath);
   writeAtomicJson(filePath, data);
-  return portablePath;
+  return {
+    path: filePath,
+    contract,
+    mediaType: "application/json",
+    ...(producer !== undefined && { producer }),
+  };
+}
+
+export type ScopeAggregationResult = Readonly<{
+  collection: EvidenceCollection;
+  errors: readonly string[];
+}>;
+
+/**
+ * Contract-agnostic aggregation of a scope's produced ArtifactRefs into an immutable
+ * EvidenceCollection, persisted atomically to manifest.json.
+ */
+export function recordScopeArtifacts(
+  collection: EvidenceCollection,
+  rootDir: string,
+  manifestPath: string,
+  scopeId: ExecutionScopeId,
+  scopeDir: string,
+  artifacts: readonly ArtifactRef[],
+  priorErrors: readonly string[] = [],
+): ScopeAggregationResult {
+  let next = collection;
+  const errors = [...priorErrors];
+
+  for (const artifact of artifacts) {
+    try {
+      const portablePath = relativizeEvidencePath(
+        rootDir,
+        scopeDir,
+        artifact.path,
+      );
+      next = addEvidence(next, {
+        scope: scopeId,
+        path: portablePath,
+        contract: artifact.contract,
+        ...(artifact.mediaType !== undefined && {
+          mediaType: artifact.mediaType,
+        }),
+        ...(artifact.producer !== undefined && {
+          producer: artifact.producer,
+        }),
+        availability: "complete",
+      });
+    } catch (cause) {
+      errors.push(
+        `artifact registration (${scopeId}, ${artifact.path}): ${errorMessage(cause)}`,
+      );
+    }
+  }
+
+  next = transitionScope(
+    next,
+    scopeId,
+    errors.length ? "interrupted" : "complete",
+  );
+  try {
+    writeManifest(manifestPath, next);
+  } catch (cause) {
+    errors.push(`manifest write (${scopeId}): ${errorMessage(cause)}`);
+  }
+  return { collection: next, errors };
+}
+
+export function decodeManifest(raw: unknown): EvidenceCollection {
+  if (!validateManifest(raw))
+    throw new Error(
+      `Invalid ${EVIDENCE_MANIFEST_CONTRACT}: ${ajv.errorsText(validateManifest.errors)}`,
+    );
+  return assertManifestInvariants(raw);
 }
 
 export type LoadedEvidenceCollection = Readonly<{

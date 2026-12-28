@@ -173,12 +173,17 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
-/** Identifier of a defined, versioned data schema or identifiable native artifact format. */
+/**
+ * Identifier of a defined, versioned data schema or identifiable native artifact format.
+ * @minLength 1
+ */
 export type DataContractId = string;
 
 /** Identifies the producer and version that generated a data product, enabling compatible reader selection. */
 export type DataProducer = Readonly<{
+  /** @minLength 1 */
   name: string;
+  /** @minLength 1 */
   version?: string;
 }>;
 

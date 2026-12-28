@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -17,9 +11,8 @@ import {
 } from "@ux-app-patterns/execution-model";
 import {
   loadSuite,
-  readEvidenceCollection,
-  readPersistedOutcome,
-  REPLAY_OUTCOME_CONTRACT,
+  type ExecutionPhase,
+  type ExecutionScope,
   type Registry,
   type Run,
 } from "@ux-app-patterns/host";
@@ -31,6 +24,16 @@ import {
   runCli,
   type RunReport,
 } from "../src/index.ts";
+
+function stubScope(runId: string, phase: ExecutionPhase): ExecutionScope {
+  return {
+    id: `${runId}/${phase}`,
+    suiteExecution: "test-exec",
+    runId,
+    phase,
+    directory: { path: `/tmp/test-exec/${runId}/${phase}` },
+  };
+}
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
   const parsed = parseCliArgs([
@@ -123,6 +126,8 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     suiteExecution: "test-exec",
     ...fields,
     checks: [],
+    allocateScope: (phase) =>
+      stubScope(`${fields.test}--${fields.journey}`, phase),
     execute: () =>
       Promise.resolve({
         kind: "completed",
@@ -181,6 +186,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
+      allocateScope: (phase) => stubScope(`${name}--j`, phase),
       async execute() {
         performed.push(name);
         return {
@@ -362,6 +368,7 @@ test("a live run says when the canonical route failed and the fallback stepped i
           executor: "e",
           inputMode: "keyboard",
           checks: [],
+          allocateScope: (phase) => stubScope("t--j", phase),
           execute: () =>
             Promise.resolve({
               kind: "completed",
@@ -404,6 +411,7 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
     executor: "e",
     inputMode: "keyboard",
     checks: [],
+    allocateScope: (phase) => stubScope(`${test}--j`, phase),
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () =>
@@ -522,22 +530,6 @@ executors:
       ),
       /Materialisation artifact not found:.*t--j--default\.json.*Run with --materialise first/,
     );
-    // Rejected replay still leaves its pre-allocated scope and not-started outcome identifiable in manifest.json.
-    const runsRoot = join(directory, ".mesh", "runs");
-    const [execId] = readdirSync(runsRoot);
-    assert.ok(execId);
-    const loaded = readEvidenceCollection(join(runsRoot, execId));
-    assert.equal(loaded.collection.availability, "complete");
-    assert.equal(loaded.collection.scopes.length, 1);
-    assert.equal(loaded.collection.entries.length, 1);
-    const entry = loaded.collection.entries[0]!;
-    assert.equal(entry.contract, REPLAY_OUTCOME_CONTRACT);
-    const outcome = readPersistedOutcome(loaded.rootDir, entry);
-    assert.equal(outcome.session.kind, "not-started");
-    assert.match(
-      outcome.session.error.message,
-      /Materialisation artifact not found/,
-    );
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });
@@ -567,6 +559,7 @@ test("materialisation write failure preserves collected steps, artifacts, and li
             executor: "e",
             inputMode: "keyboard",
             checks: [],
+            allocateScope: (phase) => stubScope("t--j", phase),
             execute: () => Promise.reject(new Error("unused")),
             materialise: () =>
               Promise.resolve({

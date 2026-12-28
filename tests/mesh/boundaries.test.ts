@@ -18,7 +18,12 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
     "yaml",
   ],
   "model-ujg": ["@ux-app-patterns/execution-model", "yaml"],
-  host: ["@ux-app-patterns/execution-model", "@ux-app-patterns/runner", "yaml"],
+  host: [
+    "@ux-app-patterns/execution-model",
+    "@ux-app-patterns/runner",
+    "ajv",
+    "yaml",
+  ],
   inspector: [
     "@ux-app-patterns/execution-model",
     "@ux-app-patterns/model-ujg",

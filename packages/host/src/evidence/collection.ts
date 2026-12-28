@@ -1,9 +1,7 @@
-// Pure, contract-agnostic, journey-agnostic EvidenceCollection domain and manifest schema.
-import {
-  assertJsonSchema,
-  type DataContractId,
-  type DataProducer,
-  type JsonSchema,
+// Pure, contract-agnostic, journey-agnostic EvidenceCollection domain values and transformations.
+import type {
+  DataContractId,
+  DataProducer,
 } from "@ux-app-patterns/execution-model";
 import type { ExecutionScopeId, SuiteExecutionId } from "../suite.ts";
 
@@ -12,7 +10,7 @@ export const EVIDENCE_MANIFEST_CONTRACT = "mesh/evidence-manifest/v1" as const;
 export type EvidenceAvailability = "in-progress" | "complete" | "interrupted";
 
 export type ScopeAvailability =
-  "planned" | "in-progress" | "complete" | "interrupted" | "skipped";
+  "planned" | "in-progress" | "complete" | "interrupted";
 
 export type EvidenceScope = Readonly<{
   id: ExecutionScopeId;
@@ -21,9 +19,13 @@ export type EvidenceScope = Readonly<{
 
 export type EvidenceReference = Readonly<{
   scope: ExecutionScopeId;
-  /** Portable POSIX relative path rooted at the suite execution directory. */
+  /**
+   * Portable POSIX relative path rooted at the suite execution directory.
+   * @minLength 1
+   */
   path: string;
   contract: DataContractId;
+  /** @minLength 1 */
   mediaType?: string;
   producer?: DataProducer;
   availability: EvidenceAvailability;
@@ -37,69 +39,6 @@ export type EvidenceCollection = Readonly<{
   scopes: readonly EvidenceScope[];
   entries: readonly EvidenceReference[];
 }>;
-
-/** Authoritative Draft 2020-12 JSON Schema for mesh/evidence-manifest/v1. */
-export const evidenceManifestSchema: JsonSchema = Object.freeze({
-  $schema: "https://json-schema.org/draft/2020-12/schema",
-  $id: EVIDENCE_MANIFEST_CONTRACT,
-  type: "object",
-  required: [
-    "version",
-    "contract",
-    "suiteExecution",
-    "availability",
-    "scopes",
-    "entries",
-  ],
-  additionalProperties: false,
-  $defs: {
-    EvidenceAvailability: {
-      enum: ["in-progress", "complete", "interrupted"],
-    },
-    ScopeAvailability: {
-      enum: ["planned", "in-progress", "complete", "interrupted", "skipped"],
-    },
-    DataProducer: {
-      type: "object",
-      required: ["name"],
-      additionalProperties: false,
-      properties: {
-        name: { type: "string", minLength: 1 },
-        version: { type: "string", minLength: 1 },
-      },
-    },
-    EvidenceScope: {
-      type: "object",
-      required: ["id", "availability"],
-      additionalProperties: false,
-      properties: {
-        id: { type: "string", minLength: 1 },
-        availability: { $ref: "#/$defs/ScopeAvailability" },
-      },
-    },
-    EvidenceReference: {
-      type: "object",
-      required: ["scope", "path", "contract", "availability"],
-      additionalProperties: false,
-      properties: {
-        scope: { type: "string", minLength: 1 },
-        path: { type: "string", minLength: 1 },
-        contract: { type: "string", minLength: 1 },
-        mediaType: { type: "string", minLength: 1 },
-        producer: { $ref: "#/$defs/DataProducer" },
-        availability: { $ref: "#/$defs/EvidenceAvailability" },
-      },
-    },
-  },
-  properties: {
-    version: { const: 1 },
-    contract: { const: EVIDENCE_MANIFEST_CONTRACT },
-    suiteExecution: { type: "string", minLength: 1 },
-    availability: { $ref: "#/$defs/EvidenceAvailability" },
-    scopes: { type: "array", items: { $ref: "#/$defs/EvidenceScope" } },
-    entries: { type: "array", items: { $ref: "#/$defs/EvidenceReference" } },
-  },
-});
 
 export function assertPortableRelativePath(
   value: string,
@@ -206,28 +145,31 @@ export function finalizeCollection(
   collection: EvidenceCollection,
 ): EvidenceCollection {
   const complete =
-    collection.scopes.every(
-      (scope) =>
-        scope.availability === "complete" || scope.availability === "skipped",
-    ) && collection.entries.every((entry) => entry.availability === "complete");
+    collection.scopes.every((scope) => scope.availability === "complete") &&
+    collection.entries.every((entry) => entry.availability === "complete");
   return Object.freeze({
     ...collection,
     availability: complete ? "complete" : "interrupted",
   });
 }
 
-export function decodeManifest(raw: unknown): EvidenceCollection {
-  assertJsonSchema(evidenceManifestSchema, raw, "manifest");
-  const candidate = raw as EvidenceCollection;
+/** Enforces relational manifest invariants beyond structural JSON Schema validation. */
+export function assertManifestInvariants(
+  collection: EvidenceCollection,
+): EvidenceCollection {
   const seenScopes = new Set<string>();
-  for (const scope of candidate.scopes) {
+  for (const scope of collection.scopes) {
+    if (!scope.id.trim())
+      throw new Error("Manifest scope id must be non-empty");
     if (seenScopes.has(scope.id))
       throw new Error(`Duplicate scope in manifest.scopes: ${scope.id}`);
     seenScopes.add(scope.id);
   }
   const seenEntries = new Set<string>();
-  for (let i = 0; i < candidate.entries.length; i++) {
-    const entry = candidate.entries[i]!;
+  for (let i = 0; i < collection.entries.length; i++) {
+    const entry = collection.entries[i]!;
+    if (!entry.contract.trim())
+      throw new Error(`manifest.entries[${i}].contract must be non-empty`);
     assertPortableRelativePath(entry.path, `manifest.entries[${i}].path`);
     if (!seenScopes.has(entry.scope))
       throw new Error(
@@ -240,5 +182,5 @@ export function decodeManifest(raw: unknown): EvidenceCollection {
       );
     seenEntries.add(key);
   }
-  return candidate;
+  return collection;
 }
