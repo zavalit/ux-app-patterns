@@ -7,7 +7,6 @@ export type CliOptions = Readonly<{
   materialise: boolean;
   replay: boolean;
   headed: boolean;
-  pauseMs?: number;
   outDir: string;
   report?: string;
   baseUrl?: string;
@@ -38,7 +37,6 @@ Filters:
 
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
-  --pause <ms>            Pause between live steps in ms (default: 700 with --headed, 0 headless)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
   --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
   --base-url <url>        Override BASE_URL for suite interpolation
@@ -57,7 +55,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       materialise: { type: "boolean", default: false },
       replay: { type: "boolean", default: false },
       headed: { type: "boolean", default: false },
-      pause: { type: "string" },
       out: { type: "string", default: ".materialisations" },
       report: { type: "string" },
       "base-url": { type: "string" },
@@ -96,13 +93,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     );
   }
 
-  let pauseMs: number | undefined;
-  if (values.pause !== undefined) {
-    pauseMs = Number(values.pause);
-    if (!Number.isFinite(pauseMs) || pauseMs < 0)
-      throw new Error(`Invalid --pause value: ${values.pause}`);
-  }
-
   return {
     suite: positionals[0]!,
     help: false,
@@ -110,7 +100,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     materialise: values.materialise,
     replay: values.replay,
     headed: values.headed,
-    ...(pauseMs !== undefined && { pauseMs }),
     outDir: values.out,
     ...(values.report !== undefined && { report: values.report }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),

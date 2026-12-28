@@ -11,21 +11,21 @@ import type {
   CheckResult,
   Client,
   ClientPlugin,
-  ExecutionStep,
+  ExecutionOutcome,
   ExecutorPlugin,
   FallbackMaterialiser,
   FallbackMaterialiserPlugin,
   Id,
   InteractionStrategy,
   Materialisation,
-  MaterialisationResult,
+  MaterialisationOutcome,
+  MaterialiseOutcome,
   MaterialiserRole,
   ModelPlugin,
   ObserverPlugin,
   Plugin,
   ResolverPlugin,
   Settings,
-  TakenStep,
 } from "@ux-app-patterns/execution-model";
 import {
   authorizeContinuation,
@@ -161,16 +161,9 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  execute(
-    record: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<string>;
-  materialise(
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
-  verify(
-    materialisation: Materialisation,
-    record?: (step: TakenStep) => void,
-  ): Promise<MaterialisationResult>;
+  execute(): Promise<ExecutionOutcome>;
+  materialise(): Promise<MaterialiseOutcome>;
+  verify(materialisation: Materialisation): Promise<MaterialisationOutcome>;
 }>;
 
 /** The findings among `results`, and the declared checks of `run` that have no result; empty when all of them passed. */
@@ -515,12 +508,12 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
           checks: boundChecks.map(({ id }) => id),
-          execute: (record) => item.execute(executor, record),
-          materialise: (record) => item.materialise(executor, record),
-          verify: (materialisation, record) => {
+          execute: () => item.execute(executor),
+          materialise: () => item.materialise(executor),
+          verify: (materialisation) => {
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation, record);
+            return executeMaterialisation(executor, materialisation);
           },
         });
       }

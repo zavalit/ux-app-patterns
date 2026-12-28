@@ -63,42 +63,41 @@ function situate(experience: Experience, frame: Frame): Situation {
       );
       if (!found || more.length)
         throw new Error(`${collection} is not current exactly once`);
-      return recognized(experience, collection, async (reading) =>
-        observeMembers(
+      return recognized(experience, collection, async (reading) => {
+        const { context } = await situationOf(
           reading,
-          await situationOf(
-            reading,
-            frame,
-            found.invocation ? undefined : found.parent,
-          ),
+          frame,
+          found.invocation ? undefined : found.parent,
+        );
+        return observeMembers(
+          reading,
+          context,
           collection,
           isStay(found) ? found.member : undefined,
-        ),
-      );
+        );
+      });
     },
     describe: (id) =>
       recognized(experience, id, (reading) => describeStay(reading, frame, id)),
     evaluate: (condition, id) =>
-      recognized(experience, condition, async (reading) =>
-        evaluate(reading, condition, await situationOf(reading, frame, id)),
-      ),
+      recognized(experience, condition, async (reading) => {
+        const { context } = await situationOf(reading, frame, id);
+        return evaluate(reading, condition, context);
+      }),
     offered: (offers) =>
       recognized(experience, "An offered relationship", async (reading) => {
         const shown: Offer[] = [];
         for (const offer of offers) {
           const trigger = triggerOf(offer.relationship);
-          if (
-            trigger.kind !== "command" ||
-            (trigger.command !== undefined &&
-              (
-                await affordancesOf(
-                  reading,
-                  trigger.command,
-                  await situationOf(reading, frame, offer.source),
-                )
-              ).length)
-          )
+          if (trigger.kind !== "command") {
             shown.push(offer);
+            continue;
+          }
+          if (trigger.command !== undefined) {
+            const { context } = await situationOf(reading, frame, offer.source);
+            if ((await affordancesOf(reading, trigger.command, context)).length)
+              shown.push(offer);
+          }
         }
         if (!shown.length)
           throw new NotRecognized(
@@ -109,12 +108,11 @@ function situate(experience: Experience, frame: Frame): Situation {
   };
 }
 
-export async function resolve(
+export async function* resolve(
   experience: Experience,
   resolver: Resolver,
   opened: Frame,
-  record: (step: Step) => void | Promise<void>,
-): Promise<string> {
+): AsyncGenerator<Step, string> {
   let frame = opened;
   let stepIndex = 0;
   let progression: unknown;
@@ -130,7 +128,7 @@ export async function resolve(
       step,
       progression: nextProgression,
     } = await realize(experience, frame, intent, stepIndex++, progression);
-    await record(step);
+    yield step;
     frame = successor;
     progression = nextProgression;
   }

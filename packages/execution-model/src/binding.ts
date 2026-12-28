@@ -18,14 +18,12 @@ import type {
 
 export type Settings = Readonly<Record<string, unknown>>;
 
-/** Traceable step emitted during live execution or materialisation. */
+/** Traceable step produced during live execution or materialisation. */
 export type ExecutionStep = TakenStep &
   Readonly<{
     outcome: string;
     materialisation?: RelationshipMaterialisation;
-    trace(): string;
-    /** Model-specific step payload, opaque to host and runner. */
-    detail?: unknown;
+    trace: string;
   }>;
 
 export type ResolverPlugin<M = unknown> = Readonly<{
@@ -98,17 +96,37 @@ export type PrepareJourneyRequest = Readonly<{
   transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }>;
 
+/** Result of executing a journey live; preserves taken steps on failure. */
+export type ExecutionOutcome =
+  | Readonly<{
+      kind: "completed";
+      steps: readonly ExecutionStep[];
+      summary: string;
+    }>
+  | Readonly<{
+      kind: "failed";
+      steps: readonly ExecutionStep[];
+      error: Error;
+    }>;
+
+/** Result of materialising a journey; preserves taken steps on failure. */
+export type MaterialiseOutcome =
+  | Readonly<{
+      kind: "completed";
+      steps: readonly ExecutionStep[];
+      materialisation: Materialisation;
+    }>
+  | Readonly<{
+      kind: "failed";
+      steps: readonly ExecutionStep[];
+      error: Error;
+    }>;
+
 export type PreparedJourney = Readonly<{
   caseId?: string;
   entry: Id;
-  execute(
-    executor: Executor,
-    record: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<string>;
-  materialise(
-    executor: Executor,
-    record?: (step: ExecutionStep) => void | Promise<void>,
-  ): Promise<Materialisation>;
+  execute(executor: Executor): Promise<ExecutionOutcome>;
+  materialise(executor: Executor): Promise<MaterialiseOutcome>;
 }>;
 
 export interface ModelBinding<M = unknown> {

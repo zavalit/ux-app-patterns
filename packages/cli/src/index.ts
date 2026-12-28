@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
-import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type {
-  CheckResult,
-  ExecutionStep,
-  Materialisation,
-  MaterialisationResult,
-  TakenStep,
+import {
+  assertNever,
+  type CheckResult,
+  type ExecutionStep,
+  type Materialisation,
+  type MaterialisationResult,
+  type TakenStep,
 } from "@ux-app-patterns/execution-model";
 import {
   findingsOf,
@@ -127,31 +127,31 @@ function formatCheck(check: CheckResult): string {
   return `   check ${check.checkId} (${check.kind}): ${check.status}${check.message ? ` — ${check.message}` : ""}`;
 }
 
-type ReplayedPath = { steps: TakenStep[] } & Partial<
-  Pick<MaterialisationResult, "unverified" | "assumed">
+type ReplayedPath = Readonly<
+  { steps: readonly TakenStep[] } & Partial<
+    Pick<MaterialisationResult, "unverified" | "assumed">
+  >
 >;
 
 /** What one run left behind: the path as it was taken, and how it ended. Nothing here is judged. */
-export type ReportedRun = Pick<
-  Run,
-  "test" | "journey" | "caseId" | "executor" | "inputMode"
-> & {
-  steps: TakenStep[];
-  replayed?: ReplayedPath;
-  error?: string;
-};
+export type ReportedRun = Readonly<
+  Pick<Run, "test" | "journey" | "caseId" | "executor" | "inputMode"> & {
+    steps: readonly TakenStep[];
+    replayed?: ReplayedPath;
+    error?: string;
+  }
+>;
 
 type PerformOptions = Readonly<{
   materialise: boolean;
   replay: boolean;
   outDir: string;
-  pauseMs: number;
   report?: string;
 }>;
 
 function printStep(step: ExecutionStep) {
   const { canonicalFailure } = step;
-  console.log(step.trace());
+  console.log(step.trace);
   if (canonicalFailure)
     console.log(
       `   canonical failed (${canonicalFailure.message}): continued with the fallback`,
@@ -174,50 +174,6 @@ const takenOf = ({
 const checksOf = (steps: readonly TakenStep[]): readonly CheckResult[] =>
   steps.flatMap(({ checks = [] }) => checks);
 
-async function executeLive(
-  run: Run,
-  steps: TakenStep[],
-  pauseMs: number,
-): Promise<string> {
-  return run.execute(async (step) => {
-    steps.push(takenOf(step));
-    printStep(step);
-    for (const check of step.checks ?? []) console.log(formatCheck(check));
-    if (pauseMs > 0) await pause(pauseMs);
-  });
-}
-
-async function materialiseTo(
-  artifactPath: string,
-  run: Run,
-  steps: TakenStep[],
-): Promise<void> {
-  const materialisation = await run.materialise((step) => {
-    steps.push(takenOf(step));
-    printStep(step);
-  });
-  writeJson(artifactPath, materialisation);
-  console.log(`Materialised ${artifactPath}`);
-}
-
-async function replayFrom(
-  artifactPath: string,
-  run: Run,
-  steps: TakenStep[],
-): Promise<Omit<ReplayedPath, "steps">> {
-  if (!existsSync(artifactPath))
-    throw new Error(
-      `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
-    );
-  const { checks, ...result } = await run.verify(
-    JSON.parse(readFileSync(artifactPath, "utf8")) as Materialisation,
-    (step) => steps.push(takenOf(step)),
-  );
-  for (const check of checks) console.log(formatCheck(check));
-  console.log("Replay completed", result);
-  return { unverified: result.unverified, assumed: result.assumed };
-}
-
 /** Prints how a run ended, and returns whether it is free of findings. */
 function conclude(run: Run, steps: readonly TakenStep[], reason: string) {
   const findings = findingsOf(run, checksOf(steps));
@@ -226,25 +182,126 @@ function conclude(run: Run, steps: readonly TakenStep[], reason: string) {
   return !findings.length;
 }
 
-/** Performs one run as far as it gets: `entry` keeps the path, also when this rejects. */
+type RunReport = Readonly<{
+  problem?: string;
+  report: ReportedRun;
+}>;
+
+function reportBase(run: Run) {
+  const { test, journey, caseId, executor, inputMode } = run;
+  return {
+    test,
+    journey,
+    executor,
+    inputMode,
+    ...(caseId !== undefined && { caseId }),
+  };
+}
+
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+function failedRun(
+  header: string,
+  report: Omit<ReportedRun, "error">,
+  error: unknown,
+): RunReport {
+  const message = errorMessage(error);
+  console.log(`✗ ${message}`);
+  return {
+    problem: `${header}: ${message}`,
+    report: { ...report, error: message },
+  };
+}
+
+/** Performs one run and composes its immutable report from the returned outcome values. */
 async function performRun(
   run: Run,
-  entry: ReportedRun,
-  { materialise, replay, outDir, pauseMs }: PerformOptions,
-): Promise<boolean> {
-  if (!materialise && !replay)
-    return conclude(
-      run,
-      entry.steps,
-      await executeLive(run, entry.steps, pauseMs),
-    );
+  header: string,
+  { materialise, replay, outDir }: PerformOptions,
+): Promise<RunReport> {
+  const base = reportBase(run);
+  if (!materialise && !replay) {
+    const outcome = await run.execute();
+    for (const step of outcome.steps) {
+      printStep(step);
+      for (const check of step.checks ?? []) console.log(formatCheck(check));
+    }
+    const steps = outcome.steps.map(takenOf);
+    switch (outcome.kind) {
+      case "failed":
+        return failedRun(header, { ...base, steps }, outcome.error);
+      case "completed": {
+        const ok = conclude(run, steps, outcome.summary);
+        return {
+          ...(ok ? {} : { problem: header }),
+          report: { ...base, steps },
+        };
+      }
+      default:
+        return assertNever(outcome, "Unexpected execution outcome");
+    }
+  }
+
   const artifactPath = resolve(outDir, artifactFileName(run));
-  if (materialise) await materialiseTo(artifactPath, run, entry.steps);
-  if (!replay) return true;
-  const steps: TakenStep[] = [];
-  entry.replayed = { steps };
-  entry.replayed = { steps, ...(await replayFrom(artifactPath, run, steps)) };
-  return conclude(run, steps, "Replayed");
+  let steps: readonly TakenStep[] = [];
+  if (materialise) {
+    const outcome = await run.materialise();
+    for (const step of outcome.steps) printStep(step);
+    steps = outcome.steps.map(takenOf);
+    switch (outcome.kind) {
+      case "failed":
+        return failedRun(header, { ...base, steps }, outcome.error);
+      case "completed":
+        writeJson(artifactPath, outcome.materialisation);
+        console.log(`Materialised ${artifactPath}`);
+        break;
+      default:
+        return assertNever(outcome, "Unexpected materialise outcome");
+    }
+  }
+  if (!replay) return { report: { ...base, steps } };
+
+  try {
+    if (!existsSync(artifactPath))
+      throw new Error(
+        `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
+      );
+    const outcome = await run.verify(
+      JSON.parse(readFileSync(artifactPath, "utf8")) as Materialisation,
+    );
+    const replayedSteps = outcome.steps.map(takenOf);
+    switch (outcome.kind) {
+      case "failed":
+        return failedRun(
+          header,
+          { ...base, steps, replayed: { steps: replayedSteps } },
+          outcome.error,
+        );
+      case "completed": {
+        const { checks, ...result } = outcome.result;
+        for (const check of checks) console.log(formatCheck(check));
+        console.log("Replay completed", result);
+        const ok = conclude(run, replayedSteps, "Replayed");
+        return {
+          ...(ok ? {} : { problem: header }),
+          report: {
+            ...base,
+            steps,
+            replayed: {
+              steps: replayedSteps,
+              unverified: result.unverified,
+              assumed: result.assumed,
+            },
+          },
+        };
+      }
+      default:
+        return assertNever(outcome, "Unexpected replay outcome");
+    }
+  } catch (error) {
+    return failedRun(header, { ...base, steps }, error);
+  }
 }
 
 /** Performs every run, then rejects if any could not be completed or a check has a finding or never ran. */
@@ -258,23 +315,14 @@ export async function performRuns(
   for (const run of runs) {
     const header = formatRunHeader(run);
     console.log(`\n── ${header}`);
-    const { test, journey, caseId, executor, inputMode } = run;
-    const entry: ReportedRun = {
-      test,
-      journey,
-      executor,
-      inputMode,
-      ...(caseId !== undefined && { caseId }),
-      steps: [],
-    };
-    reported.push(entry);
+    let result: RunReport;
     try {
-      if (!(await performRun(run, entry, options))) problems.push(header);
+      result = await performRun(run, header, options);
     } catch (error) {
-      entry.error = error instanceof Error ? error.message : String(error);
-      console.log(`✗ ${entry.error}`);
-      problems.push(`${header}: ${entry.error}`);
+      result = failedRun(header, { ...reportBase(run), steps: [] }, error);
     }
+    reported.push(result.report);
+    if (result.problem) problems.push(result.problem);
   }
 
   if (options.report) writeJson(options.report, reported);
@@ -324,7 +372,6 @@ export async function runCli(
       return;
     }
 
-    const isHeaded = process.env.HEADLESS === "false";
     await performRuns(runs, {
       materialise: options.materialise,
       replay: options.replay,
@@ -332,7 +379,6 @@ export async function runCli(
       ...(options.report !== undefined && {
         report: resolve(cwd, options.report),
       }),
-      pauseMs: options.pauseMs ?? (isHeaded ? 700 : 0),
     });
   } finally {
     stopServer?.();

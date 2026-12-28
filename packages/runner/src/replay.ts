@@ -14,7 +14,7 @@ import {
   type Id,
   type Locator,
   type Materialisation,
-  type MaterialisationResult,
+  type MaterialisationOutcome,
   type PerformedAction,
   type PhysicalStep,
   type RecordedInteraction,
@@ -154,6 +154,9 @@ export function requirePerformable(plan: Materialisation) {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const asError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error), { cause: error });
+
 async function verify(view: View, expectations: readonly Expectation[]) {
   for (const expectation of expectations)
     if (!(await holds(view, expectation)))
@@ -189,13 +192,12 @@ async function verifyUniqueTargets(
 /**
  * Replays a saved Materialisation without any model or resolver.
  * Never rediscovers routes; falls back only when authorized by the continuation gate.
- * `record` receives every relationship that was taken, so the path is known even if a later one fails.
+ * Returns every relationship taken in both completed and failed outcomes; preflight errors reject before opening a session.
  */
 export async function executeMaterialisation(
   executor: Executor,
   materialisation: Materialisation,
-  record?: (step: TakenStep) => void,
-): Promise<MaterialisationResult> {
+): Promise<MaterialisationOutcome> {
   requirePerformable(materialisation);
   if (executor.inputMode !== materialisation.inputMode)
     throw new Error(
@@ -222,122 +224,133 @@ export async function executeMaterialisation(
         throw new Error(
           `Session inputMode ${session.inputMode} does not match materialisation inputMode ${materialisation.inputMode}`,
         );
+      const steps: TakenStep[] = [];
       const unverified: Id[] = [];
       const assumed: Id[] = [];
       const checks: CheckResult[] = [];
       const canonicalFailures: CanonicalFailure[] = [];
 
-      await awaitRead(session, (view) => verify(view, materialisation.opening));
+      try {
+        await awaitRead(session, (view) =>
+          verify(view, materialisation.opening),
+        );
 
-      for (
-        let stepIndex = 0;
-        stepIndex < materialisation.relationships.length;
-        stepIndex++
-      ) {
-        const item = materialisation.relationships[stepIndex]!;
-        const performed: PerformedAction[] = [];
-        let canonicalFailure: CanonicalFailure | undefined;
-        try {
-          await awaitRead(session, (view) => verify(view, item.before));
-          const see = (view: View) =>
-            verify(view, [
-              ...item.after,
-              ...(item.effect?.standing === "verified"
-                ? item.effect.expectations
-                : []),
-            ]);
-          const runWith = async (
-            interaction?: RecordedInteraction,
-          ): Promise<FailedAttempt | undefined> => {
-            let attemptFailure: FailedAttempt | undefined;
-            const perform = async () => {
-              if (!interaction) return;
-              await verifyUniqueTargets(session, interaction.steps);
-              const result = await session.perform(interaction.steps, {
-                stepIndex,
-              });
-              performed.push(...result.performed);
-              if (result.kind === "failed") {
-                attemptFailure = result;
-                throw new Error(result.message, { cause: result.cause });
-              }
-            };
-            try {
-              if (item.temporary) await during(session, perform, see);
-              else {
-                await perform();
-                await awaitRead(session, see);
-              }
-              return undefined;
-            } catch (error) {
-              if (attemptFailure) return attemptFailure;
-              throw error;
-            }
-          };
-
-          const failedAttempt = await runWith(item.interaction);
-          if (failedAttempt) {
-            if (!item.fallback)
-              throw new Error(failedAttempt.message, {
-                cause: failedAttempt.cause,
-              });
-            const auth = await authorizeContinuation(
-              failedAttempt.outcome,
-              () => confirmExpectations(session, item.before),
-            );
-            if (auth.kind === "refused")
-              throw new Error(
-                `Canonical interaction failed (${failedAttempt.message}); fallback refused: ${auth.reason}`,
-                { cause: failedAttempt.cause },
-              );
-            try {
-              const fallbackFailure = await runWith(item.fallback);
-              if (fallbackFailure)
-                throw new Error(fallbackFailure.message, {
-                  cause: fallbackFailure.cause,
+        for (
+          let stepIndex = 0;
+          stepIndex < materialisation.relationships.length;
+          stepIndex++
+        ) {
+          const item = materialisation.relationships[stepIndex]!;
+          const performed: PerformedAction[] = [];
+          let canonicalFailure: CanonicalFailure | undefined;
+          try {
+            await awaitRead(session, (view) => verify(view, item.before));
+            const see = (view: View) =>
+              verify(view, [
+                ...item.after,
+                ...(item.effect?.standing === "verified"
+                  ? item.effect.expectations
+                  : []),
+              ]);
+            const runWith = async (
+              interaction?: RecordedInteraction,
+            ): Promise<FailedAttempt | undefined> => {
+              let attemptFailure: FailedAttempt | undefined;
+              const perform = async () => {
+                if (!interaction) return;
+                await verifyUniqueTargets(session, interaction.steps);
+                const result = await session.perform(interaction.steps, {
+                  stepIndex,
                 });
-            } catch (fallbackError) {
-              throw new Error(
-                `Canonical interaction failed (${failedAttempt.message}); fallback failed: ${messageOf(fallbackError)}`,
-                { cause: fallbackError },
-              );
-            }
-            canonicalFailure = {
-              stepIndex,
-              relationship: item.relationship,
-              message: failedAttempt.message,
+                performed.push(...result.performed);
+                if (result.kind === "failed") {
+                  attemptFailure = result;
+                  throw new Error(result.message, { cause: result.cause });
+                }
+              };
+              try {
+                if (item.temporary) await during(session, perform, see);
+                else {
+                  await perform();
+                  await awaitRead(session, see);
+                }
+                return undefined;
+              } catch (error) {
+                if (attemptFailure) return attemptFailure;
+                throw error;
+              }
             };
-            canonicalFailures.push(canonicalFailure);
-          }
 
-          if (item.effect?.standing === "unverified")
-            unverified.push(item.effect.id);
-          assumed.push(...(item.assumed ?? []));
-
-          const results: CheckResult[] = [];
-          for (const check of materialisation.checks ?? []) {
-            if (check.atStep !== stepIndex) continue;
-            if (!session.verifyCheck)
-              throw new Error(
-                `No observer available to verify check ${check.id} (${check.kind})`,
+            const failedAttempt = await runWith(item.interaction);
+            if (failedAttempt) {
+              if (!item.fallback)
+                throw new Error(failedAttempt.message, {
+                  cause: failedAttempt.cause,
+                });
+              const auth = await authorizeContinuation(
+                failedAttempt.outcome,
+                () => confirmExpectations(session, item.before),
               );
-            results.push(await session.verifyCheck(check));
-          }
-          checks.push(...results);
-          record?.({
-            relationship: item.relationship,
-            performed,
-            ...(canonicalFailure && { canonicalFailure }),
-            ...(results.length && { checks: results }),
-          });
-        } catch (cause) {
-          throw new Error(`${item.relationship}: ${messageOf(cause)}`, {
-            cause,
-          });
-        }
-      }
+              if (auth.kind === "refused")
+                throw new Error(
+                  `Canonical interaction failed (${failedAttempt.message}); fallback refused: ${auth.reason}`,
+                  { cause: failedAttempt.cause },
+                );
+              try {
+                const fallbackFailure = await runWith(item.fallback);
+                if (fallbackFailure)
+                  throw new Error(fallbackFailure.message, {
+                    cause: fallbackFailure.cause,
+                  });
+              } catch (fallbackError) {
+                throw new Error(
+                  `Canonical interaction failed (${failedAttempt.message}); fallback failed: ${messageOf(fallbackError)}`,
+                  { cause: fallbackError },
+                );
+              }
+              canonicalFailure = {
+                stepIndex,
+                relationship: item.relationship,
+                message: failedAttempt.message,
+              };
+              canonicalFailures.push(canonicalFailure);
+            }
 
-      return { unverified, assumed, checks, canonicalFailures };
+            if (item.effect?.standing === "unverified")
+              unverified.push(item.effect.id);
+            assumed.push(...(item.assumed ?? []));
+
+            const results: CheckResult[] = [];
+            for (const check of materialisation.checks ?? []) {
+              if (check.atStep !== stepIndex) continue;
+              if (!session.verifyCheck)
+                throw new Error(
+                  `No observer available to verify check ${check.id} (${check.kind})`,
+                );
+              results.push(await session.verifyCheck(check));
+            }
+            checks.push(...results);
+            steps.push({
+              relationship: item.relationship,
+              performed,
+              ...(canonicalFailure && { canonicalFailure }),
+              ...(results.length && { checks: results }),
+            });
+          } catch (cause) {
+            throw new Error(`${item.relationship}: ${messageOf(cause)}`, {
+              cause,
+            });
+          }
+        }
+
+        return {
+          kind: "completed",
+          steps,
+          result: { unverified, assumed, checks, canonicalFailures },
+        };
+      } catch (cause) {
+        return { kind: "failed", steps, error: asError(cause) };
+      }
     },
     (() => {
       const targetSteps = (materialisation.checks ?? []).flatMap((check) =>

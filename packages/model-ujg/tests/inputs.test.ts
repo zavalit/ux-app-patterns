@@ -164,10 +164,7 @@ test("what is expected on arrival has to hold there, and is recorded for the rep
   );
 
   const { session, strategy } = pageWith();
-  const { step } = await search(
-    { session, strategy, materialising: true },
-    { expected },
-  );
+  const { step } = await search({ session, strategy }, { expected });
   assert.deepEqual(step.conditions, [{ id: "found", standing: "observed" }]);
-  assert.match(JSON.stringify(step.materialisation?.after), /"role":"status"/);
+  assert.match(JSON.stringify(step.materialisation.after), /"role":"status"/);
 });

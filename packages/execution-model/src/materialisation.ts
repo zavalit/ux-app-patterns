@@ -56,3 +56,16 @@ export type MaterialisationResult = Readonly<{
   checks: readonly CheckResult[];
   canonicalFailures: readonly CanonicalFailure[];
 }>;
+
+/** Result of replaying a saved Materialisation; preserves taken steps on failure. */
+export type MaterialisationOutcome =
+  | Readonly<{
+      kind: "completed";
+      steps: readonly TakenStep[];
+      result: MaterialisationResult;
+    }>
+  | Readonly<{
+      kind: "failed";
+      steps: readonly TakenStep[];
+      error: Error;
+    }>;

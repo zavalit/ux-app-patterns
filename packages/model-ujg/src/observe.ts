@@ -46,10 +46,30 @@ import {
 } from "./model.ts";
 
 export class NotRecognized extends Missing {}
-export type Expectations = Expectation[];
 export type Reading = Readonly<{
   model: Model;
   view: View;
+}>;
+
+export type ConditionResult =
+  | Readonly<{ kind: "holds"; expectations: readonly Expectation[] }>
+  | Readonly<{ kind: "fails" }>
+  | Readonly<{ kind: "unknown" }>;
+
+export type ObservedContext = Readonly<{
+  context: Context;
+  expectations: readonly Expectation[];
+}>;
+
+export type ChosenCandidate = Readonly<{
+  candidate: Candidate;
+  expectations: readonly Expectation[];
+}>;
+
+export type Arrived = Readonly<{
+  arrival: Arrival;
+  context: Context;
+  expectations: readonly Expectation[];
 }>;
 
 type Bound =
@@ -550,7 +570,19 @@ export async function observeMembers(
   );
 }
 
-// --- 3. Expectation Recording & Frame-Situated Recognition ---
+// --- 3. Pure Expectation Derivation & Frame-Situated Observation ---
+
+function expectationOf(
+  subject: Id,
+  predicate: Predicate,
+  absent?: true,
+): Expectation {
+  return {
+    subject,
+    ...predicate,
+    ...(absent && { absent }),
+  };
+}
 
 function matchedPredicateOf(
   model: Model,
@@ -564,78 +596,66 @@ function matchedPredicateOf(
     binding.expectedMatchCount,
   );
   if (compiled === "unmatched")
-    throw new Error(`Cannot record an unmatched binding ${binding.id}`);
+    throw new Error(
+      `Cannot derive expectation for unmatched binding ${binding.id}`,
+    );
   return compiled;
 }
 
-async function record(
-  reading: Reading,
-  expectations: Expectations | undefined,
-  subject: Id,
-  predicate: Predicate,
-  absent?: true,
-) {
-  if (!expectations) return;
-  const expectation: Expectation = {
-    subject,
-    ...predicate,
-    ...(absent && { absent }),
-  };
-  if (absent && !(await holds(reading.view, expectation)))
-    throw new NotRecognized(
-      `${subject} cannot be checked with portable locators`,
-    );
-  expectations.push(expectation);
-}
-
-async function recordMember(
-  reading: Reading,
-  expectations: Expectations | undefined,
+function memberExpectations(
+  model: Model,
   candidate: Candidate,
-  context: Context,
-) {
-  if (!expectations) return;
+  scope: Scope,
+): readonly Expectation[] {
   const binding = candidate.bindings[0]!;
-  await record(reading, expectations, candidate.member.state, {
-    locators: [candidate.member.locator],
-    count: 1,
-  });
-  if (binding.expectedMatchCount !== undefined)
-    await record(
-      reading,
-      expectations,
-      binding.id,
-      matchedPredicateOf(reading.model, binding, context.scope),
-    );
+  return [
+    expectationOf(candidate.member.state, {
+      locators: [candidate.member.locator],
+      count: 1,
+    }),
+    ...(binding.expectedMatchCount !== undefined
+      ? [expectationOf(binding.id, matchedPredicateOf(model, binding, scope))]
+      : []),
+  ];
 }
 
-export async function recordAbsent(
-  reading: Reading,
-  expectations: Expectations | undefined,
-  vertex: Id,
-) {
-  if (!expectations) return;
-  for (const binding of bindingsOf(reading.model, vertex))
-    await record(
-      reading,
-      expectations,
+function absentExpectations(model: Model, vertex: Id): readonly Expectation[] {
+  return bindingsOf(model, vertex).map((binding) =>
+    expectationOf(
       vertex,
-      matchedPredicateOf(reading.model, binding, alone.scope),
+      matchedPredicateOf(model, binding, alone.scope),
       true,
-    );
+    ),
+  );
 }
 
-export async function evaluateAndRecord(
+export async function observeCondition(
   reading: Reading,
-  expectations: Expectations | undefined,
   condition: Id,
   context: Context,
-): Promise<Outcome> {
+): Promise<ConditionResult> {
   const result = await evaluateCondition(reading, condition, context);
-  if (result.kind === "holds" && expectations)
-    for (const predicate of result.predicates)
-      await record(reading, expectations, condition, predicate);
-  return result.kind;
+  if (result.kind !== "holds") return result;
+  return {
+    kind: "holds",
+    expectations: result.predicates.map((predicate) =>
+      expectationOf(condition, predicate),
+    ),
+  };
+}
+
+export async function verifyAbsent(
+  reading: Reading,
+  vertex: Id,
+): Promise<readonly Expectation[]> {
+  const expectations = absentExpectations(reading.model, vertex);
+  for (const expectation of expectations) {
+    if (!(await holds(reading.view, expectation)))
+      throw new NotRecognized(
+        `${vertex} cannot be checked with portable locators`,
+      );
+  }
+  return expectations;
 }
 
 export async function choose(
@@ -645,37 +665,32 @@ export async function choose(
   found: readonly Candidate[],
   current?: Member,
   choice?: Choice,
-  expectations?: Expectations,
-): Promise<Candidate | undefined> {
-  if (choice?.collection !== collection)
-    return (
+): Promise<ChosenCandidate | undefined> {
+  if (choice?.collection !== collection) {
+    const picked =
       found.find(({ member }) => sameMember(member, current)) ??
-      (found.length === 1 ? found[0] : undefined)
-    );
+      (found.length === 1 ? found[0] : undefined);
+    return picked ? { candidate: picked, expectations: [] } : undefined;
+  }
   const eligible: {
     candidate: Candidate;
     observed: Observed;
-    evidence: readonly Readonly<{
-      condition: Id;
-      predicates: readonly Predicate[];
-    }>[];
+    expectations: readonly Expectation[];
   }[] = [];
   for (const candidate of found) {
     const scoped = extend(reading.model, context, candidate);
     const evaluations = await Promise.all(
-      (choice.conditions ?? []).map(async (id) => ({
-        condition: id,
-        result: await evaluateCondition(reading, id, scoped),
-      })),
+      (choice.conditions ?? []).map((id) =>
+        observeCondition(reading, id, scoped),
+      ),
     );
-    if (evaluations.every(({ result }) => result.kind === "holds"))
+    if (evaluations.every((result) => result.kind === "holds"))
       eligible.push({
         candidate,
         observed: await describeMember(reading, candidate.member, current),
-        evidence: evaluations.map(({ condition, result }) => ({
-          condition,
-          predicates: result.kind === "holds" ? result.predicates : [],
-        })),
+        expectations: evaluations.flatMap((result) =>
+          result.kind === "holds" ? result.expectations : [],
+        ),
       });
   }
   const offered = eligible.map(({ observed }) => observed);
@@ -687,11 +702,10 @@ export async function choose(
     throw new NotRecognized(
       `No member of ${collection} qualifies${choice.conditions?.length ? `: ${choice.conditions.join(", ")}` : ""}`,
     );
-  if (expectations)
-    for (const { condition, predicates } of chosen.evidence)
-      for (const predicate of predicates)
-        await record(reading, expectations, condition, predicate);
-  return chosen.candidate;
+  return {
+    candidate: chosen.candidate,
+    expectations: chosen.expectations,
+  };
 }
 
 async function isTargetRecognized(
@@ -744,9 +758,9 @@ export async function situationOf(
   reading: Reading,
   frame: Frame,
   id?: OccurrenceId,
-  expectations?: Expectations,
-): Promise<Context> {
+): Promise<ObservedContext> {
   let context = alone;
+  const expectations: Expectation[] = [];
   for (const stay of id ? presentationOf(frame, id) : []) {
     const { member } = stay;
     if (!member) continue;
@@ -761,31 +775,35 @@ export async function situationOf(
     if (!matchingBindings.length)
       throw new NotRecognized(`The member at ${id} is no longer recognized`);
     const candidate: Candidate = { member, bindings: matchingBindings };
-    await recordMember(reading, expectations, candidate, context);
+    expectations.push(
+      ...memberExpectations(reading.model, candidate, context.scope),
+    );
     context = extend(reading.model, context, candidate);
   }
-  return context;
+  return { context, expectations };
 }
 
 export async function verifyStay(
   reading: Reading,
   frame: Frame,
   id: OccurrenceId,
-  expectations?: Expectations,
   label = id,
-): Promise<Context> {
-  const context = await situationOf(reading, frame, id, expectations);
+): Promise<ObservedContext> {
+  const { context, expectations } = await situationOf(reading, frame, id);
   const stay = stayOf(frame, id);
-  if (stay.member) return context;
+  if (stay.member) return { context, expectations };
   const [recognized] = await matches(reading, stay.vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${label} is not shown`);
-  await record(
-    reading,
-    expectations,
-    stay.vertex,
-    matchedPredicateOf(reading.model, recognized.binding, context.scope),
-  );
-  return context;
+  return {
+    context,
+    expectations: [
+      ...expectations,
+      expectationOf(
+        stay.vertex,
+        matchedPredicateOf(reading.model, recognized.binding, context.scope),
+      ),
+    ],
+  };
 }
 
 export async function isShown(
@@ -807,7 +825,9 @@ export async function describeStay(
   frame: Frame,
   id: OccurrenceId,
 ): Promise<readonly (Description & Readonly<{ binding: Id }>)[]> {
-  const { scope } = await situationOf(reading, frame, id);
+  const {
+    context: { scope },
+  } = await situationOf(reading, frame, id);
   const found = await matches(reading, stayOf(frame, id).vertex, scope);
   if (!found.length) throw new NotRecognized(`${id} is not shown`);
   return found.flatMap(({ binding, items }) =>
@@ -822,7 +842,7 @@ export async function adjacentTarget(
   member: Member,
   direction: Direction,
 ): Promise<Readonly<{ member: Member; aim: Aim }>> {
-  const parentContext = await situationOf(
+  const { context: parentContext } = await situationOf(
     reading,
     frame,
     stay.invocation ? undefined : stay.parent,
@@ -894,15 +914,14 @@ function plainStateOf(arrival: Arrival): Id | undefined {
   }
 }
 
-/** Which arrival of `plan` the page shows, with the context for what lies inside it. */
+/** Which arrival of `plan` the page shows, with the context for what lies inside it and witnessing expectations. */
 export async function arrive(
   reading: Reading,
   plan: Edit,
   context: Context,
   choice?: Choice,
   accepts?: (member: Member) => boolean,
-  expectations?: Expectations,
-): Promise<{ arrival: Arrival; context: Context }> {
+): Promise<Arrived> {
   const { model } = reading;
   const { target } = plan.into;
   const from = plan.remove && isStay(plan.remove) ? plan.remove : undefined;
@@ -919,28 +938,34 @@ export async function arrive(
       found,
       from?.member,
       choice,
-      expectations,
     );
     if (selected) {
-      await recordMember(reading, expectations, selected, context);
-      const { member } = selected;
+      const { candidate } = selected;
+      const { member } = candidate;
       return {
         arrival:
           plan.retain && from && sameMember(member, from.member)
             ? { kind: "current", stay: from }
             : { kind: "member", state: member.state, member },
-        context: extend(model, context, selected),
+        context: extend(model, context, candidate),
+        expectations: [
+          ...selected.expectations,
+          ...memberExpectations(model, candidate, context.scope),
+        ],
       };
     }
     const open = arrivals.find(({ kind }) => kind === "open");
     if (found.length && open) {
-      await record(
-        reading,
-        expectations,
-        target,
-        matchedPredicateOf(model, found[0]!.bindings[0]!, context.scope),
-      );
-      return { arrival: open, context };
+      return {
+        arrival: open,
+        context,
+        expectations: [
+          expectationOf(
+            target,
+            matchedPredicateOf(model, found[0]!.bindings[0]!, context.scope),
+          ),
+        ],
+      };
     }
     if (found.length || !plain || choice)
       throw new NotRecognized(`No member of ${target} is recognized`);
@@ -949,11 +974,14 @@ export async function arrive(
   if (!vertex) throw new Error(`${target} leads to no State`);
   const [recognized] = await matches(reading, vertex, context.scope);
   if (!recognized) throw new NotRecognized(`${vertex} is not recognized`);
-  await record(
-    reading,
-    expectations,
-    vertex,
-    matchedPredicateOf(model, recognized.binding, context.scope),
-  );
-  return { arrival: plain, context };
+  return {
+    arrival: plain,
+    context,
+    expectations: [
+      expectationOf(
+        vertex,
+        matchedPredicateOf(model, recognized.binding, context.scope),
+      ),
+    ],
+  };
 }

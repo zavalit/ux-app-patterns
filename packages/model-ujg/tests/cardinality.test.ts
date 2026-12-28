@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   holdsAll,
   type Description,
-  type Expectation,
   type ExpectationQuery,
   type Locator,
   type View,
@@ -166,20 +165,18 @@ test("a binding that is not met neither identifies a member nor puts it in a sec
 
 test("a current member is recognized, and recorded, only while its binding is met", async () => {
   const { ordered: view } = showing(row("A"), row("B"));
-  const recorded = async (count: number) => {
-    const expectations: Expectation[] = [];
-    await situationOf(
-      {
-        model: modelWith({ id: "plain", state: "row", role: "row", count }),
-        view,
-      },
-      frameAt("row", "A"),
-      "o1",
-      expectations,
-    );
-    return expectations;
-  };
-  const expectations = await recorded(2);
+  const observed = async (count: number) =>
+    (
+      await situationOf(
+        {
+          model: modelWith({ id: "plain", state: "row", role: "row", count }),
+          view,
+        },
+        frameAt("row", "A"),
+        "o1",
+      )
+    ).expectations;
+  const expectations = await observed(2);
   assert.deepEqual(
     expectations.map(({ subject, count }) => [subject, count]),
     [
@@ -188,5 +185,5 @@ test("a current member is recognized, and recorded, only while its binding is me
     ],
   );
   assert.equal(await holdsAll(view, expectations), true);
-  await assert.rejects(recorded(99), NotRecognized);
+  await assert.rejects(observed(99), NotRecognized);
 });

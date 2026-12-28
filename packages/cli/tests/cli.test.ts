@@ -24,8 +24,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "--materialise",
     "--replay",
     "--headed",
-    "--pause",
-    "250",
     "--out",
     "tmp/mats",
     "--base-url",
@@ -55,7 +53,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     materialise: true,
     replay: true,
     headed: true,
-    pauseMs: 250,
     outDir: "tmp/mats",
     baseUrl: "http://localhost:4321/",
     serveDir: "suites/dist",
@@ -68,7 +65,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
   });
 });
 
-test("parseCliArgs rejects missing suite, unknown flags, and invalid pause", () => {
+test("parseCliArgs rejects missing suite and unknown flags", () => {
   assert.throws(() => parseCliArgs([]), /Missing path to a suite file/);
   assert.throws(
     () => parseCliArgs(["a.yaml", "b.yaml"]),
@@ -77,10 +74,6 @@ test("parseCliArgs rejects missing suite, unknown flags, and invalid pause", () 
   assert.throws(
     () => parseCliArgs(["a.yaml", "--verify"]),
     /Unknown option '--verify'/,
-  );
-  assert.throws(
-    () => parseCliArgs(["a.yaml", "--pause=-1"]),
-    /Invalid --pause value/,
   );
   assert.equal(parseCliArgs(["--help"]).help, true);
 });
@@ -111,7 +104,8 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   ): Run => ({
     ...fields,
     checks: [],
-    execute: () => Promise.resolve("ok"),
+    execute: () =>
+      Promise.resolve({ kind: "completed", steps: [], summary: "ok" }),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () => Promise.reject(new Error("unused")),
   });
@@ -162,16 +156,21 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
-      async execute(record) {
+      async execute() {
         performed.push(name);
-        await record({
-          relationship: "r",
-          performed: [],
-          outcome: "entered",
-          checks,
-          trace: () => name,
-        });
-        return name;
+        return {
+          kind: "completed",
+          steps: [
+            {
+              relationship: "r",
+              performed: [],
+              outcome: "entered",
+              checks,
+              trace: name,
+            },
+          ],
+          summary: name,
+        };
       },
       materialise: () => Promise.reject(new Error("unused")),
       verify: () => Promise.reject(new Error("unused")),
@@ -181,7 +180,6 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
     materialise: false,
     replay: false,
     outDir: "",
-    pauseMs: 0,
   };
   const originalLog = console.log;
   console.log = () => {};
@@ -196,7 +194,12 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
         [
           {
             ...run("crash"),
-            execute: () => Promise.reject(new Error("no way through")),
+            execute: () =>
+              Promise.resolve({
+                kind: "failed",
+                steps: [],
+                error: new Error("no way through"),
+              }),
           },
           run("finding", "failed"),
           run("never-checked"),
@@ -242,7 +245,7 @@ test("a live run says when the canonical route failed and the fallback stepped i
     relationship,
     performed: [],
     outcome: "entered",
-    trace: () => relationship,
+    trace: relationship,
     ...(message !== undefined && {
       canonicalFailure: {
         stepIndex: 0,
@@ -260,16 +263,17 @@ test("a live run says when the canonical route failed and the fallback stepped i
           executor: "e",
           inputMode: "keyboard",
           checks: [],
-          async execute(record) {
-            await record(step("walked"));
-            await record(step("recovered", "no focus"));
-            return "done";
-          },
+          execute: () =>
+            Promise.resolve({
+              kind: "completed",
+              steps: [step("walked"), step("recovered", "no focus")],
+              summary: "done",
+            }),
           materialise: () => Promise.reject(new Error("unused")),
           verify: () => Promise.reject(new Error("unused")),
         },
       ],
-      { materialise: false, replay: false, outDir: "", pauseMs: 0 },
+      { materialise: false, replay: false, outDir: "" },
     );
   } finally {
     console.log = originalLog;
@@ -285,6 +289,7 @@ test("a live run says when the canonical route failed and the fallback stepped i
 test("the report of a replay holds its path, also when it fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const report = join(directory, "report.json");
+  const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
   const run = (test: string, fails: boolean): Run => ({
     test,
     journey: "j",
@@ -293,17 +298,21 @@ test("the report of a replay holds its path, also when it fails", async () => {
     checks: [],
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
-    verify(_, record) {
-      record?.({ relationship: "taken", performed: [{ kind: "press" }] });
-      return fails
-        ? Promise.reject(new Error("stuck"))
-        : Promise.resolve({
-            unverified: [],
-            assumed: [],
-            checks: [],
-            canonicalFailures: [],
-          });
-    },
+    verify: () =>
+      Promise.resolve(
+        fails
+          ? { kind: "failed", steps: taken, error: new Error("stuck") }
+          : {
+              kind: "completed",
+              steps: taken,
+              result: {
+                unverified: [],
+                assumed: [],
+                checks: [],
+                canonicalFailures: [],
+              },
+            },
+      ),
   });
   const runs = [run("passes", false), run("fails", true)];
   const originalLog = console.log;
@@ -316,7 +325,6 @@ test("the report of a replay holds its path, also when it fails", async () => {
         materialise: false,
         replay: true,
         outDir: directory,
-        pauseMs: 0,
         report,
       }),
       /1 of 2 runs/,

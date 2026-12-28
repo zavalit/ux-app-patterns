@@ -76,6 +76,7 @@ export {
   type EffectContext,
   type EffectVerifier,
   type InvocationReturn,
+  type Opened,
   type Resolve,
   type Step,
   type Take,

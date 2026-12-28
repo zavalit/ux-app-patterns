@@ -10,7 +10,6 @@ import type {
   Materialisation,
   PerformedAction,
   PhysicalStep,
-  TakenStep,
   View,
 } from "@ux-app-patterns/execution-model";
 import { executeMaterialisation } from "../src/index.ts";
@@ -244,7 +243,8 @@ test("an interaction or fallback of another inputMode is refused before a sessio
       },
     );
     const failure = await replay.then(
-      () => undefined,
+      (outcome) =>
+        outcome.kind === "failed" ? outcome.error.message : undefined,
       (error: Error) => error.message,
     );
     return { opened, failure };
@@ -294,7 +294,7 @@ test("intermediate move steps omit target and final targeted step fails closed w
     ],
   };
 
-  const result = await executeMaterialisation(
+  const outcome = await executeMaterialisation(
     stubExecutor({
       onPerform(step) {
         replayed.push(step);
@@ -305,23 +305,23 @@ test("intermediate move steps omit target and final targeted step fails closed w
   assert.equal(replayed.length, 3);
   assert.equal(replayed[0]!.target, undefined);
   assert.ok(replayed[1]!.target);
-  assert.deepEqual(result, {
+  assert.equal(outcome.kind, "completed");
+  assert.deepEqual(outcome.result, {
     unverified: [],
     assumed: [],
     checks: [],
     canonicalFailures: [],
   });
 
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({ counts: { "urn:loc:target": 2 } }),
-      plan,
-    ),
-    /Physical target is not unique/,
+  const nonUnique = await executeMaterialisation(
+    stubExecutor({ counts: { "urn:loc:target": 2 } }),
+    plan,
   );
+  assert.equal(nonUnique.kind, "failed");
+  assert.match(nonUnique.error.message, /Physical target is not unique/);
 });
 
-test("a replay records every relationship that it took, also when a later one fails", async () => {
+test("a replay returns every relationship that it took, also when a later one fails", async () => {
   const relationship = (name: string) => ({
     relationship: `urn:rel:${name}`,
     destination: "urn:dest",
@@ -340,8 +340,7 @@ test("a replay records every relationship that it took, also when a later one fa
     relationships: [relationship("first"), relationship("second")],
   };
   const pathOf = async (failing?: string) => {
-    const path: TakenStep[] = [];
-    const replay = executeMaterialisation(
+    const outcome = await executeMaterialisation(
       stubExecutor({
         onPerform(step) {
           if (step.kind === failing)
@@ -352,11 +351,14 @@ test("a replay records every relationship that it took, also when a later one fa
         },
       }),
       plan,
-      (step) => path.push(step),
     );
-    if (failing) await assert.rejects(replay, /urn:rel:second: stuck/);
-    else await replay;
-    return path.map(({ relationship: id, performed }) => [
+    if (failing) {
+      assert.equal(outcome.kind, "failed");
+      assert.match(outcome.error.message, /urn:rel:second: stuck/);
+    } else {
+      assert.equal(outcome.kind, "completed");
+    }
+    return outcome.steps.map(({ relationship: id, performed }) => [
       id,
       performed.map(({ kind }) => kind),
     ]);
@@ -393,7 +395,6 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
   };
 
   // 1. Unchanged + before holds -> continues via fallback and records canonical failure honestly.
-  const path: TakenStep[] = [];
   const ok = await executeMaterialisation(
     stubExecutor({
       onPerform(step) {
@@ -405,84 +406,89 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
       },
     }),
     plan,
-    (step) => path.push(step),
   );
-  assert.deepEqual(ok.canonicalFailures, [
+  assert.equal(ok.kind, "completed");
+  assert.deepEqual(ok.result.canonicalFailures, [
     {
       stepIndex: 0,
       relationship: "urn:rel:move",
       message: "focus order mismatch",
     },
   ]);
-  assert.deepEqual(path, [
+  assert.deepEqual(ok.steps, [
     {
       relationship: "urn:rel:move",
       performed: [{ kind: "fallback-step" }],
-      canonicalFailure: ok.canonicalFailures[0],
+      canonicalFailure: ok.result.canonicalFailures[0],
     },
   ]);
 
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        onPerform({ kind }) {
-          return { message: `no ${kind}`, outcome: { kind: "unchanged" } };
-        },
-      }),
-      plan,
-    ),
+  const bothFailed = await executeMaterialisation(
+    stubExecutor({
+      onPerform({ kind }) {
+        return { message: `no ${kind}`, outcome: { kind: "unchanged" } };
+      },
+    }),
+    plan,
+  );
+  assert.equal(bothFailed.kind, "failed");
+  assert.match(
+    bothFailed.error.message,
     /Canonical interaction failed \(no canonical-step\); fallback failed: no fallback-step/,
   );
 
   // 2. Uncertain outcome -> fallback refused.
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        onPerform(step) {
-          if (step.kind === "canonical-step")
-            return {
-              message: "partial navigation",
-              outcome: { kind: "uncertain", reason: "page navigated" },
-            };
-        },
-      }),
-      plan,
-    ),
+  const uncertain = await executeMaterialisation(
+    stubExecutor({
+      onPerform(step) {
+        if (step.kind === "canonical-step")
+          return {
+            message: "partial navigation",
+            outcome: { kind: "uncertain", reason: "page navigated" },
+          };
+      },
+    }),
+    plan,
+  );
+  assert.equal(uncertain.kind, "failed");
+  assert.match(
+    uncertain.error.message,
     /fallback refused: application may have changed: page navigated/,
   );
 
   // 3. Unchanged outcome but before expectation broke -> fallback refused.
   const counts: Record<string, number> = { "urn:loc:before": 1 };
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        counts,
-        onPerform(step) {
-          if (step.kind === "canonical-step") {
-            counts["urn:loc:before"] = 0;
-            return { message: "missed", outcome: { kind: "unchanged" } };
-          }
-        },
-      }),
-      plan,
-    ),
+  const brokeBefore = await executeMaterialisation(
+    stubExecutor({
+      counts,
+      onPerform(step) {
+        if (step.kind === "canonical-step") {
+          counts["urn:loc:before"] = 0;
+          return { message: "missed", outcome: { kind: "unchanged" } };
+        }
+      },
+    }),
+    plan,
+  );
+  assert.equal(brokeBefore.kind, "failed");
+  assert.match(
+    brokeBefore.error.message,
     /fallback refused: before expectations no longer hold/,
   );
 
   // 4. Failure after perform succeeds (destination did not hold) -> fallback never runs.
   let fallbackAttempted = false;
-  await assert.rejects(
-    executeMaterialisation(
-      stubExecutor({
-        counts: { "urn:loc:after": 0 },
-        onPerform(step) {
-          if (step.kind === "fallback-step") fallbackAttempted = true;
-        },
-      }),
-      plan,
-    ),
-    /urn:after did not hold/,
+  const afterMissed = await executeMaterialisation(
+    stubExecutor({
+      counts: { "urn:loc:after": 0 },
+      onPerform(step) {
+        if (step.kind === "fallback-step") fallbackAttempted = true;
+      },
+    }),
+    plan,
   );
+  assert.equal(afterMissed.kind, "failed");
+  assert.match(afterMissed.error.message, /urn:after did not hold/);
   assert.equal(fallbackAttempted, false);
 });
 
@@ -530,7 +536,7 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     /expects other\/kind, got @ux-app-patterns\/focus\/restore/,
   );
 
-  const result = await executeMaterialisation(
+  const outcome = await executeMaterialisation(
     stubExecutor({
       boundChecks: { "focus-restore": "@ux-app-patterns/focus/restore" },
       async verifyCheck(check) {
@@ -543,7 +549,8 @@ test("declared checks execute at atStep and fail closed if no observer is attach
     }),
     plan,
   );
-  assert.deepEqual(result.checks, [
+  assert.equal(outcome.kind, "completed");
+  assert.deepEqual(outcome.result.checks, [
     {
       checkId: "focus-restore",
       kind: "@ux-app-patterns/focus/restore",
