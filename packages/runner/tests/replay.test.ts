@@ -355,7 +355,9 @@ test("a replay returns every relationship that it took, plus failedStep and arti
     opening: [exp("urn:open")],
     relationships: [relationship("first"), relationship("second")],
   };
-  const artifacts = [{ path: "/tmp/replay/playwright-trace.zip" }];
+  const artifacts: readonly ArtifactRef[] = [
+    { path: "/tmp/replay/playwright-trace.zip", contract: "playwright/trace" },
+  ];
   const runReplay = (failing?: string) =>
     executeMaterialisation(
       stubExecutor({

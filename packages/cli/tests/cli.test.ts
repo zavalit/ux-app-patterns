@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +15,16 @@ import {
   type CheckResult,
   type ExecutionStep,
 } from "@ux-app-patterns/execution-model";
-import { loadSuite, type Registry, type Run } from "@ux-app-patterns/host";
+import {
+  loadSuite,
+  readEvidenceCollection,
+  readPersistedOutcome,
+  REPLAY_OUTCOME_CONTRACT,
+  type ExecutionPhase,
+  type ExecutionScope,
+  type Registry,
+  type Run,
+} from "@ux-app-patterns/host";
 import {
   artifactFileName,
   filterRuns,
@@ -18,6 +33,16 @@ import {
   runCli,
   type RunReport,
 } from "../src/index.ts";
+
+function stubScope(runId: string, phase: ExecutionPhase): ExecutionScope {
+  return {
+    id: `${runId}/${phase}`,
+    suiteExecution: "test-exec",
+    runId,
+    phase,
+    directory: { path: `/tmp/test-exec/${runId}/${phase}` },
+  };
+}
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
   const parsed = parseCliArgs([
@@ -106,8 +131,12 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
   const stub = (
     fields: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
   ): Run => ({
+    id: `${fields.test}--${fields.journey}`,
+    suiteExecution: "test-exec",
     ...fields,
     checks: [],
+    allocateScope: (phase) =>
+      stubScope(`${fields.test}--${fields.journey}`, phase),
     execute: () =>
       Promise.resolve({
         kind: "completed",
@@ -159,11 +188,14 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       ? [{ checkId: "check", kind: "kind", status }]
       : [];
     return {
+      id: `${name}--j`,
+      suiteExecution: "test-exec",
       test: name,
       journey: "j",
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
+      allocateScope: (phase) => stubScope(`${name}--j`, phase),
       async execute() {
         performed.push(name);
         return {
@@ -219,7 +251,12 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
                   },
                   error: new Error("no way through"),
                 },
-                artifacts: [{ path: "/tmp/crash/playwright-trace.zip" }],
+                artifacts: [
+                  {
+                    path: "/tmp/crash/playwright-trace.zip",
+                    contract: "playwright/trace",
+                  },
+                ],
               }),
           },
           run("finding", "failed"),
@@ -333,11 +370,14 @@ test("a live run says when the canonical route failed and the fallback stepped i
     await performRuns(
       [
         {
+          id: "t--j",
+          suiteExecution: "test-exec",
           test: "t",
           journey: "j",
           executor: "e",
           inputMode: "keyboard",
           checks: [],
+          allocateScope: (phase) => stubScope("t--j", phase),
           execute: () =>
             Promise.resolve({
               kind: "completed",
@@ -369,13 +409,18 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const report = join(directory, "report.json");
   const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
-  const trace = [{ path: "/tmp/replay/playwright-trace.zip" }];
+  const trace = [
+    { path: "/tmp/replay/playwright-trace.zip", contract: "playwright/trace" },
+  ];
   const run = (test: string, fails: boolean): Run => ({
+    id: `${test}--j`,
+    suiteExecution: "test-exec",
     test,
     journey: "j",
     executor: "e",
     inputMode: "keyboard",
     checks: [],
+    allocateScope: (phase) => stubScope(`${test}--j`, phase),
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () =>
@@ -494,6 +539,22 @@ executors:
       ),
       /Materialisation artifact not found:.*t--j--default\.json.*Run with --materialise first/,
     );
+    // Rejected replay still leaves its pre-allocated scope and not-started outcome identifiable in manifest.json.
+    const runsRoot = join(directory, ".mesh", "runs");
+    const [execId] = readdirSync(runsRoot);
+    assert.ok(execId);
+    const loaded = readEvidenceCollection(join(runsRoot, execId));
+    assert.equal(loaded.collection.availability, "complete");
+    assert.equal(loaded.collection.scopes.length, 1);
+    assert.equal(loaded.collection.entries.length, 1);
+    const entry = loaded.collection.entries[0]!;
+    assert.equal(entry.contract, REPLAY_OUTCOME_CONTRACT);
+    const outcome = readPersistedOutcome(loaded.rootDir, entry);
+    assert.equal(outcome.session.kind, "not-started");
+    assert.match(
+      outcome.session.error.message,
+      /Materialisation artifact not found/,
+    );
   } finally {
     console.log = originalLog;
     rmSync(directory, { recursive: true });
@@ -506,7 +567,9 @@ test("materialisation write failure preserves collected steps, artifacts, and li
   // Place a regular file where outDir expects a directory so writing the artifact fails.
   const blockedOutDir = join(directory, "blocked");
   writeFileSync(blockedOutDir, "not a directory");
-  const trace = [{ path: "/tmp/mat/playwright-trace.zip" }];
+  const trace = [
+    { path: "/tmp/mat/playwright-trace.zip", contract: "playwright/trace" },
+  ];
   const originalLog = console.log;
   console.log = () => {};
   try {
@@ -514,11 +577,14 @@ test("materialisation write failure preserves collected steps, artifacts, and li
       performRuns(
         [
           {
+            id: "t--j",
+            suiteExecution: "test-exec",
             test: "t",
             journey: "j",
             executor: "e",
             inputMode: "keyboard",
             checks: [],
+            allocateScope: (phase) => stubScope("t--j", phase),
             execute: () => Promise.reject(new Error("unused")),
             materialise: () =>
               Promise.resolve({
@@ -648,12 +714,15 @@ executors:
     },
   };
   try {
-    const [first] = loadSuite(suiteFile, registry, {
+    const firstSuite = loadSuite(suiteFile, registry, {
       artifactsDir: artifactsRoot,
     });
-    const [second] = loadSuite(suiteFile, registry, {
+    const secondSuite = loadSuite(suiteFile, registry, {
       artifactsDir: artifactsRoot,
     });
+    assert.notEqual(firstSuite.executionId, secondSuite.executionId);
+    const [first] = firstSuite.runs;
+    const [second] = secondSuite.runs;
     await first!.execute();
     await second!.execute();
     assert.equal(seenPaths.length, 2);

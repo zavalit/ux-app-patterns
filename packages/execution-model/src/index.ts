@@ -28,6 +28,8 @@ export type {
   Client,
   ContinuationAuthorization,
   ContinuationGate,
+  DataContractId,
+  DataProducer,
   DerivationResult,
   Executor,
   FallbackMaterialiser,

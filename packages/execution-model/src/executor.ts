@@ -173,14 +173,26 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
+/** Identifier of a defined, versioned data schema or identifiable native artifact format. */
+export type DataContractId = string;
+
+/** Identifies the producer and version that generated a data product, enabling compatible reader selection. */
+export type DataProducer = Readonly<{
+  name: string;
+  version?: string;
+}>;
+
 /** Directory allocated for session-scoped diagnostic artifacts. */
 export type ArtifactDirectory = Readonly<{
   path: string;
 }>;
 
-/** Reference to one diagnostic artifact produced during a session. */
+/** Contract-aware reference to one artifact produced during a session. */
 export type ArtifactRef = Readonly<{
   path: string;
+  contract: DataContractId;
+  mediaType?: string;
+  producer?: DataProducer;
 }>;
 
 export type SessionOptions = Readonly<{

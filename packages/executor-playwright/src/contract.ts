@@ -3,6 +3,7 @@
 import {
   contract,
   type CheckResult,
+  type DataContractId,
   type DeclaredCheck,
   type Description,
   type Locator,
@@ -64,6 +65,9 @@ export type PlaywrightPlatform = PlatformCapabilities<
 export const playwrightContract = contract<PlaywrightPlatform>(
   "@ux-app-patterns/playwright/v1",
 );
+
+/** Native Playwright trace archive format contract. */
+export const playwrightTraceContract: DataContractId = "playwright/trace";
 
 export type PlaywrightObserver = Readonly<{
   verify(

@@ -2,6 +2,7 @@ export {
   compositeContainers,
   compositeWidgetRoles,
   playwrightContract,
+  playwrightTraceContract,
   type ElementSelectorRelation,
   type KeyboardProbe,
   type MoveProbeResult,

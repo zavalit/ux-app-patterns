@@ -1,0 +1,521 @@
+
+# Mesh Architecture
+
+## 1. Architectural Purpose
+
+Mesh is a contract-driven composition and execution framework for
+user journeys, with independently accessible execution evidence.
+
+Its responsibilities are:
+
+- Domain-driven journey execution.
+- Composition of independently implemented capabilities.
+- Verification of declared requirements.
+- Coordination of resource lifetimes.
+- Preservation and correlation of execution evidence.
+
+Mesh is independent of application technology, infrastructure,
+interaction platforms, and reporting technology.
+
+Architecture evolves through concrete use cases. This document
+describes architectural boundaries, not a requirement to implement
+every anticipated capability.
+
+## 2. Functional Domain Modeling
+
+Domain operations are expressed through meaningful values,
+invariants, and transformations.
+
+Separate three responsibilities:
+
+- Observation: acquire information from the outside world.
+- Derivation: interpret information and produce domain decisions.
+- Interpretation: execute decisions through external capabilities.
+
+Pure derivation operates synchronously over immutable data.
+Effectful operations belong at explicit capability boundaries.
+
+External schema and ontology types are classified once at their
+owning boundary. Downstream operations consume semantic descriptors
+rather than inspecting raw upstream representations.
+
+Use explicit contracts and algebraic data types for meaningful
+domain concepts and alternatives.
+
+Do not confuse functional composition with configurable composition.
+An internal composable function does not automatically require a
+public plugin contract.
+
+## 3. Package Architecture
+
+Maintain an acyclic dependency graph with explicit domain ownership.
+
+### Execution Core
+
+| Package | Dependencies | Responsibility |
+|---|---|---|
+| execution-model | None | Portable execution contracts, observations, expectations, outcomes |
+| runner | execution-model | Model-free Materialisation replay, continuation authorization, check dispatch |
+| model-ujg | execution-model, yaml | UJG topology, frame semantics, resolution and realization |
+
+`execution-model` contains no Node built-ins, Playwright, YAML,
+UJG concepts, platform UX concepts, execution loops, runtime
+handles, or synthetic locator derivation.
+
+`runner` contains no UJG or Playwright knowledge.
+
+`model-ujg` contains no Playwright, input-mode, gesture, or focus
+semantics.
+
+### Interaction Implementations
+
+| Package | Dependencies | Responsibility |
+|---|---|---|
+| executor-playwright | execution-model, @playwright/test, yaml | Browser resources, recognition, physical interpretation, native diagnostics |
+
+The executor owns physical interaction mechanisms, not the
+semantic meaning of journeys or input actions.
+
+External consumers use executor-playwright/contract rather than
+importing the executor implementation.
+
+### Concern Packages
+
+Focus is divided by semantic responsibility:
+
+- focus/invocations → model-ujg
+- focus/restore → model-ujg, execution-model
+- focus/observer → execution-model, executor-playwright/contract
+- focus/navigation-tree → execution-model, executor-playwright/contract
+- focus/shortcuts → execution-model, executor-playwright/contract
+- focus/materialisation-fallback →
+  execution-model, executor-playwright/contract
+
+Focus owns focus-specific domain knowledge, expected progression,
+canonical navigation, shortcuts, behavioral checks, and recovery.
+
+### Composition and Presentation
+
+| Package | Dependencies | Responsibility |
+|---|---|---|
+| host | execution-model, runner, yaml | Plugin composition, preflight, execution scopes, lifecycle coordination, evidence aggregation |
+| cli | execution-model, host, sirv-cli | Command interface, configuration, presentation |
+
+Neither host nor CLI depends directly on model-ujg,
+executor-playwright, focus, or application-specific implementations.
+
+Components are resolved through the configured plugin registry.
+
+### Development Tooling
+
+Inspector is development-only and framework-agnostic.
+
+- inspector/manifest → model-ujg, execution-model
+  - Compiles ObservationBindings into portable locator manifests.
+  - Produces exact source file references.
+  - Contains no Astro or DOM dependencies.
+
+- inspector/overlay → execution-model, dom-accessibility-api
+  - Owns browser overlay behavior.
+  - Contains no UJG or Astro dependencies.
+
+Inspector is never part of normal application builds or execution.
+
+### Examples
+
+Application-specific models, fixtures, plugins, and behavioral
+verification belong outside generic packages.
+
+Nothing in packages/ or tests/mesh refers to a particular app in apps/.
+
+tests/mesh contains dependency-boundary verification and registry
+composition through declared package exports.
+
+## 4. Domain Vocabulary
+
+| Concept | Meaning |
+|---|---|
+| Condition | UJG ontology concept |
+| Expectation | Portable observation requirement |
+| Check | Concern-declared behavioral requirement |
+| Invocation | UJG semantic concept |
+| InteractionIntent | Desired semantic interaction |
+| PhysicalStep | Platform-interpreted action |
+| AttemptOutcome | Observed state after an interaction attempt |
+| Materialisation | Reusable execution document |
+| ExecutionOutcome | Result of an actual journey execution |
+| SessionResult | Semantic result and executor lifecycle information |
+| Evidence | Independently produced execution data |
+| Report | Derived interpretation of collected data |
+
+Condition remains inside model-ujg. Use normative
+ObservableCondition.collection rather than heuristic locator scans.
+
+Expectation belongs to execution-model and expresses portable
+opening, before, after, or effect requirements.
+
+Check is a concern-specific requirement persisted in a
+Materialisation and verified through an Observer.
+
+Do not overload Invocation with suite execution identity.
+
+Materialisation and execution evidence are different concepts.
+A Materialisation describes executable requirements; evidence
+describes what happened during a particular execution.
+
+## 5. Execution Architecture
+
+A prepared journey operates within an existing Session.
+
+The host composes the prepared journey with the executor's lifecycle.
+
+The model owns semantic realization. The strategy owns canonical
+derivation and recovery knowledge. The executor interprets physical
+steps and provides relevant observations.
+
+### Canonical Materialisation
+
+Canonical materialisation consists of:
+
+1. Acquire read-only observations.
+2. Prepare explicit canonical context.
+3. Derive physical steps synchronously from context and intent.
+
+Multiple canonical materialisers are evaluated in declared order.
+
+Prepared context compatibility is established through Contract IDs.
+
+Canonical derivation does not access Session, View, live focus,
+keyboard probes, execution failures, or recovery operations.
+
+Canonical progression is explicit immutable data owned by the
+relevant concern, not hidden executor state.
+
+### Recovery
+
+Recovery is a distinct capability.
+
+The runner owns continuation authorization. Recovery may run only
+when AttemptOutcome is unchanged and the before Expectations
+still hold.
+
+Live observed focus and effectful probes are recovery capabilities,
+not canonical derivation inputs.
+
+Preserve canonical failures honestly, including when recovery
+subsequently succeeds or fails.
+
+### Shortcuts
+
+A shortcut is not a separate materialiser role or a fallback.
+
+It has to work at its declared place.
+
+The concern knows which physical key expresses the shortcut.
+The path declares semantic return through `returns`.
+The executor interprets the physical key.
+
+### Physical Interpretation
+
+Only the executor touches platform interaction APIs.
+
+Playwright keyboard interpretation accepts named keys and text,
+with declared focus requirements (`moves` or `at`) and option
+selection requirements (`chooses`).
+
+The executor does not determine the semantic meaning of these keys.
+
+Intermediate focus movements omit target. The last targeted
+movement, or the action itself when there is no movement, carries
+the modeled locator.
+
+Targeted steps fail closed when their locators do not resolve uniquely.
+
+Malformed or unsupported physical steps are rejected before
+interpretation. Observation and recovery must not disguise an
+invalid step schema as an ordinary unchanged interaction failure.
+
+### Observers
+
+Observers receive read-only observation capabilities.
+
+Observation, derivation, and recovery capabilities remain separate
+at both compile time and runtime.
+
+A narrower TypeScript type is insufficient if the runtime object
+still contains effectful capabilities.
+
+Observers own concern-specific observation and verification.
+They do not own general evidence aggregation.
+
+### Model-free Replay
+
+The runner interprets a saved Materialisation without requiring
+the original semantic model or rediscovering canonical routes.
+
+Replay and live realization share physical interpretation
+capabilities, not semantic strategy requirements.
+
+The host validates Materialisation compatibility before execution.
+
+## 6. Observation and Configuration Invariants
+
+### Portable Locators
+
+Execution-model uses authored, portable locators.
+
+Do not introduce address, portable, project, NotPortable, Ref,
+RefQuery, or synthetic urn:derived:accessible-object abstractions.
+
+Recognition stays inside the owning observation layer.
+
+Do not invoke expensive recognition operations merely to test
+existence when a narrower capability is sufficient.
+
+Normal execution, including replay, must not inject addInitScript,
+MutationObserver, or window globals into the application under test.
+
+Needed runtime element identity remains out-of-band in the
+executor and is released on session closure.
+
+### Suite Configuration
+
+- One composite inputMode per executor.
+- One executor per journey.
+- Direct, in-place use declarations.
+- Ordered canonical materialisers and an optional fallback.
+- No undifferentiated policy abstraction.
+- No expected physical route or expected finding in the suite.
+- No model.extensions, modalitySelectors, model.effects,
+  hardcoded scenario selection, or speculative resolver knobs.
+
+Plugin-specific settings remain owned by the relevant plugin.
+
+For successful applicable verification, every declared check
+must execute.
+
+### Input Values
+
+A client owns transitionValues: a text value or a model resource,
+with one value per transition and client.
+
+A scenario declares intent, not the physical input mechanism.
+
+Values do not silently propagate between transitions.
+
+### Preflight
+
+Validate applicable:
+
+- Model contracts.
+- Platform contracts.
+- Prepared context contracts.
+- Observer input-mode requirements.
+- Check identifiers and observer bindings.
+- Check kinds.
+- Materialisation compatibility.
+
+Perform preflight before opening a session.
+
+Never silently omit a requirement or substitute an unrelated
+component to compensate for a configuration error.
+
+## 7. Resource Lifecycle
+
+Resource acquisition and interpretation are independent responsibilities.
+
+The executor owns browser or device session resources.
+Infrastructure providers own their acquired infrastructure resources.
+The host composes their lifetimes.
+
+Distinguish:
+
+- Binding externally owned resources.
+- Acquiring resources with an owned lifetime.
+
+Release acquired resources even when work fails.
+Handle partial acquisition failures.
+Attempt remaining cleanup operations when one cleanup fails.
+
+Preserve semantic outcomes and successfully produced artifacts
+when cleanup or persistence fails.
+
+Semantic verification, operational completion, and evidence
+availability are distinct aspects of execution.
+
+## 8. Infrastructure and Service Composition
+
+This section defines constraints for future service capabilities,
+not a framework that must be implemented in advance.
+
+Compose responsibilities rather than infrastructure technologies.
+
+Potential independent contributions include:
+
+- Source acquisition.
+- Application artifact production.
+- Application availability.
+- Initial state preparation.
+- Device availability.
+- Diagnostics.
+- Resource acquisition and release.
+
+A provider may fulfill one or several responsibilities.
+
+There is no mandatory universal build/deploy/install/configure
+sequence.
+
+Docker, Dagger, Kubernetes, native processes, remote infrastructure,
+and existing applications are possible implementations.
+
+Interaction platforms such as Playwright and Appium are independent
+of infrastructure selection.
+
+Do not introduce a universal Runtime interface or reproduce a
+container manipulation API as a generic infrastructure contract.
+
+Vendor SDK objects and mutable runtime handles remain private to
+their implementations.
+
+Compose explicit dependencies through compatible output and input
+contracts. A minimal dependency model may coordinate acquisition
+and release where required by concrete service compositions.
+
+Do not introduce a general-purpose workflow engine.
+
+## 9. Evidence Aggregation
+
+Evidence aggregation organizes independently produced data.
+It is not observation, verification, execution, or interpretation.
+
+### Data Contract Invariant
+
+Every aggregated data product must declare a reliable data contract.
+
+Structured data requires a defined, versioned, independently
+decodable serialized representation.
+
+Native artifacts require an identifiable format and sufficient
+compatibility information for selecting a suitable reader.
+
+An arbitrary classification string is not a data contract.
+A TypeScript type alone is not a persisted schema.
+
+### EvidenceCollection
+
+The intended evidence aggregation abstraction is a collection of
+independently produced data references correlated through execution
+identity and scope.
+
+The manifest is its serialized representation and the integration
+boundary for consumers.
+
+It describes:
+
+- Suite execution and run identities.
+- Related execution scopes.
+- Available data products.
+- Data contracts and native formats.
+- Portable artifact references.
+- Relevant availability and completion information.
+
+The collection does not own the contents or semantics of every
+referenced data product.
+
+### Contribution Patterns
+
+Native artifacts:
+Producers write into allocated scoped destinations and return
+contract-aware artifact references.
+
+Domain values:
+Operations return meaningful outcomes that can be serialized at
+natural lifecycle boundaries.
+
+Progressive data:
+Producers may write independently scoped logs or structured
+streams. Structured records have declared schemas and readable
+framing. Their availability must distinguish ongoing production
+from completion or interruption.
+
+Pure domain functions do not receive evidence-writing dependencies.
+
+Do not introduce pervasive recording callbacks or a universal
+event stream.
+
+### Ownership
+
+| Responsibility | Owner |
+|---|---|
+| Execution identity and scope allocation | Host |
+| Native data acquisition and writing | Producer |
+| Semantic execution values | Owning domain |
+| Serialization and persistence | Evidence persistence boundary |
+| Correlation and discovery | EvidenceCollection |
+| Interpretation | Consumer |
+
+Maintain one owner of identity and directory allocation.
+
+Do not erase previously collected evidence because a later
+operation fails.
+
+Do not automatically persist secrets or unrelated plugin settings.
+
+### Consumers
+
+Mesh reporting is one consumer of collected execution data.
+
+Operational debugging, infrastructure diagnostics, accessibility,
+performance, and UX evaluation are additional possible consumers.
+
+Consumers must be able to discover and interpret compatible data
+without executing the original journey.
+
+Reports are derived views, not canonical evidence storage.
+
+Do not introduce consumer-specific evaluation semantics into Mesh.
+
+## 10. Architectural Evolution
+
+Introduce abstractions when their semantics are established by
+concrete composition requirements.
+
+A public contract should state a meaningful responsibility and have
+an identifiable consumer.
+
+Keep internal operations composable without exposing every operation
+as a public plugin.
+
+When a responsibility changes ownership, remove its obsolete
+representations from the previous owner. Retain neither duplicate
+domain knowledge nor unnecessary compatibility layers.
+
+Audit changes to shared contracts across live execution,
+materialisation, replay, plugins, and existing consumers.
+
+Preserve structural purity and runtime capability separation.
+
+Mechanical dependency checks and focused invariant checks protect
+architectural boundaries.
+
+Behavioral verification is primarily expressed through executable
+Mesh YAML scenarios.
+
+Detailed instructions for a feature belong in its implementation
+specification, not this architecture reference.
+
+## 11. Architectural Non-goals
+
+Mesh does not implement:
+
+- A universal infrastructure or container API.
+- A general-purpose workflow engine.
+- A universal application domain model.
+- A universal evidence payload or event hierarchy.
+- A central event bus for domain implementation details.
+- A generic evaluator for UX or infrastructure quality.
+- A speculative framework for every anticipated extension.
+- A mandatory architecture-refinement phase before feature delivery.
+
+The measure of architectural quality is the ability to introduce
+new capabilities without changing unrelated domain semantics.

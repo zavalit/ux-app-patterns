@@ -156,7 +156,27 @@ type ConfiguredExecutor = Readonly<{
   checks: Readonly<Record<string, BoundExecutorCheck>>;
 }>;
 
+export type SuiteExecutionId = string;
+export type RunId = string;
+export type ExecutionPhase = "execute" | "materialise" | "replay";
+export type ExecutionScopeId = string;
+
+export type ExecutionScope = Readonly<{
+  id: ExecutionScopeId;
+  suiteExecution: SuiteExecutionId;
+  runId: RunId;
+  phase: ExecutionPhase;
+  directory: ArtifactDirectory;
+}>;
+
+export type ScopedRunOptions = JourneyRunOptions &
+  Readonly<{
+    scope?: ExecutionScope;
+  }>;
+
 export type Run = Readonly<{
+  id: RunId;
+  suiteExecution: SuiteExecutionId;
   test: string;
   journey: string;
   caseId?: string;
@@ -164,16 +184,26 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  execute(
-    options?: JourneyRunOptions,
-  ): Promise<SessionResult<ExecutionOutcome>>;
+  /** Allocates one unique execution scope for `phase` before beginning its operation. */
+  allocateScope(
+    phase: ExecutionPhase,
+    override?: ArtifactDirectory,
+  ): ExecutionScope;
+  execute(options?: ScopedRunOptions): Promise<SessionResult<ExecutionOutcome>>;
   materialise(
-    options?: JourneyRunOptions,
+    options?: ScopedRunOptions,
   ): Promise<SessionResult<MaterialiseOutcome>>;
   verify(
     materialisation: Materialisation,
-    options?: JourneyRunOptions,
+    options?: ScopedRunOptions,
   ): Promise<SessionResult<MaterialisationOutcome>>;
+}>;
+
+export type LoadedSuite = Readonly<{
+  executionId: SuiteExecutionId;
+  rootDir: string;
+  manifestPath: string;
+  runs: readonly Run[];
 }>;
 
 export type LoadSuiteOptions = Readonly<{
@@ -320,18 +350,16 @@ export function loadSuite(
   file: string,
   registry: Registry,
   options?: LoadSuiteOptions,
-): readonly Run[] {
+): LoadedSuite {
   const baseArtifactsDir = options?.artifactsDir
     ? resolvePath(options.artifactsDir)
     : resolvePath(process.cwd(), ".mesh", "runs");
-  const invocationRoot = resolvePath(baseArtifactsDir, newInvocationId());
-  const allocateRunRoot = (
+  const executionId: SuiteExecutionId = newInvocationId();
+  const invocationRoot = resolvePath(baseArtifactsDir, executionId);
+  const manifestPath = resolvePath(invocationRoot, "manifest.json");
+  const allocateRunId = (
     run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
-  ): string =>
-    resolvePath(
-      invocationRoot,
-      `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`,
-    );
+  ): RunId => `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`;
   const suite = new Section(
     parse(interpolate(readFileSync(file, "utf8"))),
     "suite",
@@ -532,49 +560,95 @@ export function loadSuite(
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
         };
-        const runRoot = allocateRunRoot(meta);
-        const phaseCounts = new Map<string, number>();
-        const resolveRunOptions = (
-          phase: "execute" | "materialise" | "replay",
-          override?: JourneyRunOptions,
-        ): JourneyRunOptions => {
-          if (override?.artifacts) return override;
+        const runId = allocateRunId(meta);
+        const runRoot = resolvePath(invocationRoot, runId);
+        const phaseCounts = new Map<ExecutionPhase, number>();
+        const allocatedScopes = new Map<ExecutionScopeId, ExecutionScope>();
+        const consumedScopes = new Set<ExecutionScopeId>();
+        const allocateScope = (
+          phase: ExecutionPhase,
+          override?: ArtifactDirectory,
+        ): ExecutionScope => {
           const count = (phaseCounts.get(phase) ?? 0) + 1;
           phaseCounts.set(phase, count);
           const dirName = count === 1 ? phase : `${phase}-${count}`;
-          const artifacts: ArtifactDirectory = {
+          const scopeId: ExecutionScopeId = `${runId}/${dirName}`;
+          const directory: ArtifactDirectory = override ?? {
             path: resolvePath(runRoot, dirName),
           };
-          return { artifacts };
+          const scope: ExecutionScope = Object.freeze({
+            id: scopeId,
+            suiteExecution: executionId,
+            runId,
+            phase,
+            directory: Object.freeze({ path: directory.path }),
+          });
+          allocatedScopes.set(scopeId, scope);
+          return scope;
+        };
+        const resolveScope = (
+          phase: ExecutionPhase,
+          runOptions?: ScopedRunOptions,
+        ): ExecutionScope => {
+          if (runOptions?.scope !== undefined) {
+            if (runOptions.artifacts !== undefined)
+              throw new Error(
+                "Provide either a pre-allocated scope or an artifacts directory, not both",
+              );
+            const { scope } = runOptions;
+            if (allocatedScopes.get(scope.id) !== scope)
+              throw new Error(
+                `Execution scope ${scope.id} was not allocated by run ${runId}`,
+              );
+            if (scope.phase !== phase)
+              throw new Error(
+                `Execution scope ${scope.id} has phase ${scope.phase}, expected ${phase}`,
+              );
+            if (consumedScopes.has(scope.id))
+              throw new Error(
+                `Execution scope ${scope.id} has already been executed`,
+              );
+            consumedScopes.add(scope.id);
+            return scope;
+          }
+          const scope = allocateScope(phase, runOptions?.artifacts);
+          consumedScopes.add(scope.id);
+          return scope;
         };
         runs.push({
+          id: runId,
+          suiteExecution: executionId,
           ...meta,
           checks: boundChecks.map(({ id }) => id),
-          execute: (runOptions) =>
-            executor.withSession(
+          allocateScope,
+          execute: async (runOptions) => {
+            const scope = resolveScope("execute", runOptions);
+            return executor.withSession(
               item.entry,
               (session) => item.execute(session),
               {
                 ...(item.trackTargets
                   ? { trackTargets: item.trackTargets }
                   : {}),
-                ...resolveRunOptions("execute", runOptions),
+                artifacts: scope.directory,
               },
-            ),
-          materialise: (runOptions) =>
-            executor.withSession(
+            );
+          },
+          materialise: async (runOptions) => {
+            const scope = resolveScope("materialise", runOptions);
+            return executor.withSession(
               item.entry,
               (session) => item.materialise(session),
-              resolveRunOptions("materialise", runOptions),
-            ),
-          verify: (materialisation, runOptions) => {
+              { artifacts: scope.directory },
+            );
+          },
+          verify: async (materialisation, runOptions) => {
+            const scope = resolveScope("replay", runOptions);
             if (materialisation.entry !== item.entry)
               throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(
-              executor,
-              materialisation,
-              resolveRunOptions("replay", runOptions),
-            );
+            return executeMaterialisation(executor, materialisation, {
+              artifacts: scope.directory,
+            });
           },
         });
       }
@@ -582,5 +656,10 @@ export function loadSuite(
     testSection.end();
   }
   suite.end();
-  return runs;
+  return {
+    executionId,
+    rootDir: invocationRoot,
+    manifestPath,
+    runs,
+  };
 }

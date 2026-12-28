@@ -13,12 +13,24 @@ import {
 } from "@ux-app-patterns/execution-model";
 import {
   emptyRunReport,
+  encodeLiveExecutionNotStarted,
+  encodeLiveExecutionOutcome,
+  encodeMaterialiseNotStarted,
+  encodeMaterialiseOutcome,
+  encodeReplayNotStarted,
+  encodeReplayOutcome,
   failedRunReport,
   loadSuite,
+  openEvidenceStore,
+  runIdentityOf,
   summarizeExecution,
   summarizeMaterialisation,
   summarizeReplay,
   withReplay,
+  type EvidenceStore,
+  type ExecutionScope,
+  type LoadedSuite,
+  type PersistedOutcome,
   type Registry,
   type Run,
   type RunReport,
@@ -140,6 +152,13 @@ type PerformOptions = Readonly<{
   replay: boolean;
   outDir: string;
   report?: string;
+  evidence?: Pick<LoadedSuite, "executionId" | "rootDir" | "manifestPath">;
+}>;
+
+type PlannedRunScopes = Readonly<{
+  execute?: ExecutionScope;
+  materialise?: ExecutionScope;
+  replay?: ExecutionScope;
 }>;
 
 function printStep(step: ExecutionStep) {
@@ -173,14 +192,41 @@ function printFailedStep(failedStep?: FailedStep) {
     );
 }
 
+function formatArtifactMeta(artifact: ArtifactRef): string {
+  const producer = artifact.producer
+    ? ` · ${artifact.producer.name}${artifact.producer.version ? ` ${artifact.producer.version}` : ""}`
+    : "";
+  return `[${artifact.contract}${producer}]`;
+}
+
 function printArtifacts(
   artifacts: readonly ArtifactRef[],
   lifecycleErrors?: readonly string[],
 ) {
   for (const artifact of artifacts)
-    console.log(`   artifact: ${artifact.path}`);
+    console.log(
+      `   artifact ${formatArtifactMeta(artifact)}: ${artifact.path}`,
+    );
   for (const error of lifecycleErrors ?? [])
     console.log(`   lifecycle error: ${error}`);
+}
+
+function recordScopeEvidence(
+  store: EvidenceStore | undefined,
+  scope: ExecutionScope | undefined,
+  outcome: PersistedOutcome,
+  artifacts: readonly ArtifactRef[] = [],
+) {
+  if (!store || !scope) return;
+  const outcomeSaved = store.persistOutcome(scope, outcome);
+  const artifactsSaved = artifacts.length
+    ? store.recordArtifacts(scope, artifacts)
+    : { ok: true as const };
+  if (outcomeSaved.ok && artifactsSaved.ok) store.completeScope(scope);
+  else store.interruptScope(scope);
+  if (!outcomeSaved.ok) console.log(`   evidence error: ${outcomeSaved.error}`);
+  if (!artifactsSaved.ok)
+    console.log(`   evidence error: ${artifactsSaved.error}`);
 }
 
 function printVerdict(findings: readonly string[], okMessage: string) {
@@ -193,14 +239,40 @@ type RunResult = Readonly<{
   report: RunReport;
 }>;
 
-/** Performs one run and delegates report construction to host's self-contained RunReport model. */
+/** Performs one run, persisting scoped evidence automatically and building its RunReport. */
 async function performRun(
   run: Run,
   header: string,
   { materialise, replay, outDir }: PerformOptions,
+  planned: PlannedRunScopes,
+  store?: EvidenceStore,
 ): Promise<RunResult> {
+  const runIdentity = runIdentityOf(run);
+
   if (!materialise && !replay) {
-    const session = await run.execute();
+    const scope = planned.execute;
+    if (store && scope) store.beginScope(scope);
+    let session;
+    try {
+      session = await run.execute(scope ? { scope } : undefined);
+    } catch (error) {
+      if (scope)
+        recordScopeEvidence(
+          store,
+          scope,
+          encodeLiveExecutionNotStarted(scope, runIdentity, error),
+        );
+      const report = failedRunReport(run, error);
+      console.log(`✗ ${report.error}`);
+      return { problem: `${header}: ${report.error}`, report };
+    }
+    if (scope)
+      recordScopeEvidence(
+        store,
+        scope,
+        encodeLiveExecutionOutcome(scope, runIdentity, session),
+        session.artifacts,
+      );
     const report = summarizeExecution(run, session);
     if (session.kind === "failed") {
       printArtifacts(session.artifacts, session.lifecycleErrors);
@@ -233,9 +305,35 @@ async function performRun(
   const artifactPath = resolve(outDir, artifactFileName(run));
   let baseReport: RunReport = emptyRunReport(run);
   if (materialise) {
-    const session = await run.materialise();
+    const matScope = planned.materialise;
+    if (store && matScope) store.beginScope(matScope);
+    let session;
+    try {
+      session = await run.materialise(
+        matScope ? { scope: matScope } : undefined,
+      );
+    } catch (error) {
+      if (matScope)
+        recordScopeEvidence(
+          store,
+          matScope,
+          encodeMaterialiseNotStarted(matScope, runIdentity, error),
+        );
+      if (store && planned.replay) store.skipScope(planned.replay);
+      const report = failedRunReport(run, error);
+      console.log(`✗ ${report.error}`);
+      return { problem: `${header}: ${report.error}`, report };
+    }
     baseReport = summarizeMaterialisation(run, session);
     if (session.kind === "failed") {
+      if (matScope)
+        recordScopeEvidence(
+          store,
+          matScope,
+          encodeMaterialiseOutcome(matScope, runIdentity, session),
+          session.artifacts,
+        );
+      if (store && planned.replay) store.skipScope(planned.replay);
       printArtifacts(session.artifacts, session.lifecycleErrors);
       console.log(`✗ ${session.error.message}`);
       return {
@@ -247,6 +345,14 @@ async function performRun(
     for (const step of outcome.steps) printStep(step);
     switch (outcome.kind) {
       case "failed":
+        if (matScope)
+          recordScopeEvidence(
+            store,
+            matScope,
+            encodeMaterialiseOutcome(matScope, runIdentity, session),
+            session.artifacts,
+          );
+        if (store && planned.replay) store.skipScope(planned.replay);
         printFailedStep(outcome.failedStep);
         printArtifacts(session.artifacts, session.lifecycleErrors);
         console.log(`✗ ${outcome.error.message}`);
@@ -258,11 +364,30 @@ async function performRun(
         try {
           writeJson(artifactPath, outcome.materialisation);
         } catch (error) {
+          if (matScope)
+            recordScopeEvidence(
+              store,
+              matScope,
+              encodeMaterialiseOutcome(matScope, runIdentity, session, {
+                operationalError: error,
+              }),
+              session.artifacts,
+            );
+          if (store && planned.replay) store.skipScope(planned.replay);
           const report = failedRunReport(run, error, baseReport);
           printArtifacts(session.artifacts, session.lifecycleErrors);
           console.log(`✗ ${report.error}`);
           return { problem: `${header}: ${report.error}`, report };
         }
+        if (matScope)
+          recordScopeEvidence(
+            store,
+            matScope,
+            encodeMaterialiseOutcome(matScope, runIdentity, session, {
+              materialisationPath: artifactPath,
+            }),
+            session.artifacts,
+          );
         baseReport = { ...baseReport, materialisationPath: artifactPath };
         console.log(`Materialised ${artifactPath}`);
         printArtifacts(session.artifacts, session.lifecycleErrors);
@@ -273,14 +398,29 @@ async function performRun(
   }
   if (!replay) return { report: baseReport };
 
+  const replayScope = planned.replay;
+  if (store && replayScope) store.beginScope(replayScope);
   try {
     if (!existsSync(artifactPath))
       throw new Error(
         `Materialisation artifact not found: ${artifactPath}. Run with --materialise first (or --materialise --replay).`,
       );
+    const materialisation = JSON.parse(
+      readFileSync(artifactPath, "utf8"),
+    ) as Materialisation;
     const session = await run.verify(
-      JSON.parse(readFileSync(artifactPath, "utf8")) as Materialisation,
+      materialisation,
+      replayScope ? { scope: replayScope } : undefined,
     );
+    if (replayScope)
+      recordScopeEvidence(
+        store,
+        replayScope,
+        encodeReplayOutcome(replayScope, runIdentity, session, {
+          materialisationPath: artifactPath,
+        }),
+        session.artifacts,
+      );
     const replayed = summarizeReplay(run, session, artifactPath);
     const report = withReplay(baseReport, replayed);
     if (session.kind === "failed") {
@@ -310,13 +450,19 @@ async function performRun(
         return assertNever(outcome, "Unexpected replay outcome");
     }
   } catch (error) {
+    if (replayScope)
+      recordScopeEvidence(
+        store,
+        replayScope,
+        encodeReplayNotStarted(replayScope, runIdentity, error, artifactPath),
+      );
     const report = failedRunReport(run, error, baseReport);
     console.log(`✗ ${report.error}`);
     return { problem: `${header}: ${report.error}`, report };
   }
 }
 
-/** Performs every run, then rejects if any could not be completed or a check has a finding or never ran. */
+/** Performs every run, automatically aggregates evidence, then rejects if any run failed. */
 export async function performRuns(
   runs: readonly Run[],
   options: PerformOptions,
@@ -324,19 +470,51 @@ export async function performRuns(
   const problems: string[] = [];
   const reported: RunReport[] = [];
 
-  for (const run of runs) {
-    const header = formatRunHeader(run);
-    console.log(`\n── ${header}`);
-    let result: RunResult;
-    try {
-      result = await performRun(run, header, options);
-    } catch (error) {
-      const report = failedRunReport(run, error);
-      console.log(`✗ ${report.error}`);
-      result = { problem: `${header}: ${report.error}`, report };
+  const plannedByRun: PlannedRunScopes[] = runs.map((run) => {
+    if (!options.evidence) return {};
+    if (!options.materialise && !options.replay)
+      return { execute: run.allocateScope("execute") };
+    return {
+      ...(options.materialise && {
+        materialise: run.allocateScope("materialise"),
+      }),
+      ...(options.replay && { replay: run.allocateScope("replay") }),
+    };
+  });
+
+  const plannedScopeIds = plannedByRun.flatMap((plan) => [
+    ...(plan.execute ? [plan.execute.id] : []),
+    ...(plan.materialise ? [plan.materialise.id] : []),
+    ...(plan.replay ? [plan.replay.id] : []),
+  ]);
+
+  const store = options.evidence
+    ? openEvidenceStore(options.evidence, plannedScopeIds)
+    : undefined;
+
+  try {
+    for (let i = 0; i < runs.length; i++) {
+      const run = runs[i]!;
+      const planned = plannedByRun[i]!;
+      const header = formatRunHeader(run);
+      console.log(`\n── ${header}`);
+      let result: RunResult;
+      try {
+        result = await performRun(run, header, options, planned, store);
+      } catch (error) {
+        const report = failedRunReport(run, error);
+        console.log(`✗ ${report.error}`);
+        result = { problem: `${header}: ${report.error}`, report };
+      }
+      reported.push(result.report);
+      if (result.problem) problems.push(result.problem);
     }
-    reported.push(result.report);
-    if (result.problem) problems.push(result.problem);
+  } finally {
+    if (store) {
+      const finalized = store.finalize();
+      if (!finalized.ok) console.log(`\nEvidence error: ${finalized.error}`);
+      console.log(`\nEvidence manifest: ${store.manifestPath}`);
+    }
   }
 
   if (options.report) writeJson(options.report, reported);
@@ -371,17 +549,15 @@ export async function runCli(
     }
 
     const registry = await loadRegistry(options.plugins, cwd);
-    const allRuns = loadSuite(
-      suitePath,
-      registry,
-      options.artifactsDir !== undefined
-        ? { artifactsDir: resolve(cwd, options.artifactsDir) }
-        : undefined,
-    );
-    const runs = filterRuns(allRuns, options);
+    const suite = loadSuite(suitePath, registry, {
+      artifactsDir: resolve(cwd, options.artifactsDir ?? ".mesh/runs"),
+    });
+    const runs = filterRuns(suite.runs, options);
 
     if (!runs.length) {
-      const available = [...new Set(allRuns.map((run) => run.test))].join(", ");
+      const available = [...new Set(suite.runs.map((run) => run.test))].join(
+        ", ",
+      );
       throw new Error(
         `No runs matched the given filters. Available tests: ${available || "none"}`,
       );
@@ -396,6 +572,7 @@ export async function runCli(
       materialise: options.materialise,
       replay: options.replay,
       outDir: resolve(cwd, options.outDir),
+      evidence: suite,
       ...(options.report !== undefined && {
         report: resolve(cwd, options.report),
       }),

@@ -1,6 +1,7 @@
 // Black-box Web executor backed by Playwright: never injects scripts or globals into the page.
 // Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only.
 import { chromium } from "@playwright/test";
+import playwrightPackage from "@playwright/test/package.json" with { type: "json" };
 import type {
   ArtifactRef,
   CheckResult,
@@ -18,6 +19,7 @@ import { ActivationTracker } from "./activation.ts";
 import { observeAttempt } from "./attempt.ts";
 import {
   playwrightContract,
+  playwrightTraceContract,
   type PlaywrightObserver,
   type PlaywrightObserverPlatform,
   type PlaywrightPlatform,
@@ -158,7 +160,15 @@ export const playwrightExecutor = (
             label: "trace export",
             run: async () => {
               await browserContext.tracing.stop({ path: tracePath });
-              artifacts.push({ path: tracePath });
+              artifacts.push({
+                path: tracePath,
+                contract: playwrightTraceContract,
+                mediaType: "application/zip",
+                producer: {
+                  name: playwrightPackage.name,
+                  version: playwrightPackage.version,
+                },
+              });
             },
           });
         }

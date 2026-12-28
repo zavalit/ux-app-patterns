@@ -14,6 +14,7 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
   "executor-playwright": [
     "@ux-app-patterns/execution-model",
     "@playwright/test",
+    "@playwright/test/package.json",
     "yaml",
   ],
   "model-ujg": ["@ux-app-patterns/execution-model", "yaml"],
@@ -467,6 +468,27 @@ test("execution-model never introduces platform UX focus queries or UJG ontology
       violations.push(`${relative} exposes platform focus query`);
     if (/@ux-app-patterns\/model-ujg/.test(source))
       violations.push(`${relative} references model-ujg`);
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("model-ujg, runner, and focus remain independent of evidence collection and manifest persistence", () => {
+  const violations: string[] = [];
+  for (const pkg of ["model-ujg", "runner", "focus"]) {
+    const srcDir = path.join(packagesDir, pkg, "src");
+    if (!existsSync(srcDir)) continue;
+    for (const file of tsFilesOf(srcDir)) {
+      const relative = path.relative(packagesDir, file);
+      const source = readFileSync(file, "utf8");
+      if (
+        /\b(?:EvidenceCollection|EvidenceStore|openEvidenceStore|manifest\.json)\b/.test(
+          source,
+        )
+      )
+        violations.push(
+          `${relative} references evidence aggregation internals`,
+        );
+    }
   }
   assert.deepEqual(violations, []);
 });
