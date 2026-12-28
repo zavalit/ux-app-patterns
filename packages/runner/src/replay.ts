@@ -5,6 +5,7 @@ import {
   holds,
   holdsAll,
   Missing,
+  type AttemptResult,
   type CanonicalFailure,
   type CheckResult,
   type DeclaredCheck,
@@ -15,13 +16,14 @@ import {
   type Materialisation,
   type MaterialisationResult,
   type PerformedAction,
+  type PhysicalStep,
   type RecordedInteraction,
   type RelationshipMaterialisation,
   type Session,
   type TakenStep,
   type View,
 } from "@ux-app-patterns/execution-model";
-import { attemptOutcomeOf, authorizeContinuation } from "./continuation.ts";
+import { authorizeContinuation } from "./continuation.ts";
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -166,13 +168,13 @@ async function confirmExpectations(
   return (await session.read((view) => holdsAll(view, expectations))) === true;
 }
 
-async function replayInteraction(
+type FailedAttempt = Extract<AttemptResult, { kind: "failed" }>;
+
+async function verifyUniqueTargets(
   session: Session,
-  interaction: RecordedInteraction,
-  stepIndex: number,
-  record: (performed: PerformedAction) => void,
-) {
-  for (const step of interaction.steps) {
+  steps: readonly PhysicalStep[],
+): Promise<void> {
+  for (const step of steps) {
     if (step.target !== undefined) {
       const target = step.target;
       await awaitRead(session, async (view) => {
@@ -182,7 +184,6 @@ async function replayInteraction(
       });
     }
   }
-  await session.replay(interaction.steps, stepIndex, record);
 }
 
 /**
@@ -245,49 +246,66 @@ export async function executeMaterialisation(
                 ? item.effect.expectations
                 : []),
             ]);
-          const runWith = async (interaction?: RecordedInteraction) => {
+          const runWith = async (
+            interaction?: RecordedInteraction,
+          ): Promise<FailedAttempt | undefined> => {
+            let attemptFailure: FailedAttempt | undefined;
             const perform = async () => {
-              if (interaction)
-                await replayInteraction(
-                  session,
-                  interaction,
-                  stepIndex,
-                  (action) => performed.push(action),
-                );
+              if (!interaction) return;
+              await verifyUniqueTargets(session, interaction.steps);
+              const result = await session.perform(interaction.steps, {
+                stepIndex,
+              });
+              performed.push(...result.performed);
+              if (result.kind === "failed") {
+                attemptFailure = result;
+                throw new Error(result.message, { cause: result.cause });
+              }
             };
-            if (item.temporary) await during(session, perform, see);
-            else {
-              await perform();
-              await awaitRead(session, see);
+            try {
+              if (item.temporary) await during(session, perform, see);
+              else {
+                await perform();
+                await awaitRead(session, see);
+              }
+              return undefined;
+            } catch (error) {
+              if (attemptFailure) return attemptFailure;
+              throw error;
             }
           };
 
-          try {
-            await runWith(item.interaction);
-          } catch (canonicalError) {
-            if (!item.fallback) throw canonicalError;
-            const message = messageOf(canonicalError);
+          const failedAttempt = await runWith(item.interaction);
+          if (failedAttempt) {
+            if (!item.fallback)
+              throw new Error(failedAttempt.message, {
+                cause: failedAttempt.cause,
+              });
             const auth = await authorizeContinuation(
-              attemptOutcomeOf(canonicalError),
+              failedAttempt.outcome,
               () => confirmExpectations(session, item.before),
             );
             if (auth.kind === "refused")
               throw new Error(
-                `Canonical interaction failed (${message}); fallback refused: ${auth.reason}`,
-                { cause: canonicalError },
+                `Canonical interaction failed (${failedAttempt.message}); fallback refused: ${auth.reason}`,
+                { cause: failedAttempt.cause },
               );
             try {
-              await runWith(item.fallback);
+              const fallbackFailure = await runWith(item.fallback);
+              if (fallbackFailure)
+                throw new Error(fallbackFailure.message, {
+                  cause: fallbackFailure.cause,
+                });
             } catch (fallbackError) {
               throw new Error(
-                `Canonical interaction failed (${message}); fallback failed: ${messageOf(fallbackError)}`,
+                `Canonical interaction failed (${failedAttempt.message}); fallback failed: ${messageOf(fallbackError)}`,
                 { cause: fallbackError },
               );
             }
             canonicalFailure = {
               stepIndex,
               relationship: item.relationship,
-              message,
+              message: failedAttempt.message,
             };
             canonicalFailures.push(canonicalFailure);
           }

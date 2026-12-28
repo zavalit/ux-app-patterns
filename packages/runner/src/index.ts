@@ -1,7 +1,5 @@
 export {
-  attemptOutcomeOf,
   authorizeContinuation,
-  continuationGate,
   type ContinuationAuthorization,
   type ContinuationGate,
 } from "./continuation.ts";

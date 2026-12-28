@@ -24,7 +24,7 @@ import type {
   TakenStep,
 } from "@ux-app-patterns/execution-model";
 import {
-  continuationGate,
+  authorizeContinuation,
   executeMaterialisation,
 } from "@ux-app-patterns/runner";
 import { parse } from "yaml";
@@ -395,7 +395,7 @@ export function loadSuite(file: string, registry: Registry): readonly Run[] {
         select,
         resolver: { plugin: resolverPlugin, options: resolverOptions },
         checks: boundChecks,
-        continuation: continuationGate,
+        continuation: authorizeContinuation,
         ...(transitionValues && { transitionValues }),
       });
 

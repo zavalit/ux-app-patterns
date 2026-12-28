@@ -323,6 +323,19 @@ async function describeElement(
   return readSnapshot(snapshot);
 }
 
+/** Reads an element's accessible role and name for diagnostics, returning empty on browser lifecycle interruptions. */
+export async function describeLocator(
+  locator: PlaywrightLocator,
+): Promise<Description> {
+  try {
+    const snapshot = await locator.ariaSnapshot({ timeout: 500 });
+    return readSnapshot(snapshot);
+  } catch (error) {
+    if (!isInterrupted(error)) throw error;
+    return {};
+  }
+}
+
 /** Black-box View implementation using portable locators and disposed out-of-band handles. */
 export class Look implements View {
   private readonly page: Page;

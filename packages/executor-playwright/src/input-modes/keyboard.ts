@@ -1,10 +1,9 @@
 // Isolated `keyboard` input mode: it presses the keys and types the text that a materialiser names, and checks the focus.
 // It does not know what a key means.
-// Zero continuation logic and zero Expectation evaluation: exposes pure derive(), recover(), and replay().
+// Zero continuation logic and zero Expectation evaluation: exposes derive, recover, and step execution.
 import type { ElementHandle, Page } from "@playwright/test";
 import {
   assertNever,
-  type Description,
   type Locator,
   type PerformedAction,
   type PhysicalStep,
@@ -13,17 +12,11 @@ import type { AttemptChannel } from "../attempt.ts";
 import type { PlaywrightKeyboardStep } from "../contract.ts";
 import {
   acquireUniqueElement,
-  isInterrupted,
-  readSnapshot,
+  describeLocator,
   withUniqueElement,
 } from "../locators.ts";
 import { createKeyboardProbe } from "./keyboard-probe.ts";
-import {
-  editText,
-  sendAttempt,
-  type DriverContext,
-  type InputModeDriver,
-} from "./types.ts";
+import { editText, type DriverContext, type InputModeDriver } from "./types.ts";
 
 async function isFocused(
   element: ElementHandle<HTMLElement>,
@@ -67,17 +60,7 @@ async function activeHandle(
   return element;
 }
 
-async function describeFocused(page: Page): Promise<Description> {
-  try {
-    const snapshot = await page
-      .locator(":focus")
-      .ariaSnapshot({ timeout: 500 });
-    return readSnapshot(snapshot);
-  } catch (error) {
-    if (!isInterrupted(error)) throw error;
-    return {};
-  }
-}
+const describeFocused = (page: Page) => describeLocator(page.locator(":focus"));
 
 async function trackFocusedOrTarget(
   context: DriverContext,
@@ -148,13 +131,12 @@ export function keyboardStepOf({
   }
 }
 
-async function replayKeyboardStep(
+async function performKeyboardStep(
   context: DriverContext,
   step: PlaywrightKeyboardStep,
   stepIndex: number | undefined,
   attempt: AttemptChannel,
-  record?: (performed: PerformedAction) => void | Promise<void>,
-): Promise<void> {
+): Promise<PerformedAction> {
   const { page, adapters } = context;
   const { kind, target } = step;
   const atTarget = async (
@@ -170,36 +152,34 @@ async function replayKeyboardStep(
       if (focus === "moves") {
         await atTarget(async (handle) => {
           const before = handle && (await isFocused(handle));
-          await sendAttempt(attempt, "move", press);
+          await attempt.send("move", press);
           if (handle) await requireFocus(handle);
           if (before) throw new Error("Focus did not move");
         });
-        await record?.({
+        return {
           kind,
           detail: key,
           ...(await describeFocused(page)),
-        });
-        return;
+        };
       }
       await trackFocusedOrTarget(context, stepIndex, target);
-      const at = record && (await describeFocused(page));
+      const at = await describeFocused(page);
       await atTarget(async (handle) => {
         if (handle && focus === "at") await requireFocus(handle);
-        await sendAttempt(attempt, "press", press);
+        await attempt.send("press", press);
         if (handle && chooses !== undefined)
           await requireChosen(handle, chooses);
       });
-      await record?.({
+      return {
         kind,
         detail: key,
         ...at,
         ...(chooses !== undefined && { value: chooses }),
-      });
-      return;
+      };
     }
     case "type": {
       const { text } = step.params;
-      const at = record && (await describeFocused(page));
+      const at = await describeFocused(page);
       await atTarget(async (handle) => {
         const element =
           handle ??
@@ -207,15 +187,12 @@ async function replayKeyboardStep(
         if (!element)
           throw new Error("The object does not have keyboard focus");
         try {
-          await sendAttempt(attempt, "mutate", () =>
-            editText(page, element, text),
-          );
+          await attempt.send("mutate", () => editText(page, element, text));
         } finally {
           if (!handle) await element.dispose().catch(() => {});
         }
       });
-      await record?.({ kind, value: text, ...at });
-      return;
+      return { kind, value: text, ...at };
     }
     default:
       return assertNever(step, "Unexpected keyboard step");
@@ -226,7 +203,7 @@ export const keyboardInputMode: InputModeDriver = {
   id: "keyboard",
   supportsMaterialisers: true,
 
-  async derive(_context, materialisation, target, intent) {
+  async deriveWithMaterialiser(_context, materialisation, target, intent) {
     const { canonical, recognition, state } = materialisation;
     const recognized = await recognition.recognizeTarget(target.locators);
     const start = canonical.startAfter(state.lastEnd, recognized.structure);
@@ -268,9 +245,16 @@ export const keyboardInputMode: InputModeDriver = {
     });
   },
 
-  async replay(context, steps, stepIndex, attempt, record) {
-    for (const step of steps.map(keyboardStepOf)) {
-      await replayKeyboardStep(context, step, stepIndex, attempt, record);
-    }
+  validateSteps(steps) {
+    steps.forEach(keyboardStepOf);
+  },
+
+  performStep(context, rawStep, stepIndex, attempt) {
+    return performKeyboardStep(
+      context,
+      keyboardStepOf(rawStep),
+      stepIndex,
+      attempt,
+    );
   },
 };

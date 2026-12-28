@@ -8,14 +8,11 @@ export type InteractionIntent =
   | Readonly<{ kind: "activate" }>
   | Readonly<{ kind: "mutate"; value: string }>;
 
-export type InteractionTarget = Description &
-  Readonly<{
-    locators: readonly Locator[];
-    /** Step index when the executor tracks out-of-band check targets during live runs. */
-    stepIndex?: number;
-    /** This interaction leaves what an earlier one opened. */
-    returns?: true;
-  }>;
+export type InteractionTarget = Readonly<{
+  locators: readonly Locator[];
+  /** This interaction leaves what an earlier one opened. */
+  returns?: true;
+}>;
 
 /** Modality-owned description of one physical action performed, for traces and diagnostics. */
 export type PerformedAction = Description &
@@ -26,7 +23,7 @@ export type PerformedAction = Description &
   }>;
 
 /**
- * One recorded physical step in a Materialisation.
+ * One physical step executed by a Session and recorded in a Materialisation.
  * Intermediate moves omit `target`; only the final move (or activation when 0 moves)
  * carries the modeled target locator, failing closed if it does not resolve uniquely.
  */
@@ -36,29 +33,29 @@ export type PhysicalStep = Readonly<{
   params?: Readonly<Record<string, unknown>>;
 }>;
 
-export type InteractionEvent = Readonly<{
-  performed: PerformedAction;
-  step?: PhysicalStep;
-}>;
-
 /** What an executor observed of the application during a failed interaction attempt. */
 export type AttemptOutcome =
   | Readonly<{ kind: "unchanged" }>
   | Readonly<{ kind: "uncertain"; reason: string }>;
 
-/** Thrown by a Session when an interaction or replay fails with an observed AttemptOutcome. */
-export class AttemptError extends Error {
-  override readonly name = "AttemptError";
-  readonly outcome: AttemptOutcome;
-  constructor(
-    message: string,
-    outcome: AttemptOutcome,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.outcome = outcome;
-  }
-}
+/** Outcome of performing one physical step sequence under AttemptOutcome observation. */
+export type AttemptResult =
+  | Readonly<{
+      kind: "succeeded";
+      performed: readonly PerformedAction[];
+    }>
+  | Readonly<{
+      kind: "failed";
+      performed: readonly PerformedAction[];
+      outcome: AttemptOutcome;
+      message: string;
+      cause?: unknown;
+    }>;
+
+export type PerformOptions = Readonly<{
+  /** Step index when the executor tracks out-of-band check targets. */
+  stepIndex?: number;
+}>;
 
 export type ContinuationAuthorization =
   | Readonly<{ kind: "authorized" }>
@@ -66,7 +63,7 @@ export type ContinuationAuthorization =
 
 /** Runner-owned continuation gate injected by host when fallback recovery is evaluated. */
 export type ContinuationGate = (
-  error: unknown,
+  outcome: AttemptOutcome,
   confirmBefore: () => Promise<boolean>,
 ) => Promise<ContinuationAuthorization>;
 
@@ -81,13 +78,7 @@ export interface Session {
   readonly timeoutMs: number;
   /** What `work` reads, or undefined when the interface changed while it was reading. */
   read<T>(work: (view: View) => Promise<T>): Promise<T | undefined>;
-  /** Performs one semantic interaction intent through this session's single inputMode. */
-  interact(
-    target: InteractionTarget,
-    intent: InteractionIntent,
-    record: (event: InteractionEvent) => void | Promise<void>,
-  ): Promise<void>;
-  /** Pure canonical step derivation when a canonical materialiser is attached (never executes or retries). */
+  /** Derives canonical physical steps for an interaction intent (never executes or retries). */
   derive?(
     target: InteractionTarget,
     intent: InteractionIntent,
@@ -98,14 +89,13 @@ export interface Session {
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
   /**
-   * Replays all recorded physical steps of one interaction under AttemptOutcome observation;
-   * any `step.target` is already verified unique.
+   * Performs physical steps under AttemptOutcome observation, returning performed actions
+   * (including partial actions on failure) by value. Rejects upfront on unknown or malformed steps.
    */
-  replay(
+  perform(
     steps: readonly PhysicalStep[],
-    stepIndex: number,
-    record?: (performed: PerformedAction) => void | Promise<void>,
-  ): Promise<void>;
+    options?: PerformOptions,
+  ): Promise<AttemptResult>;
   /** Verifies a declared behavioral check via the executor's bound observer. */
   verifyCheck?(check: DeclaredCheck): Promise<CheckResult>;
 }

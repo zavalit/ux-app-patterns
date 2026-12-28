@@ -109,8 +109,8 @@ const session: Session = {
   inputMode: "default",
   timeoutMs: 0,
   read: (work) => work(view),
-  interact: async () => {},
-  replay: async () => {},
+  derive: async (target) => [{ kind: "activate", target: target.locators }],
+  perform: async () => ({ kind: "succeeded", performed: [] }),
 };
 
 test("a sibling State that is current already is retained when it is realized", async () => {

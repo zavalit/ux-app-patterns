@@ -18,22 +18,22 @@ export {
   type View,
 } from "./observation.ts";
 export type { CheckResult, DeclaredCheck } from "./checks.ts";
-export {
-  AttemptError,
-  type AttemptOutcome,
-  type Client,
-  type ContinuationAuthorization,
-  type ContinuationGate,
-  type Executor,
-  type InteractionEvent,
-  type InteractionIntent,
-  type InteractionTarget,
-  type PerformedAction,
-  type PhysicalStep,
-  type RecoveryResult,
-  type Session,
-  type TargetTracking,
-  type TransitionValue,
+export type {
+  AttemptOutcome,
+  AttemptResult,
+  Client,
+  ContinuationAuthorization,
+  ContinuationGate,
+  Executor,
+  InteractionIntent,
+  InteractionTarget,
+  PerformedAction,
+  PerformOptions,
+  PhysicalStep,
+  RecoveryResult,
+  Session,
+  TargetTracking,
+  TransitionValue,
 } from "./executor.ts";
 export { awaitRead, during, Missing } from "./reading.ts";
 export type {

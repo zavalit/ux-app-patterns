@@ -73,10 +73,11 @@ function pageWith({ found = true } = {}) {
     inputMode: "default",
     timeoutMs: 0,
     read: (work) => work(view),
-    interact: async (_target, intent) => {
+    derive: async (target, intent) => {
       entered.push(intent);
+      return [{ kind: intent.kind, target: target.locators }];
     },
-    replay: async () => {},
+    perform: async () => ({ kind: "succeeded", performed: [] }),
   };
   return { session, entered };
 }

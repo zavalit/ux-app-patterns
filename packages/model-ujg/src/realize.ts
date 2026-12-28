@@ -524,7 +524,6 @@ async function prepare(
   frame: Frame,
   intent: Take,
   plan: Route,
-  stepIndex: number,
   expectations?: Expectations,
 ): Promise<
   Readonly<{
@@ -565,7 +564,7 @@ async function prepare(
         namedSource,
         expectedMember: target.member,
         interaction: {
-          target: { ...target.aim, stepIndex },
+          target: { locators: target.aim.locators },
           intent: { kind: "reach" },
         },
       };
@@ -609,9 +608,6 @@ async function prepare(
         interaction: {
           target: {
             locators: picked.locators,
-            role: picked.role,
-            name: picked.name,
-            stepIndex,
             ...(plan.kind === "resume" && { returns: true as const }),
           },
           intent: interactionIntent,
@@ -724,7 +720,6 @@ async function realizeTake(
         frame,
         { ...intent, ...offer },
         plan,
-        stepIndex,
         expectations,
       );
       return { value, expectations };
@@ -735,55 +730,51 @@ async function realizeTake(
   let canonicalSteps: PhysicalStep[] = [];
   let fallbackSteps: PhysicalStep[] = [];
   let canonicalFailureMessage: string | undefined;
-  const recordPerformed = (action: PerformedAction) => {
-    performed.push(action);
-  };
   const act = async () => {
     if (!prepared.interaction) return;
+    if (!session.derive)
+      throw new Error(
+        `Session for ${session.inputMode} cannot derive interactions`,
+      );
     const { target, intent: interactionIntent } = prepared.interaction;
-    if (session.derive) {
-      canonicalSteps = [...(await session.derive(target, interactionIntent))];
-      try {
-        await session.replay(canonicalSteps, stepIndex, recordPerformed);
-        return;
-      } catch (canonicalError) {
-        if (!session.recover) throw canonicalError;
-        const canonicalMessage =
-          canonicalError instanceof Error
-            ? canonicalError.message
-            : String(canonicalError);
-        if (!experience.continuation)
-          throw new Error(
-            `Canonical interaction failed (${canonicalMessage}); fallback refused: no continuation gate configured`,
-            { cause: canonicalError },
-          );
-        const auth = await experience.continuation(canonicalError, async () =>
-          !before?.length
-            ? true
-            : (await session.read((view) => holdsAll(view, before))) === true,
-        );
-        if (auth.kind === "refused")
-          throw new Error(
-            `Canonical interaction failed (${canonicalMessage}); fallback refused: ${auth.reason}`,
-            { cause: canonicalError },
-          );
-        const recovered = await session.recover(target, interactionIntent);
-        if (recovered.kind === "none")
-          throw new Error(
-            `Canonical interaction failed (${canonicalMessage}); fallback found no safe route: ${recovered.reason}`,
-            { cause: canonicalError },
-          );
-        await session.replay(recovered.steps, stepIndex, recordPerformed);
-        fallbackSteps = [...recovered.steps];
-        canonicalFailureMessage = canonicalMessage;
-        return;
-      }
-    }
-    await session.interact(target, interactionIntent, (event) => {
-      performed.push(event.performed);
-      if (experience.materialising && event.step)
-        canonicalSteps.push(event.step);
+    canonicalSteps = [...(await session.derive(target, interactionIntent))];
+    const attempt = await session.perform(canonicalSteps, { stepIndex });
+    performed.push(...attempt.performed);
+    if (attempt.kind === "succeeded") return;
+    if (!session.recover)
+      throw new Error(attempt.message, { cause: attempt.cause });
+    if (!experience.continuation)
+      throw new Error(
+        `Canonical interaction failed (${attempt.message}); fallback refused: no continuation gate configured`,
+        { cause: attempt.cause },
+      );
+    const auth = await experience.continuation(attempt.outcome, async () =>
+      !before?.length
+        ? true
+        : (await session.read((view) => holdsAll(view, before))) === true,
+    );
+    if (auth.kind === "refused")
+      throw new Error(
+        `Canonical interaction failed (${attempt.message}); fallback refused: ${auth.reason}`,
+        { cause: attempt.cause },
+      );
+    const recovered = await session.recover(target, interactionIntent);
+    if (recovered.kind === "none")
+      throw new Error(
+        `Canonical interaction failed (${attempt.message}); fallback found no safe route: ${recovered.reason}`,
+        { cause: attempt.cause },
+      );
+    const fallbackAttempt = await session.perform(recovered.steps, {
+      stepIndex,
     });
+    performed.push(...fallbackAttempt.performed);
+    if (fallbackAttempt.kind === "failed")
+      throw new Error(
+        `Canonical interaction failed (${attempt.message}); fallback failed: ${fallbackAttempt.message}`,
+        { cause: fallbackAttempt.cause },
+      );
+    fallbackSteps = [...recovered.steps];
+    canonicalFailureMessage = attempt.message;
   };
   const see = async (
     reading: Reading,

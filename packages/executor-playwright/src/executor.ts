@@ -8,9 +8,11 @@ import type {
   Executor,
   ExecutorPlugin,
   Id,
+  InteractionIntent,
+  InteractionTarget,
 } from "@ux-app-patterns/execution-model";
 import { ActivationTracker } from "./activation.ts";
-import { withObservedAttempt } from "./attempt.ts";
+import { observeAttempt } from "./attempt.ts";
 import {
   playwrightContract,
   type PlaywrightCanonicalMaterialiser,
@@ -81,7 +83,7 @@ export const playwrightExecutor = (
   adapters: LocatorAdapters = {},
 ): Executor => {
   const driver = driverFor(inputMode);
-  if (!driver.interact && !canonical)
+  if (!driver.derive && !canonical)
     throw new Error(
       `Playwright inputMode ${driver.id} has no route of its own, so it needs a canonical materialiser`,
     );
@@ -142,30 +144,33 @@ export const playwrightExecutor = (
         };
         const hasObservers = Object.keys(observers).length > 0;
         const mat = materialisation;
-        const derive = driver.derive;
+        const ownDerive = driver.derive;
+        const matDerive = driver.deriveWithMaterialiser;
+        const derive = ownDerive
+          ? (target: InteractionTarget, intent: InteractionIntent) =>
+              ownDerive(context, target, intent)
+          : mat && matDerive
+            ? (target: InteractionTarget, intent: InteractionIntent) =>
+                matDerive(context, mat, target, intent)
+            : undefined;
         const recover = driver.recover;
         return await work({
           inputMode: driver.id,
           timeoutMs,
           read: (read) => readOnce(page, () => read(new Look(page, adapters))),
-          interact: (target, intent, record) =>
-            driver.interact!(context, target, intent, record),
-          ...(mat && derive
-            ? {
-                derive: (target, intent) =>
-                  derive(context, mat, target, intent),
-              }
-            : {}),
+          ...(derive ? { derive } : {}),
           ...(mat?.fallback && recover
             ? {
                 recover: (target, intent) =>
                   recover(context, mat, target, intent),
               }
             : {}),
-          replay: (steps, stepIndex, record) =>
-            withObservedAttempt(page, (attempt) =>
-              driver.replay(context, steps, stepIndex, attempt, record),
-            ),
+          perform: async (steps, options) => {
+            driver.validateSteps(steps);
+            return observeAttempt(page, steps, (step, attempt) =>
+              driver.performStep(context, step, options?.stepIndex, attempt),
+            );
+          },
           ...(hasObservers
             ? {
                 verifyCheck: (check: DeclaredCheck): Promise<CheckResult> => {

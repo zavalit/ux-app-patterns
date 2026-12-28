@@ -1,13 +1,39 @@
 // Composite `default` input mode: pointer navigation/activation + keyboard text entry.
 import type { ElementHandle, Page } from "@playwright/test";
-import { assertNever } from "@ux-app-patterns/execution-model";
-import { acquireUniqueElement, withUniqueElement } from "../locators.ts";
 import {
-  mutateControl,
-  sendAttempt,
-  type DriverContext,
-  type InputModeDriver,
-} from "./types.ts";
+  assertNever,
+  type Locator,
+  type PhysicalStep,
+} from "@ux-app-patterns/execution-model";
+import { describeLocator, withUniqueElement } from "../locators.ts";
+import { mutateControl, trackIfNeeded, type InputModeDriver } from "./types.ts";
+
+type DefaultStep =
+  | Readonly<{ kind: "pointAt"; target: readonly Locator[] }>
+  | Readonly<{ kind: "activate"; target: readonly Locator[] }>
+  | Readonly<{
+      kind: "mutate";
+      target: readonly Locator[];
+      params: Readonly<{ value: string }>;
+    }>;
+
+function defaultStepOf(step: PhysicalStep): DefaultStep {
+  if (!step.target)
+    throw new Error(`default inputMode step ${step.kind} requires a target`);
+  switch (step.kind) {
+    case "pointAt":
+      return { kind: "pointAt", target: step.target };
+    case "activate":
+      return { kind: "activate", target: step.target };
+    case "mutate": {
+      const value = step.params?.value;
+      if (typeof value !== "string") throw new Error("Missing mutation value");
+      return { kind: "mutate", target: step.target, params: { value } };
+    }
+    default:
+      throw new Error(`Unsupported step ${step.kind} for default inputMode`);
+  }
+}
 
 const isHovered = (element: ElementHandle<HTMLElement>) =>
   element.evaluate((node) => node.matches(":hover"));
@@ -33,127 +59,80 @@ async function activatePointed(
   await page.mouse.up();
 }
 
-async function trackIfNeeded(
-  context: DriverContext,
-  stepIndex: number | undefined,
-  locators: readonly import("@ux-app-patterns/execution-model").Locator[],
-) {
-  if (!context.tracker.tracks(stepIndex)) return;
-  const retained = await acquireUniqueElement(
-    context.page,
-    context.adapters,
-    locators,
-  );
-  await context.tracker.recordElement(stepIndex, retained.handle);
-}
-
 export const defaultInputMode: InputModeDriver = {
   id: "default",
 
-  async interact(context, target, intent, record) {
-    const { page, timeoutMs, adapters } = context;
-    const { role, name, locators, stepIndex } = target;
-    await withUniqueElement(page, adapters, locators, async ({ handle }) => {
-      switch (intent.kind) {
-        case "reach": {
-          if (!(await pointAt(handle, timeoutMs)))
-            throw new Error("Pointer did not move");
-          await record({
-            performed: { kind: "pointAt", role, name },
-            step: { kind: "pointAt", target: locators },
-          });
-          return;
-        }
-        case "activate": {
-          if (await pointAt(handle, timeoutMs)) {
-            await record({
-              performed: { kind: "pointAt", role, name },
-              step: { kind: "pointAt", target: locators },
-            });
-          }
-          await trackIfNeeded(context, stepIndex, locators);
-          await activatePointed(page, handle);
-          await record({
-            performed: { kind: "activate", role, name },
-            step: { kind: "activate", target: locators },
-          });
-          return;
-        }
-        case "mutate": {
-          if (await pointAt(handle, timeoutMs)) {
-            await record({
-              performed: { kind: "pointAt", role, name },
-              step: { kind: "pointAt", target: locators },
-            });
-          }
-          await activatePointed(page, handle);
-          await record({
-            performed: { kind: "activate", role, name },
-            step: { kind: "activate", target: locators },
-          });
-          await mutateControl(page, handle, intent.value, timeoutMs);
-          await record({
-            performed: { kind: "mutate", role, name, value: intent.value },
-            step: {
-              kind: "mutate",
-              target: locators,
-              params: { value: intent.value },
-            },
-          });
-          return;
-        }
-        default:
-          assertNever(intent, "Unexpected interaction intent");
+  async derive({ page, adapters }, { locators }, intent) {
+    switch (intent.kind) {
+      case "reach":
+        return [{ kind: "pointAt", target: locators }];
+      case "activate": {
+        const hovered = await withUniqueElement(
+          page,
+          adapters,
+          locators,
+          ({ handle }) => isHovered(handle),
+        );
+        return hovered
+          ? [{ kind: "activate", target: locators }]
+          : [
+              { kind: "pointAt", target: locators },
+              { kind: "activate", target: locators },
+            ];
       }
-    });
+      case "mutate": {
+        const hovered = await withUniqueElement(
+          page,
+          adapters,
+          locators,
+          ({ handle }) => isHovered(handle),
+        );
+        return [
+          ...(hovered ? [] : [{ kind: "pointAt", target: locators }]),
+          { kind: "activate", target: locators },
+          { kind: "mutate", target: locators, params: { value: intent.value } },
+        ];
+      }
+      default:
+        return assertNever(intent, "Unexpected interaction intent");
+    }
   },
 
-  async replay(context, steps, stepIndex, attempt, record) {
+  validateSteps(steps) {
+    steps.forEach(defaultStepOf);
+  },
+
+  async performStep(context, rawStep, stepIndex, attempt) {
+    const step = defaultStepOf(rawStep);
     const { page, timeoutMs, adapters } = context;
-    for (const step of steps) {
-      if (!step.target)
-        throw new Error(
-          `default inputMode step ${step.kind} requires a target`,
-        );
-      await withUniqueElement(
-        page,
-        adapters,
-        step.target,
-        async ({ handle }) => {
-          switch (step.kind) {
-            case "pointAt": {
-              let moved = false;
-              await sendAttempt(attempt, "move", async () => {
-                moved = await pointAt(handle, timeoutMs);
-              });
-              if (!moved) throw new Error("Pointer did not move");
-              if (record) await record({ kind: "pointAt" });
-              return;
-            }
-            case "activate":
-              await trackIfNeeded(context, stepIndex, step.target!);
-              await sendAttempt(attempt, "activate", () =>
-                activatePointed(page, handle),
-              );
-              if (record) await record({ kind: "activate" });
-              return;
-            case "mutate": {
-              const value = step.params?.value;
-              if (typeof value !== "string")
-                throw new Error("Missing mutation value");
-              await sendAttempt(attempt, "mutate", () =>
-                mutateControl(page, handle, value, timeoutMs),
-              );
-              if (record) await record({ kind: "mutate", value });
-              return;
-            }
-            default:
-              throw new Error(
-                `Unsupported step ${step.kind} for default inputMode`,
-              );
+    return withUniqueElement(
+      page,
+      adapters,
+      step.target,
+      async ({ handle, locator }) => {
+        const at = await describeLocator(locator);
+        switch (step.kind) {
+          case "pointAt": {
+            let moved = false;
+            await attempt.send("move", async () => {
+              moved = await pointAt(handle, timeoutMs);
+            });
+            if (!moved) throw new Error("Pointer did not move");
+            return { kind: "pointAt", ...at };
           }
-        },
-      );
-    }
+          case "activate":
+            await trackIfNeeded(context, stepIndex, step.target);
+            await attempt.send("activate", () => activatePointed(page, handle));
+            return { kind: "activate", ...at };
+          case "mutate":
+            await attempt.send("mutate", () =>
+              mutateControl(page, handle, step.params.value, timeoutMs),
+            );
+            return { kind: "mutate", value: step.params.value, ...at };
+          default:
+            return assertNever(step, "Unexpected default step");
+        }
+      },
+    );
   },
 };

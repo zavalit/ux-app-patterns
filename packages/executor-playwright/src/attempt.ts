@@ -1,9 +1,11 @@
 // Observes whether the application may have changed during an interaction attempt.
 // Strictly black-box: reads aria snapshots, document timeOrigin/URL, and HTTP requests; zero page script injection.
 import type { Frame, Page, Request } from "@playwright/test";
-import {
-  AttemptError,
-  type AttemptOutcome,
+import type {
+  AttemptOutcome,
+  AttemptResult,
+  PerformedAction,
+  PhysicalStep,
 } from "@ux-app-patterns/execution-model";
 
 export type AttemptCommand = "move" | "activate" | "mutate" | "press";
@@ -115,19 +117,26 @@ export async function withObservation<T>(
   }
 }
 
-/** Runs one interaction attempt; if `work` throws, wraps the error in `AttemptError` with its observed `AttemptOutcome`. */
-export async function withObservedAttempt<T>(
+/** Performs validated steps under AttemptOutcome observation, returning partial or complete performed actions by value. */
+export async function observeAttempt(
   page: Page,
-  work: (attempt: AttemptChannel) => Promise<T>,
-): Promise<T> {
+  steps: readonly PhysicalStep[],
+  performStep: (
+    step: PhysicalStep,
+    attempt: AttemptChannel,
+  ) => Promise<PerformedAction>,
+): Promise<AttemptResult> {
   return withObservation(page, async ({ send, observed }) => {
+    const performed: PerformedAction[] = [];
     try {
-      return await work({ send });
+      for (const step of steps) {
+        performed.push(await performStep(step, { send }));
+      }
+      return { kind: "succeeded", performed };
     } catch (error) {
-      if (error instanceof AttemptError) throw error;
       const outcome = await observed();
       const message = error instanceof Error ? error.message : String(error);
-      throw new AttemptError(message, outcome, { cause: error });
+      return { kind: "failed", performed, outcome, message, cause: error };
     }
   });
 }

@@ -1,21 +1,21 @@
 import type { ElementHandle, Page } from "@playwright/test";
 import type {
   Id,
-  InteractionEvent,
   InteractionIntent,
   InteractionTarget,
+  Locator,
   PerformedAction,
   PhysicalStep,
   RecoveryResult,
 } from "@ux-app-patterns/execution-model";
 import type { ActivationTracker } from "../activation.ts";
-import type { AttemptChannel, AttemptCommand } from "../attempt.ts";
+import type { AttemptChannel } from "../attempt.ts";
 import type {
   CanonicalEnd,
   PlaywrightCanonicalMaterialiser,
   PlaywrightFallbackMaterialiser,
 } from "../contract.ts";
-import type { LocatorAdapters } from "../locators.ts";
+import { acquireUniqueElement, type LocatorAdapters } from "../locators.ts";
 import type { PlaywrightRecognition } from "../recognition.ts";
 
 export type CanonicalState = {
@@ -37,27 +37,31 @@ export type DriverContext = Readonly<{
   materialisation?: MaterialisationContext;
 }>;
 
-/** Sends one physical action through the active AttemptChannel when observing an attempt. */
-export async function sendAttempt(
-  attempt: AttemptChannel | undefined,
-  command: AttemptCommand,
-  dispatch: () => Promise<void>,
+export async function trackIfNeeded(
+  context: DriverContext,
+  stepIndex: number | undefined,
+  locators: readonly Locator[],
 ): Promise<void> {
-  if (attempt) await attempt.send(command, dispatch);
-  else await dispatch();
+  if (!context.tracker.tracks(stepIndex)) return;
+  const retained = await acquireUniqueElement(
+    context.page,
+    context.adapters,
+    locators,
+  );
+  await context.tracker.recordElement(stepIndex, retained.handle);
 }
 
 export interface InputModeDriver {
   readonly id: Id;
   readonly supportsMaterialisers?: true;
-  /** Finds and takes a route by itself. Without it, a canonical materialiser has to say the route. */
-  interact?(
+  /** Derives physical steps directly when this input mode does not delegate to a materialiser. */
+  derive?(
     context: DriverContext,
     target: InteractionTarget,
     intent: InteractionIntent,
-    record: (event: InteractionEvent) => void | Promise<void>,
-  ): Promise<void>;
-  derive?(
+  ): Promise<readonly PhysicalStep[]>;
+  /** Derives canonical physical steps via the session's bound canonical materialiser. */
+  deriveWithMaterialiser?(
     context: DriverContext,
     materialisation: MaterialisationContext,
     target: InteractionTarget,
@@ -69,13 +73,15 @@ export interface InputModeDriver {
     target: InteractionTarget,
     intent: InteractionIntent,
   ): Promise<RecoveryResult>;
-  replay(
+  /** Rejects unknown or malformed steps upfront before any observation or input begins. */
+  validateSteps(steps: readonly PhysicalStep[]): void;
+  /** Performs one validated physical step and returns what was done. */
+  performStep(
     context: DriverContext,
-    steps: readonly PhysicalStep[],
-    stepIndex: number,
+    step: PhysicalStep,
+    stepIndex: number | undefined,
     attempt: AttemptChannel,
-    record?: (performed: PerformedAction) => void | Promise<void>,
-  ): Promise<void>;
+  ): Promise<PerformedAction>;
 }
 
 /** Shared keyboard text-entry helper for composite input modes (default, touch, keyboard). */
