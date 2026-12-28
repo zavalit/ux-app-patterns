@@ -1,13 +1,15 @@
+import type { EvidenceReference } from "./collection.ts";
+import { decodePersistedOutcome, type PersistedOutcome } from "./outcomes.ts";
+import { readEvidenceJson } from "./persistence.ts";
+
 export {
-  assertPortableRelativePath,
-  createCollection,
+  addEvidence,
   decodeManifest,
-  entriesByContract,
-  entriesByScope,
+  emptyCollection,
   EVIDENCE_MANIFEST_CONTRACT,
-  registerEvidence,
-  setCollectionAvailability,
-  setScopeAvailability,
+  evidenceManifestSchema,
+  finalizeCollection,
+  transitionScope,
   type EvidenceAvailability,
   type EvidenceCollection,
   type EvidenceReference,
@@ -15,40 +17,47 @@ export {
   type ScopeAvailability,
 } from "./collection.ts";
 export {
-  decodeLiveExecutionOutcome,
-  decodeMaterialiseOutcome,
   decodePersistedOutcome,
-  decodeReplayOutcome,
-  encodeLiveExecutionNotStarted,
-  encodeLiveExecutionOutcome,
-  encodeMaterialiseNotStarted,
-  encodeMaterialiseOutcome,
-  encodeReplayNotStarted,
-  encodeReplayOutcome,
   LIVE_EXECUTION_OUTCOME_CONTRACT,
+  liveExecutionOutcomeSchema,
   MATERIALISE_OUTCOME_CONTRACT,
+  materialiseOutcomeSchema,
   REPLAY_OUTCOME_CONTRACT,
-  runIdentityOf,
-  serializeError,
-  type OutcomeRunIdentity,
+  replayOutcomeSchema,
+  serializeLiveOutcome,
+  serializeMaterialiseOutcome,
+  serializeNotStartedOutcome,
+  serializeReplayOutcome,
+  type OutcomeRun,
   type PersistedLiveExecutionOutcome,
   type PersistedMaterialiseOutcome,
   type PersistedOutcome,
-  type PersistedOutcomeEnvelope,
   type PersistedReplayOutcome,
-  type PersistedSessionState,
-  type SerializedError,
-  type SerializedLiveOutcome,
-  type SerializedMaterialiseOutcome,
-  type SerializedReplayOutcome,
-} from "./contracts.ts";
+  type PersistedSession,
+} from "./outcomes.ts";
 export {
-  openEvidenceStore,
+  hostProducer,
   readEvidenceCollection,
-  readPersistedOutcome,
+  readEvidenceJson,
+  relativizeEvidencePath,
   resolveEvidencePath,
-  toPortableEvidencePath,
-  type EvidenceStore,
+  writeEvidenceJson,
+  writeManifest,
   type LoadedEvidenceCollection,
-  type PersistenceResult,
-} from "./store.ts";
+} from "./persistence.ts";
+
+export function readPersistedOutcome(
+  rootDir: string,
+  entry: EvidenceReference,
+): PersistedOutcome {
+  const outcome = decodePersistedOutcome(readEvidenceJson(rootDir, entry));
+  if (outcome.contract !== entry.contract)
+    throw new Error(
+      `Outcome contract mismatch for ${entry.path}: manifest declares ${entry.contract}, file contains ${outcome.contract}`,
+    );
+  if (outcome.scope !== entry.scope)
+    throw new Error(
+      `Outcome scope mismatch for ${entry.path}: manifest declares ${entry.scope}, file contains ${outcome.scope}`,
+    );
+  return outcome;
+}

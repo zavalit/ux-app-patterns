@@ -20,8 +20,6 @@ import {
   readEvidenceCollection,
   readPersistedOutcome,
   REPLAY_OUTCOME_CONTRACT,
-  type ExecutionPhase,
-  type ExecutionScope,
   type Registry,
   type Run,
 } from "@ux-app-patterns/host";
@@ -33,16 +31,6 @@ import {
   runCli,
   type RunReport,
 } from "../src/index.ts";
-
-function stubScope(runId: string, phase: ExecutionPhase): ExecutionScope {
-  return {
-    id: `${runId}/${phase}`,
-    suiteExecution: "test-exec",
-    runId,
-    phase,
-    directory: { path: `/tmp/test-exec/${runId}/${phase}` },
-  };
-}
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
   const parsed = parseCliArgs([
@@ -135,8 +123,6 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     suiteExecution: "test-exec",
     ...fields,
     checks: [],
-    allocateScope: (phase) =>
-      stubScope(`${fields.test}--${fields.journey}`, phase),
     execute: () =>
       Promise.resolve({
         kind: "completed",
@@ -195,7 +181,6 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
-      allocateScope: (phase) => stubScope(`${name}--j`, phase),
       async execute() {
         performed.push(name);
         return {
@@ -377,7 +362,6 @@ test("a live run says when the canonical route failed and the fallback stepped i
           executor: "e",
           inputMode: "keyboard",
           checks: [],
-          allocateScope: (phase) => stubScope("t--j", phase),
           execute: () =>
             Promise.resolve({
               kind: "completed",
@@ -420,7 +404,6 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
     executor: "e",
     inputMode: "keyboard",
     checks: [],
-    allocateScope: (phase) => stubScope(`${test}--j`, phase),
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
     verify: () =>
@@ -584,7 +567,6 @@ test("materialisation write failure preserves collected steps, artifacts, and li
             executor: "e",
             inputMode: "keyboard",
             checks: [],
-            allocateScope: (phase) => stubScope("t--j", phase),
             execute: () => Promise.reject(new Error("unused")),
             materialise: () =>
               Promise.resolve({

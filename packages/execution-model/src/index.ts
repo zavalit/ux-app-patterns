@@ -58,6 +58,16 @@ export type {
   RelationshipMaterialisation,
   TakenStep,
 } from "./materialisation.ts";
+export {
+  assertJsonSchema,
+  executionOutcomeSchemaDefs,
+  type JsonSchema,
+  type ReplaceError,
+  type SerializedError,
+  type SerializedExecutionOutcome,
+  type SerializedMaterialiseOutcome,
+  type SerializedReplayOutcome,
+} from "./outcome-schema.ts";
 export type {
   BoundCheck,
   BoundExecutorCheck,

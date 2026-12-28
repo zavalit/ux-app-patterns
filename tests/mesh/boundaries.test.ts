@@ -481,7 +481,7 @@ test("model-ujg, runner, and focus remain independent of evidence collection and
       const relative = path.relative(packagesDir, file);
       const source = readFileSync(file, "utf8");
       if (
-        /\b(?:EvidenceCollection|EvidenceStore|openEvidenceStore|manifest\.json)\b/.test(
+        /\b(?:EvidenceCollection|writeManifest|readEvidenceCollection|manifest\.json)\b/.test(
           source,
         )
       )

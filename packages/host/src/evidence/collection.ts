@@ -1,8 +1,9 @@
-// Pure, journey-agnostic evidence collection algebra and manifest decoder.
-// Zero filesystem dependencies and zero journey-specific scope fields.
-import type {
-  DataContractId,
-  DataProducer,
+// Pure, contract-agnostic, journey-agnostic EvidenceCollection domain and manifest schema.
+import {
+  assertJsonSchema,
+  type DataContractId,
+  type DataProducer,
+  type JsonSchema,
 } from "@ux-app-patterns/execution-model";
 import type { ExecutionScopeId, SuiteExecutionId } from "../suite.ts";
 
@@ -37,272 +38,207 @@ export type EvidenceCollection = Readonly<{
   entries: readonly EvidenceReference[];
 }>;
 
-const EVIDENCE_AVAILABILITIES: ReadonlySet<string> = new Set([
-  "in-progress",
-  "complete",
-  "interrupted",
-]);
+/** Authoritative Draft 2020-12 JSON Schema for mesh/evidence-manifest/v1. */
+export const evidenceManifestSchema: JsonSchema = Object.freeze({
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: EVIDENCE_MANIFEST_CONTRACT,
+  type: "object",
+  required: [
+    "version",
+    "contract",
+    "suiteExecution",
+    "availability",
+    "scopes",
+    "entries",
+  ],
+  additionalProperties: false,
+  $defs: {
+    EvidenceAvailability: {
+      enum: ["in-progress", "complete", "interrupted"],
+    },
+    ScopeAvailability: {
+      enum: ["planned", "in-progress", "complete", "interrupted", "skipped"],
+    },
+    DataProducer: {
+      type: "object",
+      required: ["name"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 1 },
+        version: { type: "string", minLength: 1 },
+      },
+    },
+    EvidenceScope: {
+      type: "object",
+      required: ["id", "availability"],
+      additionalProperties: false,
+      properties: {
+        id: { type: "string", minLength: 1 },
+        availability: { $ref: "#/$defs/ScopeAvailability" },
+      },
+    },
+    EvidenceReference: {
+      type: "object",
+      required: ["scope", "path", "contract", "availability"],
+      additionalProperties: false,
+      properties: {
+        scope: { type: "string", minLength: 1 },
+        path: { type: "string", minLength: 1 },
+        contract: { type: "string", minLength: 1 },
+        mediaType: { type: "string", minLength: 1 },
+        producer: { $ref: "#/$defs/DataProducer" },
+        availability: { $ref: "#/$defs/EvidenceAvailability" },
+      },
+    },
+  },
+  properties: {
+    version: { const: 1 },
+    contract: { const: EVIDENCE_MANIFEST_CONTRACT },
+    suiteExecution: { type: "string", minLength: 1 },
+    availability: { $ref: "#/$defs/EvidenceAvailability" },
+    scopes: { type: "array", items: { $ref: "#/$defs/EvidenceScope" } },
+    entries: { type: "array", items: { $ref: "#/$defs/EvidenceReference" } },
+  },
+});
 
-const SCOPE_AVAILABILITIES: ReadonlySet<string> = new Set([
-  "planned",
-  "in-progress",
-  "complete",
-  "interrupted",
-  "skipped",
-]);
-
-function requireNonEmptyString(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim())
-    throw new Error(`${label} must be a non-empty string`);
+export function assertPortableRelativePath(
+  value: string,
+  label = "path",
+): string {
+  if (
+    !value.trim() ||
+    value.startsWith("/") ||
+    value.includes("\\") ||
+    value.includes("\0") ||
+    /^[a-zA-Z]:/.test(value)
+  )
+    throw new Error(
+      `${label} must be a portable POSIX relative path, got: ${value}`,
+    );
+  for (const segment of value.split("/")) {
+    if (!segment || segment === "." || segment === "..")
+      throw new Error(
+        `${label} must not contain empty, '.' or '..' segments, got: ${value}`,
+      );
+  }
   return value;
 }
 
-export function assertPortableRelativePath(
-  value: unknown,
-  label = "path",
-): string {
-  const path = requireNonEmptyString(value, label);
-  if (
-    path.startsWith("/") ||
-    path.includes("\\") ||
-    path.includes("\0") ||
-    /^[a-zA-Z]:/.test(path)
-  )
-    throw new Error(
-      `${label} must be a portable POSIX relative path, got: ${path}`,
-    );
-  const segments = path.split("/");
-  for (const segment of segments) {
-    if (!segment || segment === "." || segment === "..")
-      throw new Error(
-        `${label} must not contain empty, '.' or '..' path segments, got: ${path}`,
-      );
-  }
-  return path;
-}
-
-function validateEvidenceAvailability(
-  value: unknown,
-  label: string,
-): EvidenceAvailability {
-  if (typeof value !== "string" || !EVIDENCE_AVAILABILITIES.has(value))
-    throw new Error(
-      `${label} must be one of in-progress, complete, interrupted`,
-    );
-  return value as EvidenceAvailability;
-}
-
-function validateScopeAvailability(
-  value: unknown,
-  label: string,
-): ScopeAvailability {
-  if (typeof value !== "string" || !SCOPE_AVAILABILITIES.has(value))
-    throw new Error(
-      `${label} must be one of planned, in-progress, complete, interrupted, skipped`,
-    );
-  return value as ScopeAvailability;
-}
-
-function validateProducer(
-  value: unknown,
-  label: string,
-): DataProducer | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new Error(`${label} must be an object`);
-  const record = value as Record<string, unknown>;
-  const name = requireNonEmptyString(record.name, `${label}.name`);
-  const version =
-    record.version !== undefined
-      ? requireNonEmptyString(record.version, `${label}.version`)
-      : undefined;
-  return Object.freeze({
-    name,
-    ...(version !== undefined && { version }),
-  });
-}
-
-function validateEntry(value: unknown, label: string): EvidenceReference {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    throw new Error(`${label} must be an object`);
-  const record = value as Record<string, unknown>;
-  const scope = requireNonEmptyString(record.scope, `${label}.scope`);
-  const path = assertPortableRelativePath(record.path, `${label}.path`);
-  const contract = requireNonEmptyString(record.contract, `${label}.contract`);
-  const mediaType =
-    record.mediaType !== undefined
-      ? requireNonEmptyString(record.mediaType, `${label}.mediaType`)
-      : undefined;
-  const producer = validateProducer(record.producer, `${label}.producer`);
-  const availability = validateEvidenceAvailability(
-    record.availability,
-    `${label}.availability`,
-  );
-  return Object.freeze({
-    scope,
-    path,
-    contract,
-    ...(mediaType !== undefined && { mediaType }),
-    ...(producer !== undefined && { producer }),
-    availability,
-  });
-}
-
-export function createCollection(
+export function emptyCollection(
   suiteExecution: SuiteExecutionId,
   plannedScopes: readonly ExecutionScopeId[] = [],
 ): EvidenceCollection {
-  const executionId = requireNonEmptyString(suiteExecution, "suiteExecution");
+  if (!suiteExecution.trim())
+    throw new Error("suiteExecution must be a non-empty string");
   const seen = new Set<string>();
-  const scopes: EvidenceScope[] = [];
-  for (let i = 0; i < plannedScopes.length; i++) {
-    const id = requireNonEmptyString(plannedScopes[i], `plannedScopes[${i}]`);
-    if (seen.has(id))
-      throw new Error(`Duplicate planned execution scope: ${id}`);
+  const scopes: EvidenceScope[] = plannedScopes.map((id) => {
+    if (!id.trim()) throw new Error("Planned scope id must be non-empty");
+    if (seen.has(id)) throw new Error(`Duplicate planned scope: ${id}`);
     seen.add(id);
-    scopes.push(Object.freeze({ id, availability: "planned" }));
-  }
+    return Object.freeze({ id, availability: "planned" });
+  });
   return Object.freeze({
     version: 1,
     contract: EVIDENCE_MANIFEST_CONTRACT,
-    suiteExecution: executionId,
+    suiteExecution,
     availability: "in-progress",
     scopes: Object.freeze(scopes),
     entries: Object.freeze([]),
   });
 }
 
-export function setScopeAvailability(
+export function transitionScope(
   collection: EvidenceCollection,
   scopeId: ExecutionScopeId,
   availability: ScopeAvailability,
 ): EvidenceCollection {
-  const id = requireNonEmptyString(scopeId, "scopeId");
-  const validAvailability = validateScopeAvailability(
-    availability,
-    "availability",
-  );
-  const index = collection.scopes.findIndex((scope) => scope.id === id);
-  const updated = Object.freeze({ id, availability: validAvailability });
+  if (!scopeId.trim()) throw new Error("scopeId must be a non-empty string");
+  const next = Object.freeze({ id: scopeId, availability });
+  const index = collection.scopes.findIndex((scope) => scope.id === scopeId);
   const scopes =
     index === -1
-      ? [...collection.scopes, updated]
-      : collection.scopes.map((scope, i) => (i === index ? updated : scope));
+      ? [...collection.scopes, next]
+      : collection.scopes.map((scope, i) => (i === index ? next : scope));
   return Object.freeze({
     ...collection,
     scopes: Object.freeze(scopes),
   });
 }
 
-export function registerEvidence(
+export function addEvidence(
   collection: EvidenceCollection,
   reference: EvidenceReference,
 ): EvidenceCollection {
-  const valid = validateEntry(reference, "entry");
-  if (!collection.scopes.some((scope) => scope.id === valid.scope))
+  if (!reference.contract.trim())
+    throw new Error("Evidence contract must be a non-empty string");
+  assertPortableRelativePath(reference.path, "entry.path");
+  if (!collection.scopes.some((scope) => scope.id === reference.scope))
     throw new Error(
-      `Cannot register evidence for undeclared execution scope: ${valid.scope}`,
+      `Cannot register evidence for undeclared execution scope: ${reference.scope}`,
     );
+  const frozen = Object.freeze({
+    scope: reference.scope,
+    path: reference.path,
+    contract: reference.contract,
+    ...(reference.mediaType !== undefined && {
+      mediaType: reference.mediaType,
+    }),
+    ...(reference.producer !== undefined && {
+      producer: Object.freeze({ ...reference.producer }),
+    }),
+    availability: reference.availability,
+  });
   const index = collection.entries.findIndex(
-    (entry) => entry.scope === valid.scope && entry.path === valid.path,
+    (entry) => entry.scope === frozen.scope && entry.path === frozen.path,
   );
   const entries =
     index === -1
-      ? [...collection.entries, valid]
-      : collection.entries.map((entry, i) => (i === index ? valid : entry));
+      ? [...collection.entries, frozen]
+      : collection.entries.map((entry, i) => (i === index ? frozen : entry));
   return Object.freeze({
     ...collection,
     entries: Object.freeze(entries),
   });
 }
 
-export function setCollectionAvailability(
+/** Derives final collection availability purely from scope and entry completeness. */
+export function finalizeCollection(
   collection: EvidenceCollection,
-  availability: EvidenceAvailability,
 ): EvidenceCollection {
+  const complete =
+    collection.scopes.every(
+      (scope) =>
+        scope.availability === "complete" || scope.availability === "skipped",
+    ) && collection.entries.every((entry) => entry.availability === "complete");
   return Object.freeze({
     ...collection,
-    availability: validateEvidenceAvailability(availability, "availability"),
+    availability: complete ? "complete" : "interrupted",
   });
-}
-
-export function entriesByScope(
-  collection: EvidenceCollection,
-  scope: ExecutionScopeId,
-): readonly EvidenceReference[] {
-  return collection.entries.filter((entry) => entry.scope === scope);
-}
-
-export function entriesByContract(
-  collection: EvidenceCollection,
-  contract: DataContractId,
-): readonly EvidenceReference[] {
-  return collection.entries.filter((entry) => entry.contract === contract);
 }
 
 export function decodeManifest(raw: unknown): EvidenceCollection {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new Error("Evidence manifest must be a JSON object");
-  const record = raw as Record<string, unknown>;
-  if (record.contract !== EVIDENCE_MANIFEST_CONTRACT)
-    throw new Error(
-      `Unsupported evidence manifest contract: ${String(record.contract)} (expected ${EVIDENCE_MANIFEST_CONTRACT})`,
-    );
-  if (record.version !== 1)
-    throw new Error(
-      `Unsupported evidence manifest version: ${String(record.version)} (expected 1)`,
-    );
-  const suiteExecution = requireNonEmptyString(
-    record.suiteExecution,
-    "manifest.suiteExecution",
-  );
-  const availability = validateEvidenceAvailability(
-    record.availability,
-    "manifest.availability",
-  );
-  if (!Array.isArray(record.scopes))
-    throw new Error("manifest.scopes must be an array");
+  assertJsonSchema(evidenceManifestSchema, raw, "manifest");
+  const candidate = raw as EvidenceCollection;
   const seenScopes = new Set<string>();
-  const scopes: EvidenceScope[] = record.scopes.map((item, index) => {
-    if (typeof item !== "object" || item === null || Array.isArray(item))
-      throw new Error(`manifest.scopes[${index}] must be an object`);
-    const scopeRecord = item as Record<string, unknown>;
-    const id = requireNonEmptyString(
-      scopeRecord.id,
-      `manifest.scopes[${index}].id`,
-    );
-    if (seenScopes.has(id))
-      throw new Error(`Duplicate scope in manifest.scopes: ${id}`);
-    seenScopes.add(id);
-    const scopeAvailability = validateScopeAvailability(
-      scopeRecord.availability,
-      `manifest.scopes[${index}].availability`,
-    );
-    return Object.freeze({ id, availability: scopeAvailability });
-  });
-  if (!Array.isArray(record.entries))
-    throw new Error("manifest.entries must be an array");
-  const seenKeys = new Set<string>();
-  const entries: EvidenceReference[] = record.entries.map((item, index) => {
-    const entry = validateEntry(item, `manifest.entries[${index}]`);
+  for (const scope of candidate.scopes) {
+    if (seenScopes.has(scope.id))
+      throw new Error(`Duplicate scope in manifest.scopes: ${scope.id}`);
+    seenScopes.add(scope.id);
+  }
+  const seenEntries = new Set<string>();
+  for (let i = 0; i < candidate.entries.length; i++) {
+    const entry = candidate.entries[i]!;
+    assertPortableRelativePath(entry.path, `manifest.entries[${i}].path`);
     if (!seenScopes.has(entry.scope))
       throw new Error(
-        `manifest.entries[${index}] references undeclared scope ${entry.scope}`,
+        `manifest.entries[${i}] references undeclared scope ${entry.scope}`,
       );
     const key = `${entry.scope}\0${entry.path}`;
-    if (seenKeys.has(key))
+    if (seenEntries.has(key))
       throw new Error(
         `Duplicate entry in manifest.entries for scope ${entry.scope} and path ${entry.path}`,
       );
-    seenKeys.add(key);
-    return entry;
-  });
-  return Object.freeze({
-    version: 1,
-    contract: EVIDENCE_MANIFEST_CONTRACT,
-    suiteExecution,
-    availability,
-    scopes: Object.freeze(scopes),
-    entries: Object.freeze(entries),
-  });
+    seenEntries.add(key);
+  }
+  return candidate;
 }

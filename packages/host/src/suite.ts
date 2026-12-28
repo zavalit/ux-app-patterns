@@ -1,7 +1,7 @@
 // Reads a suite configuration and composes plugins purely by Contract.id.
 // Zero dependency on model-ujg, executor-playwright, or any concern package.
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
   ArtifactDirectory,
@@ -35,6 +35,25 @@ import {
   executeMaterialisation,
 } from "@ux-app-patterns/runner";
 import { parse } from "yaml";
+import {
+  addEvidence,
+  emptyCollection,
+  finalizeCollection,
+  hostProducer,
+  LIVE_EXECUTION_OUTCOME_CONTRACT,
+  MATERIALISE_OUTCOME_CONTRACT,
+  relativizeEvidencePath,
+  REPLAY_OUTCOME_CONTRACT,
+  serializeLiveOutcome,
+  serializeMaterialiseOutcome,
+  serializeNotStartedOutcome,
+  serializeReplayOutcome,
+  transitionScope,
+  writeEvidenceJson,
+  writeManifest,
+  type EvidenceCollection,
+  type PersistedOutcome,
+} from "./evidence/index.ts";
 
 /** Direct in-place plugin lookup table keyed by `use:` specifier. */
 export type Registry = Readonly<Record<string, Plugin>>;
@@ -169,10 +188,8 @@ export type ExecutionScope = Readonly<{
   directory: ArtifactDirectory;
 }>;
 
-export type ScopedRunOptions = JourneyRunOptions &
-  Readonly<{
-    scope?: ExecutionScope;
-  }>;
+export type MaterialisationSource =
+  Materialisation | Readonly<{ file: string }>;
 
 export type Run = Readonly<{
   id: RunId;
@@ -184,18 +201,15 @@ export type Run = Readonly<{
   inputMode: Id;
   /** The ids of the checks this journey declares; each of them has to run. */
   checks: readonly string[];
-  /** Allocates one unique execution scope for `phase` before beginning its operation. */
-  allocateScope(
-    phase: ExecutionPhase,
-    override?: ArtifactDirectory,
-  ): ExecutionScope;
-  execute(options?: ScopedRunOptions): Promise<SessionResult<ExecutionOutcome>>;
+  execute(
+    options?: JourneyRunOptions,
+  ): Promise<SessionResult<ExecutionOutcome>>;
   materialise(
-    options?: ScopedRunOptions,
+    options?: JourneyRunOptions,
   ): Promise<SessionResult<MaterialiseOutcome>>;
   verify(
-    materialisation: Materialisation,
-    options?: ScopedRunOptions,
+    materialisation: MaterialisationSource,
+    options?: JourneyRunOptions,
   ): Promise<SessionResult<MaterialisationOutcome>>;
 }>;
 
@@ -204,7 +218,25 @@ export type LoadedSuite = Readonly<{
   rootDir: string;
   manifestPath: string;
   runs: readonly Run[];
+  /**
+   * Executes a planned selection of runs and phases under one finalized EvidenceCollection.
+   * Pre-allocates all planned scopes upfront, persists outcomes and native artifacts
+   * automatically, and rejects if mandatory evidence persistence fails.
+   */
+  runExecution<T>(
+    planned: readonly Run[],
+    phases: readonly ExecutionPhase[],
+    work: () => Promise<T>,
+  ): Promise<T>;
 }>;
+
+const errorMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
+const isFileSource = (
+  source: MaterialisationSource,
+): source is Readonly<{ file: string }> =>
+  typeof source === "object" && source !== null && "file" in source;
 
 export type LoadSuiteOptions = Readonly<{
   /** Root directory where per-invocation execution artifact folders are stored (default: .mesh/runs). */
@@ -380,6 +412,196 @@ export function loadSuite(
   );
 
   const runs: Run[] = [];
+  let collection: EvidenceCollection | undefined;
+  let inBatchExecution = false;
+  let batchPersistenceErrors: string[] = [];
+  const runAllocators = new Map<
+    RunId,
+    (phase: ExecutionPhase, override?: ArtifactDirectory) => ExecutionScope
+  >();
+  const plannedQueues = new Map<string, ExecutionScope[]>();
+
+  const ensureCollection = (): EvidenceCollection =>
+    (collection ??= emptyCollection(executionId));
+
+  const claimScope = (
+    runId: RunId,
+    phase: ExecutionPhase,
+    override?: ArtifactDirectory,
+  ): ExecutionScope => {
+    if (override === undefined) {
+      const queued = plannedQueues.get(`${runId}\0${phase}`)?.shift();
+      if (queued !== undefined) return queued;
+    }
+    return runAllocators.get(runId)!(phase, override);
+  };
+
+  const skipPlannedReplay = (runId: RunId, errors: string[]) => {
+    const remaining = plannedQueues.get(`${runId}\0replay`);
+    if (!remaining?.length) return;
+    while (remaining.length) {
+      const skipped = remaining.shift()!;
+      collection = transitionScope(ensureCollection(), skipped.id, "skipped");
+    }
+    try {
+      writeManifest(manifestPath, collection!);
+    } catch (cause) {
+      errors.push(`manifest update (${runId}/replay): ${errorMessage(cause)}`);
+    }
+  };
+
+  async function runScopedPhase<T>(
+    runMeta: Pick<
+      Run,
+      "id" | "test" | "journey" | "caseId" | "executor" | "inputMode" | "checks"
+    >,
+    phase: ExecutionPhase,
+    contractId:
+      | typeof LIVE_EXECUTION_OUTCOME_CONTRACT
+      | typeof MATERIALISE_OUTCOME_CONTRACT
+      | typeof REPLAY_OUTCOME_CONTRACT,
+    override: ArtifactDirectory | undefined,
+    materialisationPath: string | undefined,
+    work: (scope: ExecutionScope) => Promise<SessionResult<T>>,
+    serialize: (
+      scope: ExecutionScope,
+      session: SessionResult<T>,
+    ) => PersistedOutcome,
+    shouldSkipPlannedReplay?: (session: SessionResult<T>) => boolean,
+  ): Promise<SessionResult<T>> {
+    const scope = claimScope(runMeta.id, phase, override);
+    const scopeErrors: string[] = [];
+    collection = transitionScope(ensureCollection(), scope.id, "in-progress");
+    try {
+      writeManifest(manifestPath, collection);
+    } catch (cause) {
+      scopeErrors.push(`manifest write (${scope.id}): ${errorMessage(cause)}`);
+    }
+
+    let session: SessionResult<T>;
+    try {
+      session = await work(scope);
+    } catch (operationError) {
+      const notStarted = serializeNotStartedOutcome(
+        contractId,
+        scope,
+        runMeta,
+        operationError,
+        materialisationPath,
+      );
+      try {
+        const outcomePath = writeEvidenceJson(
+          invocationRoot,
+          scope.directory.path,
+          "outcome.json",
+          notStarted,
+        );
+        collection = addEvidence(collection, {
+          scope: scope.id,
+          path: outcomePath,
+          contract: notStarted.contract,
+          mediaType: "application/json",
+          producer: hostProducer,
+          availability: "complete",
+        });
+        collection = transitionScope(collection, scope.id, "complete");
+      } catch (cause) {
+        scopeErrors.push(
+          `outcome persistence (${scope.id}): ${errorMessage(cause)}`,
+        );
+        collection = transitionScope(collection, scope.id, "interrupted");
+      }
+      if (phase === "materialise") skipPlannedReplay(runMeta.id, scopeErrors);
+      if (!inBatchExecution) collection = finalizeCollection(collection);
+      try {
+        writeManifest(manifestPath, collection);
+      } catch (cause) {
+        scopeErrors.push(
+          `manifest write (${scope.id}): ${errorMessage(cause)}`,
+        );
+      }
+      if (scopeErrors.length && inBatchExecution)
+        batchPersistenceErrors.push(...scopeErrors);
+      throw operationError;
+    }
+
+    const outcome = serialize(scope, session);
+    try {
+      const outcomePath = writeEvidenceJson(
+        invocationRoot,
+        scope.directory.path,
+        "outcome.json",
+        outcome,
+      );
+      collection = addEvidence(collection, {
+        scope: scope.id,
+        path: outcomePath,
+        contract: outcome.contract,
+        mediaType: "application/json",
+        producer: hostProducer,
+        availability: "complete",
+      });
+    } catch (cause) {
+      scopeErrors.push(
+        `outcome persistence (${scope.id}): ${errorMessage(cause)}`,
+      );
+    }
+
+    for (const artifact of session.artifacts) {
+      try {
+        const portablePath = relativizeEvidencePath(
+          invocationRoot,
+          scope.directory.path,
+          artifact.path,
+        );
+        collection = addEvidence(collection, {
+          scope: scope.id,
+          path: portablePath,
+          contract: artifact.contract,
+          ...(artifact.mediaType !== undefined && {
+            mediaType: artifact.mediaType,
+          }),
+          ...(artifact.producer !== undefined && {
+            producer: artifact.producer,
+          }),
+          availability: "complete",
+        });
+      } catch (cause) {
+        scopeErrors.push(
+          `artifact registration (${scope.id}, ${artifact.path}): ${errorMessage(cause)}`,
+        );
+      }
+    }
+
+    collection = transitionScope(
+      collection,
+      scope.id,
+      scopeErrors.length ? "interrupted" : "complete",
+    );
+    if (shouldSkipPlannedReplay?.(session))
+      skipPlannedReplay(runMeta.id, scopeErrors);
+    if (!inBatchExecution) collection = finalizeCollection(collection);
+    try {
+      writeManifest(manifestPath, collection);
+    } catch (cause) {
+      scopeErrors.push(`manifest write (${scope.id}): ${errorMessage(cause)}`);
+    }
+
+    if (scopeErrors.length) {
+      if (inBatchExecution) {
+        batchPersistenceErrors.push(...scopeErrors);
+        return {
+          ...session,
+          lifecycleErrors: [...(session.lifecycleErrors ?? []), ...scopeErrors],
+        };
+      }
+      throw new Error(
+        `Evidence persistence failed (${scope.id}): ${scopeErrors.join("; ")}`,
+      );
+    }
+    return session;
+  }
+
   for (const [test, testSection] of suite.section("tests").sections()) {
     const journeys = testSection.list("journeys");
     if (!journeys.length)
@@ -562,9 +784,9 @@ export function loadSuite(
         };
         const runId = allocateRunId(meta);
         const runRoot = resolvePath(invocationRoot, runId);
+        const checks = boundChecks.map(({ id }) => id);
+        const runMeta = { id: runId, ...meta, checks };
         const phaseCounts = new Map<ExecutionPhase, number>();
-        const allocatedScopes = new Map<ExecutionScopeId, ExecutionScope>();
-        const consumedScopes = new Set<ExecutionScopeId>();
         const allocateScope = (
           phase: ExecutionPhase,
           override?: ArtifactDirectory,
@@ -572,83 +794,96 @@ export function loadSuite(
           const count = (phaseCounts.get(phase) ?? 0) + 1;
           phaseCounts.set(phase, count);
           const dirName = count === 1 ? phase : `${phase}-${count}`;
-          const scopeId: ExecutionScopeId = `${runId}/${dirName}`;
-          const directory: ArtifactDirectory = override ?? {
-            path: resolvePath(runRoot, dirName),
-          };
-          const scope: ExecutionScope = Object.freeze({
-            id: scopeId,
+          return Object.freeze({
+            id: `${runId}/${dirName}`,
             suiteExecution: executionId,
             runId,
             phase,
-            directory: Object.freeze({ path: directory.path }),
+            directory: Object.freeze({
+              path: (override ?? { path: resolvePath(runRoot, dirName) }).path,
+            }),
           });
-          allocatedScopes.set(scopeId, scope);
-          return scope;
         };
-        const resolveScope = (
-          phase: ExecutionPhase,
-          runOptions?: ScopedRunOptions,
-        ): ExecutionScope => {
-          if (runOptions?.scope !== undefined) {
-            if (runOptions.artifacts !== undefined)
-              throw new Error(
-                "Provide either a pre-allocated scope or an artifacts directory, not both",
-              );
-            const { scope } = runOptions;
-            if (allocatedScopes.get(scope.id) !== scope)
-              throw new Error(
-                `Execution scope ${scope.id} was not allocated by run ${runId}`,
-              );
-            if (scope.phase !== phase)
-              throw new Error(
-                `Execution scope ${scope.id} has phase ${scope.phase}, expected ${phase}`,
-              );
-            if (consumedScopes.has(scope.id))
-              throw new Error(
-                `Execution scope ${scope.id} has already been executed`,
-              );
-            consumedScopes.add(scope.id);
-            return scope;
-          }
-          const scope = allocateScope(phase, runOptions?.artifacts);
-          consumedScopes.add(scope.id);
-          return scope;
-        };
+        runAllocators.set(runId, allocateScope);
         runs.push({
           id: runId,
           suiteExecution: executionId,
           ...meta,
-          checks: boundChecks.map(({ id }) => id),
-          allocateScope,
-          execute: async (runOptions) => {
-            const scope = resolveScope("execute", runOptions);
-            return executor.withSession(
-              item.entry,
-              (session) => item.execute(session),
-              {
-                ...(item.trackTargets
-                  ? { trackTargets: item.trackTargets }
-                  : {}),
-                artifacts: scope.directory,
+          checks,
+          execute: (runOptions) =>
+            runScopedPhase(
+              runMeta,
+              "execute",
+              LIVE_EXECUTION_OUTCOME_CONTRACT,
+              runOptions?.artifacts,
+              undefined,
+              (scope) =>
+                executor.withSession(
+                  item.entry,
+                  (session) => item.execute(session),
+                  {
+                    ...(item.trackTargets
+                      ? { trackTargets: item.trackTargets }
+                      : {}),
+                    artifacts: scope.directory,
+                  },
+                ),
+              (scope, session) => serializeLiveOutcome(scope, runMeta, session),
+            ),
+          materialise: (runOptions) =>
+            runScopedPhase(
+              runMeta,
+              "materialise",
+              MATERIALISE_OUTCOME_CONTRACT,
+              runOptions?.artifacts,
+              undefined,
+              (scope) =>
+                executor.withSession(
+                  item.entry,
+                  (session) => item.materialise(session),
+                  { artifacts: scope.directory },
+                ),
+              (scope, session) =>
+                serializeMaterialiseOutcome(scope, runMeta, session),
+              (session) =>
+                session.kind === "failed" || session.result.kind === "failed",
+            ),
+          verify: (source, runOptions) => {
+            const materialisationPath = isFileSource(source)
+              ? source.file
+              : undefined;
+            return runScopedPhase(
+              runMeta,
+              "replay",
+              REPLAY_OUTCOME_CONTRACT,
+              runOptions?.artifacts,
+              materialisationPath,
+              async (scope) => {
+                const materialisation = isFileSource(source)
+                  ? (() => {
+                      if (!existsSync(source.file))
+                        throw new Error(
+                          `Materialisation artifact not found: ${source.file}. Run with --materialise first (or --materialise --replay).`,
+                        );
+                      return JSON.parse(
+                        readFileSync(source.file, "utf8"),
+                      ) as Materialisation;
+                    })()
+                  : source;
+                if (materialisation.entry !== item.entry)
+                  throw new Error("Materialisation has a different entry");
+                return executeMaterialisation(executor, materialisation, {
+                  artifacts: scope.directory,
+                });
               },
+              (scope, session) =>
+                serializeReplayOutcome(
+                  scope,
+                  runMeta,
+                  session,
+                  materialisationPath,
+                ),
             );
-          },
-          materialise: async (runOptions) => {
-            const scope = resolveScope("materialise", runOptions);
-            return executor.withSession(
-              item.entry,
-              (session) => item.materialise(session),
-              { artifacts: scope.directory },
-            );
-          },
-          verify: async (materialisation, runOptions) => {
-            const scope = resolveScope("replay", runOptions);
-            if (materialisation.entry !== item.entry)
-              throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(executor, materialisation, {
-              artifacts: scope.directory,
-            });
           },
         });
       }
@@ -661,5 +896,75 @@ export function loadSuite(
     rootDir: invocationRoot,
     manifestPath,
     runs,
+    async runExecution<T>(
+      planned: readonly Run[],
+      phases: readonly ExecutionPhase[],
+      work: () => Promise<T>,
+    ): Promise<T> {
+      if (inBatchExecution)
+        throw new Error("A suite execution is already in progress");
+      inBatchExecution = true;
+      batchPersistenceErrors = [];
+      plannedQueues.clear();
+      const plannedScopeIds: ExecutionScopeId[] = [];
+      for (const run of planned) {
+        const allocator = runAllocators.get(run.id);
+        if (!allocator)
+          throw new Error(
+            `Run ${run.id} does not belong to suite execution ${executionId}`,
+          );
+        for (const phase of phases) {
+          const scope = allocator(phase);
+          plannedScopeIds.push(scope.id);
+          const key = `${run.id}\0${phase}`;
+          const queue = plannedQueues.get(key) ?? [];
+          queue.push(scope);
+          plannedQueues.set(key, queue);
+        }
+      }
+      collection = emptyCollection(executionId, plannedScopeIds);
+      try {
+        writeManifest(manifestPath, collection);
+      } catch (cause) {
+        batchPersistenceErrors.push(`manifest write: ${errorMessage(cause)}`);
+      }
+
+      let workError: unknown;
+      let hasWorkError = false;
+      let result!: T;
+      try {
+        result = await work();
+      } catch (cause) {
+        workError = cause;
+        hasWorkError = true;
+      } finally {
+        inBatchExecution = false;
+        plannedQueues.clear();
+        if (collection) {
+          collection = finalizeCollection(collection);
+          try {
+            writeManifest(manifestPath, collection);
+          } catch (cause) {
+            batchPersistenceErrors.push(
+              `manifest finalize: ${errorMessage(cause)}`,
+            );
+          }
+        }
+      }
+
+      if (hasWorkError) {
+        if (batchPersistenceErrors.length)
+          throw new Error(
+            `${errorMessage(workError)}\nEvidence persistence failed:\n${batchPersistenceErrors.map((e) => `  ${e}`).join("\n")}`,
+            { cause: workError },
+          );
+        throw workError;
+      }
+      if (batchPersistenceErrors.length)
+        throw new Error(
+          `Evidence persistence failed:\n${batchPersistenceErrors.map((e) => `  ${e}`).join("\n")}`,
+        );
+      return result;
+    },
   };
 }
