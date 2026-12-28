@@ -46,7 +46,7 @@
     "ExecutionScopeId": { "type": "string", "minLength": 1 },
     "ScopeAvailability": {
       "type": "string",
-      "enum": ["planned", "in-progress", "complete", "interrupted"]
+      "enum": ["planned", "in-progress", "complete", "interrupted", "skipped"]
     },
     "EvidenceReference": {
       "type": "object",

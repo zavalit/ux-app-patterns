@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -13,6 +19,7 @@ import {
   loadSuite,
   type ExecutionPhase,
   type ExecutionScope,
+  type LoadedSuite,
   type Registry,
   type Run,
 } from "@ux-app-patterns/host";
@@ -25,14 +32,35 @@ import {
   type RunReport,
 } from "../src/index.ts";
 
-function stubScope(runId: string, phase: ExecutionPhase): ExecutionScope {
+function stubSuite(
+  rootDir: string,
+): Pick<LoadedSuite, "executionId" | "rootDir" | "manifestPath"> {
+  return {
+    executionId: "test-exec",
+    rootDir,
+    manifestPath: join(rootDir, "manifest.json"),
+  };
+}
+
+function stubScope(
+  rootDir: string,
+  runId: string,
+  phase: ExecutionPhase,
+): ExecutionScope {
   return {
     id: `${runId}/${phase}`,
     suiteExecution: "test-exec",
     runId,
     phase,
-    directory: { path: `/tmp/test-exec/${runId}/${phase}` },
+    directory: { path: join(rootDir, runId, phase) },
   };
+}
+
+function writeStubTrace(scopeDir: string): string {
+  mkdirSync(scopeDir, { recursive: true });
+  const file = join(scopeDir, "playwright-trace.zip");
+  writeFileSync(file, "stub-trace");
+  return file;
 }
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
@@ -127,7 +155,7 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     ...fields,
     checks: [],
     allocateScope: (phase) =>
-      stubScope(`${fields.test}--${fields.journey}`, phase),
+      stubScope("/tmp/unused", `${fields.test}--${fields.journey}`, phase),
     execute: () =>
       Promise.resolve({
         kind: "completed",
@@ -169,7 +197,10 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
 test("performRuns rejects after all runs when a run crashes, a check has a finding, or a declared check never ran, and reports what was executed", async () => {
   const performed: string[] = [];
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const exec1Root = join(directory, "exec-1");
+  const exec2Root = join(directory, "exec-2");
   const report = join(directory, "report.json");
+  let activeRoot = exec1Root;
   const run = (
     name: string,
     status?: CheckResult["status"],
@@ -186,7 +217,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
       executor: "e",
       inputMode: "keyboard",
       checks: declared ? ["check"] : [],
-      allocateScope: (phase) => stubScope(`${name}--j`, phase),
+      allocateScope: (phase) => stubScope(activeRoot, `${name}--j`, phase),
       async execute() {
         performed.push(name);
         return {
@@ -221,16 +252,19 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
   try {
     await performRuns(
       [run("undeclared", undefined, false), run("regular", "passed")],
-      options,
+      { ...options, suite: stubSuite(exec1Root) },
     );
     performed.length = 0;
+    activeRoot = exec2Root;
+    let crashTracePath = "";
     await assert.rejects(
       performRuns(
         [
           {
             ...run("crash"),
-            execute: () =>
-              Promise.resolve({
+            execute: async (runOptions) => {
+              crashTracePath = writeStubTrace(runOptions!.artifacts!.path);
+              return {
                 kind: "completed",
                 result: {
                   kind: "failed",
@@ -244,17 +278,18 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
                 },
                 artifacts: [
                   {
-                    path: "/tmp/crash/playwright-trace.zip",
+                    path: crashTracePath,
                     contract: "playwright/trace",
                   },
                 ],
-              }),
+              };
+            },
           },
           run("finding", "failed"),
           run("never-checked"),
           run("regular", "passed"),
         ],
-        { ...options, report },
+        { ...options, suite: stubSuite(exec2Root), report },
       ),
       (error: Error) =>
         /3 of 4 runs/.test(error.message) &&
@@ -299,7 +334,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
           [],
           [],
           ["press"],
-          ["/tmp/crash/playwright-trace.zip"],
+          [crashTracePath],
           "no way through",
         ],
         [
@@ -341,6 +376,7 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
 });
 
 test("a live run says when the canonical route failed and the fallback stepped in", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const lines: string[] = [];
   const originalLog = console.log;
   console.log = (line: string) => lines.push(line);
@@ -368,7 +404,7 @@ test("a live run says when the canonical route failed and the fallback stepped i
           executor: "e",
           inputMode: "keyboard",
           checks: [],
-          allocateScope: (phase) => stubScope("t--j", phase),
+          allocateScope: (phase) => stubScope(directory, "t--j", phase),
           execute: () =>
             Promise.resolve({
               kind: "completed",
@@ -383,12 +419,18 @@ test("a live run says when the canonical route failed and the fallback stepped i
           verify: () => Promise.reject(new Error("unused")),
         },
       ],
-      { materialise: false, replay: false, outDir: "" },
+      {
+        materialise: false,
+        replay: false,
+        outDir: "",
+        suite: stubSuite(directory),
+      },
     );
   } finally {
     console.log = originalLog;
+    rmSync(directory, { recursive: true, force: true });
   }
-  assert.deepEqual(lines.slice(1), [
+  assert.deepEqual(lines.slice(1, 5), [
     "walked",
     "recovered",
     "   canonical failed (no focus): continued with the fallback",
@@ -398,11 +440,10 @@ test("a live run says when the canonical route failed and the fallback stepped i
 
 test("the report of a replay holds its path, failedStep, status, and artifacts, also when it fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const execRoot = join(directory, "exec");
   const report = join(directory, "report.json");
   const taken = [{ relationship: "taken", performed: [{ kind: "press" }] }];
-  const trace = [
-    { path: "/tmp/replay/playwright-trace.zip", contract: "playwright/trace" },
-  ];
+  const tracePaths: Record<string, string> = {};
   const run = (test: string, fails: boolean): Run => ({
     id: `${test}--j`,
     suiteExecution: "test-exec",
@@ -411,11 +452,13 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
     executor: "e",
     inputMode: "keyboard",
     checks: [],
-    allocateScope: (phase) => stubScope(`${test}--j`, phase),
+    allocateScope: (phase) => stubScope(execRoot, `${test}--j`, phase),
     execute: () => Promise.reject(new Error("unused")),
     materialise: () => Promise.reject(new Error("unused")),
-    verify: () =>
-      Promise.resolve({
+    verify: async (_mat, runOptions) => {
+      const tracePath = writeStubTrace(runOptions!.artifacts!.path);
+      tracePaths[test] = tracePath;
+      return {
         kind: "completed",
         result: fails
           ? {
@@ -438,8 +481,9 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
                 canonicalFailures: [],
               },
             },
-        artifacts: trace,
-      }),
+        artifacts: [{ path: tracePath, contract: "playwright/trace" }],
+      };
+    },
   });
   const runs = [run("passes", false), run("fails", true)];
   const originalLog = console.log;
@@ -453,6 +497,7 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
         replay: true,
         outDir: directory,
         report,
+        suite: stubSuite(execRoot),
       }),
       /1 of 2 runs/,
     );
@@ -468,7 +513,7 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
       unverified: [],
       assumed: [],
       findings: [],
-      artifacts: trace,
+      artifacts: [{ path: tracePaths.passes!, contract: "playwright/trace" }],
     });
     assert.equal(fails?.status, "failed");
     assert.deepEqual(fails?.replayed, {
@@ -481,7 +526,7 @@ test("the report of a replay holds its path, failedStep, status, and artifacts, 
         performed: [{ kind: "activate" }],
       },
       findings: [],
-      artifacts: trace,
+      artifacts: [{ path: tracePaths.fails!, contract: "playwright/trace" }],
       error: "stuck",
     });
     assert.equal(fails?.error, undefined);
@@ -538,13 +583,12 @@ executors:
 
 test("materialisation write failure preserves collected steps, artifacts, and lifecycleErrors without claiming materialisationPath", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const execRoot = join(directory, "exec");
   const report = join(directory, "report.json");
   // Place a regular file where outDir expects a directory so writing the artifact fails.
   const blockedOutDir = join(directory, "blocked");
   writeFileSync(blockedOutDir, "not a directory");
-  const trace = [
-    { path: "/tmp/mat/playwright-trace.zip", contract: "playwright/trace" },
-  ];
+  let tracePath = "";
   const originalLog = console.log;
   console.log = () => {};
   try {
@@ -559,10 +603,11 @@ test("materialisation write failure preserves collected steps, artifacts, and li
             executor: "e",
             inputMode: "keyboard",
             checks: [],
-            allocateScope: (phase) => stubScope("t--j", phase),
+            allocateScope: (phase) => stubScope(execRoot, "t--j", phase),
             execute: () => Promise.reject(new Error("unused")),
-            materialise: () =>
-              Promise.resolve({
+            materialise: async (runOptions) => {
+              tracePath = writeStubTrace(runOptions!.artifacts!.path);
+              return {
                 kind: "completed",
                 result: {
                   kind: "completed",
@@ -582,9 +627,10 @@ test("materialisation write failure preserves collected steps, artifacts, and li
                     relationships: [],
                   },
                 },
-                artifacts: trace,
+                artifacts: [{ path: tracePath, contract: "playwright/trace" }],
                 lifecycleErrors: ["browser close: already closed"],
-              }),
+              };
+            },
             verify: () => Promise.reject(new Error("unused")),
           },
         ],
@@ -593,6 +639,7 @@ test("materialisation write failure preserves collected steps, artifacts, and li
           replay: false,
           outDir: blockedOutDir,
           report,
+          suite: stubSuite(execRoot),
         },
       ),
       /1 of 1 runs/,
@@ -603,7 +650,9 @@ test("materialisation write failure preserves collected steps, artifacts, and li
     assert.equal(entry?.status, "failed");
     assert.equal(entry?.materialisationPath, undefined);
     assert.equal(entry?.steps.length, 1);
-    assert.deepEqual(entry?.artifacts, trace);
+    assert.deepEqual(entry?.artifacts, [
+      { path: tracePath, contract: "playwright/trace" },
+    ]);
     assert.deepEqual(entry?.lifecycleErrors, ["browser close: already closed"]);
     assert.ok(entry?.error);
   } finally {

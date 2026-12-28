@@ -2,6 +2,7 @@
 // Uses Ajv with the generated manifest JSON Schema; knows nothing about journeys or outcomes.
 import { randomUUID } from "node:crypto";
 import {
+  linkSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -59,7 +60,7 @@ export const hostProducer: DataProducer = (() => {
 const errorMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
 
-function writeAtomicJson(filePath: string, value: unknown): void {
+function writeAtomicText(filePath: string, content: string): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
   const tempPath = resolvePath(
@@ -67,7 +68,7 @@ function writeAtomicJson(filePath: string, value: unknown): void {
     `.${basename(filePath)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
   );
   try {
-    writeFileSync(tempPath, JSON.stringify(value, null, 2) + "\n", "utf8");
+    writeFileSync(tempPath, content, { encoding: "utf8", flag: "wx" });
     renameSync(tempPath, filePath);
   } catch (cause) {
     try {
@@ -77,6 +78,16 @@ function writeAtomicJson(filePath: string, value: unknown): void {
     }
     throw cause;
   }
+}
+
+export function writeAtomicJson(filePath: string, value: unknown): void {
+  writeAtomicText(filePath, JSON.stringify(value, null, 2) + "\n");
+}
+
+function serializeManifest(collection: EvidenceCollection): string {
+  const serialized = JSON.stringify(collection, null, 2) + "\n";
+  decodeManifest(JSON.parse(serialized));
+  return serialized;
 }
 
 export function relativizeEvidencePath(
@@ -114,29 +125,72 @@ export function resolveEvidencePath(
   return resolvedTarget;
 }
 
+/** Atomically creates an initial manifest, failing closed via EEXIST if one already exists. */
+export function createManifest(
+  manifestPath: string,
+  collection: EvidenceCollection,
+): void {
+  const serialized = serializeManifest(collection);
+  const dir = dirname(manifestPath);
+  mkdirSync(dir, { recursive: true });
+  const tempPath = resolvePath(
+    dir,
+    `.${basename(manifestPath)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
+  );
+  try {
+    writeFileSync(tempPath, serialized, { encoding: "utf8", flag: "wx" });
+    linkSync(tempPath, manifestPath);
+  } catch (cause) {
+    if (
+      typeof cause === "object" &&
+      cause !== null &&
+      "code" in cause &&
+      cause.code === "EEXIST"
+    )
+      throw new Error(
+        `Evidence manifest already exists at ${manifestPath}; refusing to overwrite an existing execution`,
+        { cause },
+      );
+    throw cause;
+  } finally {
+    try {
+      unlinkSync(tempPath);
+    } catch (cleanupError) {
+      void cleanupError;
+    }
+  }
+}
+
 export function writeManifest(
   manifestPath: string,
   collection: EvidenceCollection,
 ): void {
-  writeAtomicJson(manifestPath, collection);
+  writeAtomicText(manifestPath, serializeManifest(collection));
 }
 
-/** Atomically writes one structured data product and returns its contract-aware ArtifactRef. */
-export function writeEvidenceJson(
+/** Binds a structured data contract's identifier to its schema validator. */
+export type JsonContract<T> = Readonly<{
+  readonly id: DataContractId;
+  decode(raw: unknown): T;
+}>;
+
+/** Validates and atomically writes one structured data product, returning its ArtifactRef. */
+export function writeEvidenceJson<T>(
   rootDir: string,
   scopeDir: string,
   fileName: string,
-  data: unknown,
-  contract: DataContractId,
+  data: T,
+  contract: JsonContract<T>,
   producer?: DataProducer,
 ): ArtifactRef {
   const filePath = resolvePath(scopeDir, fileName);
-  // Validate containment inside rootDir before writing.
   relativizeEvidencePath(rootDir, scopeDir, filePath);
-  writeAtomicJson(filePath, data);
+  const serialized = JSON.stringify(data, null, 2) + "\n";
+  contract.decode(JSON.parse(serialized));
+  writeAtomicText(filePath, serialized);
   return {
     path: filePath,
-    contract,
+    contract: contract.id,
     mediaType: "application/json",
     ...(producer !== undefined && { producer }),
   };
@@ -170,6 +224,18 @@ export function recordScopeArtifacts(
         scopeDir,
         artifact.path,
       );
+      const resolvedFile = resolveEvidencePath(rootDir, portablePath);
+      let isFile = false;
+      try {
+        isFile = statSync(resolvedFile).isFile();
+      } catch (cause) {
+        throw new Error(
+          `Artifact does not exist at ${portablePath}: ${errorMessage(cause)}`,
+          { cause },
+        );
+      }
+      if (!isFile)
+        throw new Error(`Artifact at ${portablePath} is not a regular file`);
       next = addEvidence(next, {
         scope: scopeId,
         path: portablePath,

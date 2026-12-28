@@ -1,0 +1,360 @@
+{
+  "$id": "mesh/materialise-outcome/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PersistedMaterialiseOutcome",
+  "definitions": {
+    "PersistedMaterialiseOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operationalError": { "$ref": "#/definitions/SerializedError" },
+        "contract": {
+          "type": "string",
+          "const": "mesh/materialise-outcome/v1"
+        },
+        "version": { "type": "number", "const": 1 },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "scope": { "$ref": "#/definitions/ExecutionScopeId" },
+        "run": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "runId": { "$ref": "#/definitions/RunId" },
+            "test": { "type": "string" },
+            "journey": { "type": "string" },
+            "caseId": { "type": "string" },
+            "executor": { "type": "string" },
+            "inputMode": { "$ref": "#/definitions/Id" },
+            "checks": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The ids of the checks this journey declares; each of them has to run."
+            }
+          },
+          "required": [
+            "checks",
+            "executor",
+            "inputMode",
+            "journey",
+            "runId",
+            "test"
+          ]
+        },
+        "session": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "completed" },
+                "outcome": {
+                  "$ref": "#/definitions/SerializedMaterialiseOutcome"
+                }
+              },
+              "required": ["kind", "outcome"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "failed" },
+                "error": { "$ref": "#/definitions/SerializedError" }
+              },
+              "required": ["kind", "error"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "not-started" },
+                "error": { "$ref": "#/definitions/SerializedError" }
+              },
+              "required": ["kind", "error"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "lifecycleErrors": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": [
+        "contract",
+        "run",
+        "scope",
+        "session",
+        "suiteExecution",
+        "version"
+      ]
+    },
+    "SerializedError": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" }
+      },
+      "required": ["name", "message"],
+      "additionalProperties": false,
+      "description": "Serialized form of a runtime Error value in persisted execution data."
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 },
+    "RunId": { "type": "string", "minLength": 1 },
+    "Id": { "type": "string", "minLength": 1 },
+    "SerializedMaterialiseOutcome": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "materialisationPath": { "type": "string", "minLength": 1 },
+            "kind": { "type": "string", "const": "completed" },
+            "steps": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/ExecutionStep" }
+            }
+          },
+          "required": ["kind", "steps"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "error": { "$ref": "#/definitions/SerializedError" },
+            "kind": { "type": "string", "const": "failed" },
+            "steps": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/ExecutionStep" }
+            },
+            "failedStep": { "$ref": "#/definitions/FailedStep" }
+          },
+          "required": ["error", "kind", "steps"]
+        }
+      ]
+    },
+    "ExecutionStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outcome": { "type": "string" },
+        "materialisation": {
+          "$ref": "#/definitions/RelationshipMaterialisation"
+        },
+        "trace": { "type": "string" },
+        "relationship": { "$ref": "#/definitions/Id" },
+        "performed": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/PerformedAction" }
+        },
+        "canonicalFailure": { "$ref": "#/definitions/CanonicalFailure" },
+        "checks": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/CheckResult" }
+        }
+      },
+      "required": ["outcome", "performed", "relationship", "trace"],
+      "description": "Traceable step produced during live execution or materialisation."
+    },
+    "RelationshipMaterialisation": {
+      "type": "object",
+      "properties": {
+        "relationship": { "$ref": "#/definitions/Id" },
+        "source": { "$ref": "#/definitions/Id" },
+        "destination": { "$ref": "#/definitions/Id" },
+        "direction": { "type": "string", "enum": ["forward", "backward"] },
+        "before": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Expectation" }
+        },
+        "interaction": { "$ref": "#/definitions/RecordedInteraction" },
+        "fallback": { "$ref": "#/definitions/RecordedInteraction" },
+        "after": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Expectation" }
+        },
+        "temporary": { "type": "boolean", "const": true },
+        "assumed": { "type": "array", "items": { "$ref": "#/definitions/Id" } },
+        "effect": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "standing": { "type": "string", "const": "verified" },
+                "expectations": {
+                  "type": "array",
+                  "items": { "$ref": "#/definitions/Expectation" }
+                },
+                "id": { "$ref": "#/definitions/Id" }
+              },
+              "required": ["expectations", "id", "standing"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "standing": { "type": "string", "const": "unverified" },
+                "id": { "$ref": "#/definitions/Id" }
+              },
+              "required": ["id", "standing"]
+            }
+          ]
+        }
+      },
+      "required": ["relationship", "destination", "before", "after"],
+      "additionalProperties": false
+    },
+    "Expectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subject": { "$ref": "#/definitions/Id" },
+        "absent": { "type": "boolean", "const": true },
+        "locators": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Locator" }
+        },
+        "count": { "type": "number" },
+        "inside": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Locator" }
+        }
+      },
+      "required": ["locators", "subject"],
+      "description": "Portable locator predicate asserting that an opening, before, after, or effect expectation holds."
+    },
+    "Locator": {
+      "anyOf": [
+        { "$ref": "#/definitions/AccessibleLocator" },
+        { "$ref": "#/definitions/CustomLocator" }
+      ],
+      "description": "Authored/portable locator. Every locator in execution-model is portable JSON data."
+    },
+    "AccessibleLocator": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "const": "accessible" },
+        "locator": { "$ref": "#/definitions/Id" },
+        "unique": {
+          "type": "boolean",
+          "const": true,
+          "description": "A bound context must still name exactly one object in a fresh session."
+        },
+        "role": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "features": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string" },
+              "target": { "$ref": "#/definitions/Locator" }
+            },
+            "required": ["type", "target"],
+            "additionalProperties": false
+          }
+        },
+        "within": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Locator" },
+          "description": "The object lies within one that each of these finds."
+        }
+      },
+      "required": ["kind", "locator", "features", "relations", "within"],
+      "additionalProperties": false
+    },
+    "CustomLocator": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "const": "custom" },
+        "locator": { "$ref": "#/definitions/Id" },
+        "unique": { "type": "boolean", "const": true },
+        "extensions": { "type": "object", "additionalProperties": {} },
+        "within": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Locator" },
+          "description": "The object lies within one that each of these finds."
+        }
+      },
+      "required": ["kind", "locator", "extensions", "within"],
+      "additionalProperties": false
+    },
+    "RecordedInteraction": {
+      "type": "object",
+      "properties": {
+        "inputMode": { "$ref": "#/definitions/Id" },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/PhysicalStep" }
+        }
+      },
+      "required": ["inputMode", "steps"],
+      "additionalProperties": false
+    },
+    "PhysicalStep": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string" },
+        "target": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Locator" }
+        },
+        "params": { "type": "object", "additionalProperties": {} }
+      },
+      "required": ["kind"],
+      "additionalProperties": false,
+      "description": "One physical step executed by a Session and recorded in a Materialisation. Intermediate moves omit `target`; only the final move (or activation when 0 moves) carries the modeled target locator, failing closed if it does not resolve uniquely."
+    },
+    "PerformedAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string" },
+        "value": { "type": "string" },
+        "detail": { "type": "string" },
+        "role": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "required": ["kind"],
+      "description": "Modality-owned description of one physical action performed, for traces and diagnostics."
+    },
+    "CanonicalFailure": {
+      "type": "object",
+      "properties": {
+        "stepIndex": { "type": "number" },
+        "relationship": { "$ref": "#/definitions/Id" },
+        "message": { "type": "string" }
+      },
+      "required": ["stepIndex", "relationship", "message"],
+      "additionalProperties": false
+    },
+    "CheckResult": {
+      "type": "object",
+      "properties": {
+        "checkId": { "type": "string" },
+        "kind": { "type": "string" },
+        "status": { "type": "string", "enum": ["passed", "failed"] },
+        "message": { "type": "string" }
+      },
+      "required": ["checkId", "kind", "status"],
+      "additionalProperties": false
+    },
+    "FailedStep": {
+      "type": "object",
+      "properties": {
+        "stepIndex": { "type": "number" },
+        "relationship": { "$ref": "#/definitions/Id" },
+        "performed": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/PerformedAction" }
+        },
+        "canonicalFailure": { "$ref": "#/definitions/CanonicalFailure" }
+      },
+      "required": ["stepIndex", "relationship", "performed"],
+      "additionalProperties": false,
+      "description": "The relationship in progress when execution failed, preserving actions already performed."
+    }
+  }
+}

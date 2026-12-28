@@ -10,7 +10,7 @@ export const EVIDENCE_MANIFEST_CONTRACT = "mesh/evidence-manifest/v1" as const;
 export type EvidenceAvailability = "in-progress" | "complete" | "interrupted";
 
 export type ScopeAvailability =
-  "planned" | "in-progress" | "complete" | "interrupted";
+  "planned" | "in-progress" | "complete" | "interrupted" | "skipped";
 
 export type EvidenceScope = Readonly<{
   id: ExecutionScopeId;
@@ -145,8 +145,10 @@ export function finalizeCollection(
   collection: EvidenceCollection,
 ): EvidenceCollection {
   const complete =
-    collection.scopes.every((scope) => scope.availability === "complete") &&
-    collection.entries.every((entry) => entry.availability === "complete");
+    collection.scopes.every(
+      (scope) =>
+        scope.availability === "complete" || scope.availability === "skipped",
+    ) && collection.entries.every((entry) => entry.availability === "complete");
   return Object.freeze({
     ...collection,
     availability: complete ? "complete" : "interrupted",
