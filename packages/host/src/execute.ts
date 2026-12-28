@@ -8,6 +8,7 @@ import {
   type ExecutionOutcome,
   type Materialisation,
   type MaterialisationOutcome,
+  type MaterialiseOutcome,
   type SessionResult,
 } from "@ux-app-patterns/execution-model";
 import {
@@ -28,11 +29,8 @@ import {
   writeManifest,
   type EvidenceCollection,
   type JsonContract,
-  type MaterialisationWrite,
-  type PersistedMaterialiseResult,
   type ScopeAggregationResult,
   type ScopeAvailability,
-  type SessionAttempt,
 } from "./evidence/index.ts";
 import type {
   ExecutionScope,
@@ -53,6 +51,23 @@ export type ExecutionMode =
       materialisationPathOf: (run: Run) => string;
     }>;
 
+export type SessionAttempt<T> =
+  | Readonly<{ kind: "session"; session: SessionResult<T> }>
+  | Readonly<{ kind: "rejected"; error: Error }>;
+
+export type MaterialisationWrite =
+  | Readonly<{ kind: "written"; path: string }>
+  | Readonly<{ kind: "failed"; error: Error }>;
+
+/**
+ * Completed materialisation requires an explicit reusable-document write outcome;
+ * failed materialisations cannot carry a write outcome.
+ */
+export type MaterialiseResult =
+  | (Extract<MaterialiseOutcome, { kind: "completed" }> &
+      Readonly<{ write: MaterialisationWrite }>)
+  | Extract<MaterialiseOutcome, { kind: "failed" }>;
+
 export type LiveRunResult = Readonly<{
   kind: "live";
   run: Run;
@@ -65,7 +80,7 @@ export type MaterialiseRunResult = Readonly<{
   kind: "materialise";
   run: Run;
   scope: ExecutionScope;
-  attempt: SessionAttempt<PersistedMaterialiseResult>;
+  attempt: SessionAttempt<MaterialiseResult>;
   evidenceErrors: readonly string[];
 }>;
 
@@ -303,7 +318,7 @@ async function attemptMaterialise(
   run: Run,
   scope: ExecutionScope,
   materialisationPath: string,
-): Promise<SessionAttempt<PersistedMaterialiseResult>> {
+): Promise<SessionAttempt<MaterialiseResult>> {
   const attempt = await captureSession(() =>
     run.materialise({ artifacts: scope.directory }),
   );
@@ -329,7 +344,7 @@ async function attemptMaterialise(
 }
 
 const writtenMaterialisationPath = (
-  attempt: SessionAttempt<PersistedMaterialiseResult>,
+  attempt: SessionAttempt<MaterialiseResult>,
 ): string | undefined =>
   attempt.kind === "session" &&
   attempt.session.kind === "completed" &&

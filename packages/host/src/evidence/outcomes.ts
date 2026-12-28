@@ -6,8 +6,8 @@ import type {
   MaterialisationOutcome,
   MaterialiseOutcome,
   SerializedError,
-  SessionResult,
 } from "@ux-app-patterns/execution-model";
+import type { MaterialiseResult, SessionAttempt } from "../execute.ts";
 import type { RunDescriptor } from "../report.ts";
 import type {
   ExecutionScope,
@@ -28,23 +28,6 @@ export const MATERIALISE_OUTCOME_CONTRACT =
   "mesh/materialise-outcome/v1" as const;
 export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v1" as const;
 
-export type SessionAttempt<T> =
-  | Readonly<{ kind: "session"; session: SessionResult<T> }>
-  | Readonly<{ kind: "rejected"; error: Error }>;
-
-export type MaterialisationWrite =
-  | Readonly<{ kind: "written"; path: string }>
-  | Readonly<{ kind: "failed"; error: Error }>;
-
-/**
- * Completed materialisation requires an explicit reusable-document write outcome;
- * failed materialisations cannot carry a write outcome.
- */
-export type PersistedMaterialiseResult =
-  | (Extract<MaterialiseOutcome, { kind: "completed" }> &
-      Readonly<{ write: MaterialisationWrite }>)
-  | Extract<MaterialiseOutcome, { kind: "failed" }>;
-
 type SerializedFailed<T extends { kind: "failed"; error: Error }> = Omit<
   T,
   "error"
@@ -55,15 +38,20 @@ export type SerializedExecutionOutcome =
   | Extract<ExecutionOutcome, { kind: "completed" }>
   | SerializedFailed<Extract<ExecutionOutcome, { kind: "failed" }>>;
 
+export type SerializedMaterialisationWrite =
+  | Readonly<{
+      kind: "written";
+      /** @minLength 1 */
+      path: string;
+    }>
+  | Readonly<{ kind: "failed"; error: SerializedError }>;
+
 export type SerializedMaterialiseOutcome =
   | (Omit<
       Extract<MaterialiseOutcome, { kind: "completed" }>,
       "materialisation"
     > &
-      Readonly<{
-        /** @minLength 1 */
-        materialisationPath?: string;
-      }>)
+      Readonly<{ write: SerializedMaterialisationWrite }>)
   | SerializedFailed<Extract<MaterialiseOutcome, { kind: "failed" }>>;
 
 export type SerializedReplayOutcome =
@@ -95,8 +83,7 @@ export type PersistedLiveExecutionOutcome = OutcomeEnvelope<
 export type PersistedMaterialiseOutcome = OutcomeEnvelope<
   typeof MATERIALISE_OUTCOME_CONTRACT,
   SerializedMaterialiseOutcome
-> &
-  Readonly<{ operationalError?: SerializedError }>;
+>;
 
 export type PersistedReplayOutcome = OutcomeEnvelope<
   typeof REPLAY_OUTCOME_CONTRACT,
@@ -240,34 +227,28 @@ export function toLiveOutcome(
 export function toMaterialiseOutcome(
   scope: ExecutionScope,
   run: RunMeta,
-  attempt: SessionAttempt<PersistedMaterialiseResult>,
+  attempt: SessionAttempt<MaterialiseResult>,
 ): PersistedMaterialiseOutcome {
-  const operationalError =
-    attempt.kind === "session" &&
-    attempt.session.kind === "completed" &&
-    attempt.session.result.kind === "completed" &&
-    attempt.session.result.write.kind === "failed"
-      ? serializeError(attempt.session.result.write.error)
-      : undefined;
-  return {
-    ...toEnvelope(
-      MATERIALISE_OUTCOME_CONTRACT,
-      scope,
-      run,
-      attempt,
-      (result) =>
-        result.kind === "completed"
-          ? {
-              kind: "completed" as const,
-              steps: result.steps,
-              ...(result.write.kind === "written" && {
-                materialisationPath: result.write.path,
-              }),
-            }
-          : serializeFailed(result),
-    ),
-    ...(operationalError !== undefined && { operationalError }),
-  };
+  return toEnvelope(
+    MATERIALISE_OUTCOME_CONTRACT,
+    scope,
+    run,
+    attempt,
+    (result) =>
+      result.kind === "completed"
+        ? {
+            kind: "completed" as const,
+            steps: result.steps,
+            write:
+              result.write.kind === "written"
+                ? { kind: "written" as const, path: result.write.path }
+                : {
+                    kind: "failed" as const,
+                    error: serializeError(result.write.error),
+                  },
+          }
+        : serializeFailed(result),
+  );
 }
 
 export function toReplayOutcome(

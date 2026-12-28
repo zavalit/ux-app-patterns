@@ -5,9 +5,7 @@
   "definitions": {
     "PersistedMaterialiseOutcome": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
-        "operationalError": { "$ref": "#/definitions/SerializedError" },
         "contract": {
           "type": "string",
           "const": "mesh/materialise-outcome/v1"
@@ -77,22 +75,13 @@
       },
       "required": [
         "contract",
-        "run",
-        "scope",
-        "session",
+        "version",
         "suiteExecution",
-        "version"
-      ]
-    },
-    "SerializedError": {
-      "type": "object",
-      "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "message": { "type": "string" }
-      },
-      "required": ["name", "message"],
-      "additionalProperties": false,
-      "description": "Serialized form of a runtime Error value in persisted execution data."
+        "scope",
+        "run",
+        "session"
+      ],
+      "additionalProperties": false
     },
     "SuiteExecutionId": { "type": "string", "minLength": 1 },
     "ExecutionScopeId": { "type": "string", "minLength": 1 },
@@ -104,14 +93,14 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "materialisationPath": { "type": "string", "minLength": 1 },
+            "write": { "$ref": "#/definitions/SerializedMaterialisationWrite" },
             "kind": { "type": "string", "const": "completed" },
             "steps": {
               "type": "array",
               "items": { "$ref": "#/definitions/ExecutionStep" }
             }
           },
-          "required": ["kind", "steps"]
+          "required": ["kind", "steps", "write"]
         },
         {
           "type": "object",
@@ -128,6 +117,38 @@
           "required": ["error", "kind", "steps"]
         }
       ]
+    },
+    "SerializedMaterialisationWrite": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "written" },
+            "path": { "type": "string", "minLength": 1 }
+          },
+          "required": ["kind", "path"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "failed" },
+            "error": { "$ref": "#/definitions/SerializedError" }
+          },
+          "required": ["kind", "error"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SerializedError": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" }
+      },
+      "required": ["name", "message"],
+      "additionalProperties": false,
+      "description": "Serialized form of a runtime Error value in persisted execution data."
     },
     "ExecutionStep": {
       "type": "object",

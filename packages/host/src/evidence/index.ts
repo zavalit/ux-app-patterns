@@ -22,16 +22,14 @@ export {
   toLiveOutcome,
   toMaterialiseOutcome,
   toReplayOutcome,
-  type MaterialisationWrite,
   type PersistedLiveExecutionOutcome,
   type PersistedMaterialiseOutcome,
-  type PersistedMaterialiseResult,
   type PersistedOutcome,
   type PersistedReplayOutcome,
   type SerializedExecutionOutcome,
+  type SerializedMaterialisationWrite,
   type SerializedMaterialiseOutcome,
   type SerializedReplayOutcome,
-  type SessionAttempt,
 } from "./outcomes.ts";
 export {
   createManifest,

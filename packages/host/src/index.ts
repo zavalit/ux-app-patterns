@@ -16,9 +16,12 @@ export {
   type EvidenceSuiteTarget,
   type ExecutionMode,
   type LiveRunResult,
+  type MaterialisationWrite,
   type MaterialiseAndReplayRunResult,
+  type MaterialiseResult,
   type MaterialiseRunResult,
   type ReplayRunResult,
+  type SessionAttempt,
   type SkippedReplayResult,
   type SuiteRunResult,
 } from "./execute.ts";
@@ -37,14 +40,12 @@ export {
   type EvidenceReference,
   type EvidenceScope,
   type LoadedEvidenceCollection,
-  type MaterialisationWrite,
   type PersistedLiveExecutionOutcome,
   type PersistedMaterialiseOutcome,
-  type PersistedMaterialiseResult,
   type PersistedOutcome,
   type PersistedReplayOutcome,
   type ScopeAvailability,
-  type SessionAttempt,
+  type SerializedMaterialisationWrite,
 } from "./evidence/index.ts";
 export {
   emptyRunReport,
