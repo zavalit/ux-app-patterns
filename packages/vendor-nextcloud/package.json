@@ -10,8 +10,9 @@
   "exports": {
     "./compose": "./src/compose.ts",
     "./available": "./src/available.ts",
-    "./accounts": "./src/accounts.ts",
-    "./pending-share": "./src/pending-share.ts",
+    "./account": "./src/account.ts",
+    "./file": "./src/file.ts",
+    "./federated-share": "./src/federated-share.ts",
     "./web": "./src/client.ts"
   },
   "dependencies": {

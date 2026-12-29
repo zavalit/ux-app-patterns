@@ -203,46 +203,43 @@ test("packages and tests/mesh know no example: neither its path, its model, its 
   );
 });
 
-/** What sets an application up from within the service `name` of a Compose file. */
-function hiddenSetupOf(
-  name: string,
-  service: Readonly<Record<string, unknown>>,
-): string[] {
-  const own = ["build", "entrypoint", "post_start", "pre_stop"].filter(
-    (key) => key in service,
-  );
-  const words = [service.command ?? []].flat().join(" ");
-  const shell = /(?:^|\s)(?:\S*\/)?(?:ba|da|a|z)?sh(?=\s|$)|\S+\.sh\b/.exec(
-    words,
-  );
-  const hook = /[^\s":]*docker-entrypoint[^\s":]*/.exec(
-    JSON.stringify(service),
-  );
+/**
+ * Signs that the service of a Compose file prepares an application besides running it. They are taken from what a
+ * service does, not from the programs it names: any of them may be how an application is started.
+ */
+function preparationIn(service: Readonly<Record<string, unknown>>): string[] {
+  const { entrypoint, command, depends_on: dependencies } = service;
+  const words = [entrypoint, command].flat().join(" ");
   return [
-    ...own.map((key) => `${name} has its own ${key}`),
-    ...(shell ? [`${name} runs ${shell[0].trim()}`] : []),
-    ...(hook ? [`${name} fills ${hook[0]}`] : []),
+    ...("post_start" in service ? ["runs commands after its start"] : []),
+    ...(/&&|[;|\n]/.test(words) ? ["runs more than its own process"] : []),
+    ...(JSON.stringify(dependencies ?? {}).includes("completed_successfully")
+      ? ["waits for a service that only prepares something"]
+      : []),
   ];
 }
 
-test("examples declare their deployments: no script, image or lifecycle hook of their own sets an application up", () => {
-  const examplesDir = path.join(repoRoot, "examples");
-  const violations = ownFilesOf(examplesDir).flatMap((file) => {
-    const relative = path.relative(repoRoot, file);
-    const source = readFileSync(file, "utf8");
-    if (
-      source.startsWith("#!") ||
-      /\.(?:ba|z)?sh$|(?:^|\/)(?:Dockerfile|Containerfile)[^/]*$/.test(relative)
-    )
-      return [`${relative} is a script or builds an image`];
-    if (!/\.ya?ml$/.test(file)) return [];
-    const { services } = parse(source, { merge: true });
-    return Object.entries(services ?? {}).flatMap(([name, service]) =>
-      hiddenSetupOf(name, service as Readonly<Record<string, unknown>>).map(
-        (setup) => `${relative}: ${setup}`,
-      ),
-    );
-  });
+test("deployments of examples run applications and leave their preparation to declared components", () => {
+  const violations = ownFilesOf(path.join(repoRoot, "examples")).flatMap(
+    (file) => {
+      const isImage = /^(?:Docker|Container)file/.test(path.basename(file));
+      const source = readFileSync(file, "utf8");
+      const services = /\.ya?ml$/.test(file)
+        ? Object.entries(parse(source, { merge: true }).services ?? {})
+        : [];
+      if (!isImage && !services.length) return [];
+      return [
+        ...(source.includes("/docker-entrypoint-")
+          ? ["fills a directory of scripts that an image runs"]
+          : []),
+        ...services.flatMap(([name, service]) =>
+          preparationIn(service as Readonly<Record<string, unknown>>).map(
+            (sign) => `${name} ${sign}`,
+          ),
+        ),
+      ].map((sign) => `${path.relative(repoRoot, file)}: ${sign}`);
+    },
+  );
   assert.deepEqual(violations, []);
 });
 

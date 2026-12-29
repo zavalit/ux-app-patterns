@@ -1,6 +1,7 @@
 // Running applications by their logical names: what the providers give, and what depends on them takes.
 import type { ArtifactDirectory } from "@ux-app-patterns/execution-model";
-import { reasonOf } from "./errors.ts";
+import { asError } from "./errors.ts";
+import { jsonOf, send } from "./http.ts";
 import { publish } from "./publish.ts";
 import { mappingOf, textOf } from "./settings.ts";
 
@@ -35,19 +36,17 @@ export function addressIn(applications: unknown, name: string): string {
 async function versionAt(url: string): Promise<string> {
   const failed = (reason: string) =>
     new Error(`No usable Nextcloud at ${url}: ${reason}`);
-  const response = await fetch(new URL("status.php", url), {
-    // A redirect means that the application is known by another address.
-    redirect: "manual",
-    signal: AbortSignal.timeout(30_000),
-  }).catch((cause: unknown) => {
-    throw failed(reasonOf(cause));
-  });
+  const response = await send(new URL("status.php", url)).catch(
+    (cause: unknown) => {
+      throw failed(asError(cause).message);
+    },
+  );
   // Also 400, which is how it answers under a domain that it does not trust.
   if (!response.ok) throw failed(`status.php answers ${response.status}`);
   const status = mappingOf(
     `The status of ${url}`,
-    await response.json().catch((cause: unknown) => {
-      throw failed(reasonOf(cause));
+    await jsonOf(response).catch((cause: unknown) => {
+      throw failed(asError(cause).message);
     }),
   );
   if (status.installed !== true) throw failed("it is not installed");

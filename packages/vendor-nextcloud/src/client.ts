@@ -1,54 +1,46 @@
-// Where one of the provided applications is opened, and what is entered into it.
+// Where the application of an account is opened, and what the account enters to sign in.
 import type { ClientComponent } from "@ux-app-patterns/execution-model";
-import { addressIn } from "./applications.ts";
-import { refuseUnknown, textOf, textsOf } from "./settings.ts";
+import { accessOf } from "./access.ts";
+import { mappingOf, refuseUnknown, textOf, textsOf } from "./settings.ts";
 
-/**
- * The places that Nextcloud has an address for. Who is not signed in gets there by the login page. With
- * `index.php` in front, the Files app would not recognize the place and show all files.
- */
-const places: Readonly<Record<string, string>> = {
-  "pending-shares": "apps/files/pendingshares",
-};
-
-function pathOf(entry: string, place: string): string {
-  const path = places[place];
-  if (path === undefined)
+/** The address of `path` in the application at `url`, which may itself have a path. */
+function addressOf(url: string, entry: string, path: string): string {
+  const { href } = new URL(path, url);
+  if (!href.startsWith(url))
     throw new Error(
-      `entries.${entry} names the unknown place ${place}; known: ${Object.keys(places).join(", ")}`,
+      `entries.${entry} must be a path within the application, without a leading slash`,
     );
-  return path;
+  return href;
 }
 
 export default {
   role: "client",
   create({ options, inputs }) {
-    refuseUnknown("option", options, [
-      "application",
-      "entries",
-      "transitionValues",
-    ]);
-    refuseUnknown("input", inputs, ["applications"]);
-    const url = addressIn(
-      inputs.applications,
-      textOf("application", options.application),
+    refuseUnknown("option", options, ["entries", "signIn"]);
+    refuseUnknown("input", inputs, ["account"]);
+    const { url, user, password } = accessOf(
+      "The input account",
+      inputs.account,
     );
     const addresses = new Map(
       Object.entries(textsOf("entries", options.entries)).map(
-        ([entry, place]) => [entry, new URL(pathOf(entry, place), url).href],
+        ([entry, path]) => [entry, addressOf(url, entry, path)],
       ),
     );
+    // The transitions of the model that enter the name and the password of the account.
+    const signIn = mappingOf("signIn", options.signIn);
+    refuseUnknown("signIn setting", signIn, ["user", "password"]);
     return {
       urlOf(entry) {
         const address = addresses.get(entry);
         if (address === undefined)
-          throw new Error(`entries names no place for ${entry}`);
+          throw new Error(`entries has no path for ${entry}`);
         return address;
       },
-      transitionValues: textsOf(
-        "transitionValues",
-        options.transitionValues ?? {},
-      ),
+      transitionValues: {
+        [textOf("signIn.user", signIn.user)]: user,
+        [textOf("signIn.password", signIn.password)]: password,
+      },
     };
   },
 } satisfies ClientComponent;

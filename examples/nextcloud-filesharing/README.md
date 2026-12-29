@@ -2,18 +2,21 @@
 
 Alice and Bob have accounts on two separate Nextcloud applications. Alice has shared `report.pdf` with Bob across them. Bob signs in, accepts the share and has the report among his files.
 
-Bob's part is the journey, performed in a browser as [model/](model/model.yamlld) states it. Alice's part is a fixture, made through the interfaces of Nextcloud before the journey starts.
+Bob's part is the journey, performed in a browser as [model/](model/model.yamlld) states it. Everything before it is prepared, in the order that `mesh.yaml` declares:
 
-| Prepared by                            | What it does                                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------------ |
-| `applications` in `mesh.yaml`          | Starts both applications from `deployment/`, and removes them with all their data    |
-| `applications` in `mesh.external.yaml` | Checks two applications that already run, and leaves them running                    |
-| `accounts`, only in `mesh.yaml`        | Creates Alice's and Bob's accounts, and removes them afterwards                      |
-| `fixture`                              | Creates Alice's document and the pending share, and removes exactly these afterwards |
+| Preparation                            | What exists while the journey runs                                            |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| `applications` in `mesh.yaml`          | Both applications, started from `deployment/` and removed with all their data |
+| `applications` in `mesh.external.yaml` | Two applications that already run and keep running                            |
+| `alice` and `bob`                      | Their accounts, where Bob has already closed the first-run wizard             |
+| `report`                               | `report.pdf` among Alice's files                                              |
+| `share`                                | Alice's share of it with Bob, which he has not accepted                       |
 
-The two suites differ in `applications`, in `accounts` and in where the passwords come from. Fixture, client, model and journey are the same.
+Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and the browser to the account that signs in. Afterwards each is removed, the last one first.
 
-[deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud. Whatever the journey needs beyond that is declared in `mesh.yaml`.
+The two suites differ in `applications` and in where the passwords come from. The rest is the same.
+
+[deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud.
 
 ## Run it
 
@@ -41,38 +44,46 @@ pnpm mesh:nextcloud --replay
 ### Against applications that already run
 
 ```sh
-export ALICE_PASSWORD=… BOB_PASSWORD=…
 export NEXTCLOUD_A_URL=https://… NEXTCLOUD_B_URL=https://…
+export NEXTCLOUD_A_ADMIN_PASSWORD=… NEXTCLOUD_B_ADMIN_PASSWORD=…
+export ALICE_PASSWORD=… BOB_PASSWORD=…
 pnpm mesh:nextcloud:external
 ```
 
-They have to meet these conditions:
+The run creates the accounts `alice` and `bob` as the administrator `admin`, and removes them by their names with everything in them. If one of them already exists, it is kept and the run fails. Nobody else may use them meanwhile, so choose other names in the suite if they are in use.
 
-- The accounts `alice` and `bob` exist only for tests, use English, and have closed the first-run wizard.
-- Bob has no pending share, and neither of them has a `report.pdf`. Otherwise the fixture refuses to start and changes nothing.
+The applications have to meet these conditions:
+
+- They show the English interface.
 - Shares from the other application are not accepted automatically.
-- Addresses contain no `index.php`, which is how the official image is set up.
+- Addresses contain no `index.php`, which is how the official image is set up. With it, Nextcloud would open all files instead of the pending shares.
 
-If there are no such accounts yet, copy the entry `accounts` from `mesh.yaml`, with the password of an administrator. It refuses to start if one of them exists, and removes both with all their files afterwards.
-
-`deployment/compose.yaml` can also be started by hand. It has no accounts but `admin`:
+`deployment/compose.yaml` can also be started by hand, which also shows Docker's own messages. It has no accounts but `admin`:
 
 ```sh
-export NEXTCLOUD_ADMIN_PASSWORD=… NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142
-docker compose -p my-nextcloud -f examples/nextcloud-filesharing/deployment/compose.yaml up --wait
+NEXTCLOUD_ADMIN_PASSWORD=… NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142 \
+  docker compose -p my-nextcloud -f examples/nextcloud-filesharing/deployment/compose.yaml up --wait
 export NEXTCLOUD_A_URL=http://host.docker.internal:8141 NEXTCLOUD_B_URL=http://host.docker.internal:8142
+export NEXTCLOUD_A_ADMIN_PASSWORD=… NEXTCLOUD_B_ADMIN_PASSWORD=…
+
+# Afterwards
+docker compose -p my-nextcloud down --volumes
 ```
 
 ## What to know
 
-**Use throwaway passwords only.** Mesh records what is typed: Bob's password appears on the console, in `outcome.json`, in `.materialisations/` and in traces. What is published under `prepare/` contains no passwords, neither the data nor the error messages.
+**Use throwaway passwords only.** Mesh records what is typed: Bob's password appears on the console, in `outcome.json`, in `.materialisations/` and in traces. What the preparations publish and print contains none.
 
-**An interrupted run leaves its applications behind.** Ctrl-C ends Mesh without releasing anything. Every run has a Compose project of its own, whose name starts with `mesh-nextcloud-`:
+**Errors of a preparation name the operation and a code, not the reason.** What Docker or Nextcloud wrote is left out, because it may repeat a password. `400 (OCS 107)` for an account, for example, usually means that Nextcloud's password policy did not accept the password. If a start fails, start the deployment by hand as above.
+
+**An interrupted run leaves its applications behind.** Ctrl-C ends Mesh without releasing anything. Every run has a Compose project of its own, whose name starts with `mesh-nextcloud-`. The name is enough to remove it:
 
 ```sh
 docker compose ls --all --filter name=mesh-nextcloud
 docker compose -p mesh-nextcloud-… down --volumes
 ```
+
+Applications that already ran keep the accounts `alice` and `bob` then, and the next run refuses them. Delete them there first.
 
 **Browser and containers use the same addresses**, by default under `host.docker.internal`. Docker Desktop provides that name. On Linux it needs an entry in `/etc/hosts`, and the ports in `compose.yaml` have to be published on an address that the containers reach.
 
@@ -81,5 +92,5 @@ docker compose -p mesh-nextcloud-… down --volumes
 ### Nextcloud 34.0.6
 
 - After Bob has accepted, _Shares_ still says "No shares", also when it is reloaded, while _All files_ lists the report. The journey therefore ends in _All files_.
-- An application takes five federated shares in twenty minutes, then refuses. The fixture fails with `403, Failed to create share`.
+- An application takes five federated shares in twenty minutes, then refuses. Sharing then fails with `403`.
 - Between applications without HTTPS, a share that is withdrawn before it was accepted makes the next one from the same account unusable for fifteen minutes. After a failed run, wait that long or restart Bob's application.

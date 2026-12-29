@@ -98,7 +98,7 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts, a pending federated share as fixture, where a client opens Nextcloud |
+| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts, files and federated shares that exist for as long as something depends on them, where a client opens Nextcloud |
 
 A vendor package holds what is true of one application product
 wherever it is tested. It contributes ordinary components, and no
@@ -106,21 +106,29 @@ other package depends on it.
 
 - Whoever provides an application owns how it runs and how it is
   reached. What depends on it receives addresses by logical name.
+- It offers what the product itself has, such as accounts, files and
+  shares, never the arrangement of one use case. That is composed in
+  the suite.
+- What one component makes, others refer to as an input. An account
+  provides its login, a file its owner and name. So a suite states each
+  of them once, where it is created, and nothing repeats a password.
 - Server settings are native configuration of the deployment. Accounts
   and other state that a journey needs are prepared by declared
-  components, never by the deployment itself. tests/mesh rejects
-  scripts, own images, entrypoints and lifecycle hooks in the Compose
-  files of examples.
-- Such a component uses the application's own interfaces only, so it
-  does not matter who provides the application. It removes what it
-  created, by the identity it obtained for it, and nothing else.
-- A write counts as refused only where the application confirms that
-  nothing changed. Otherwise it is uncertain, and what may be left is
-  reported.
-- A component keeps the credentials among its options out of its error
-  messages, because these are published.
-- Each component declares and validates what it needs itself. There is
-  no common description of an application, an account or a fixture.
+  components, never by the deployment. tests/mesh looks for signs of
+  the latter in the Compose files and image builds of examples. It
+  cannot tell what a health check or an image does.
+- What already exists is refused. State is removed as precisely as the
+  application can identify it: a file by its version, a share by its
+  id, an account only by its name. Accounts are therefore disposable,
+  with names that nobody else uses meanwhile.
+- A change that did not succeed is uncertain, unless the application
+  confirms that nothing changed. What may be left is reported.
+- An error states the operation, the project or address, and the exit
+  code or status. What Docker or an application wrote is left out,
+  because errors are printed and published, and it may repeat
+  credentials.
+- Each component validates what it is given, also when another one of
+  the package provided it.
 
 ### Composition and Presentation
 

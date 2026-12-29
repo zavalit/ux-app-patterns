@@ -15,35 +15,37 @@ prepare:
       # Variables of the Compose file.
       environment:
         NEXTCLOUD_ADMIN_PASSWORD: &admin-password "${NEXTCLOUD_ADMIN_PASSWORD:-admin-test-5Vd8-Kp3x}"
-  - id: accounts
-    use: "@ux-app-patterns/vendor-nextcloud/accounts"
+  - id: alice
+    use: "@ux-app-patterns/vendor-nextcloud/account"
     inputs:
       applications: { from: applications }
     options:
-      administrator:
-        user: admin
-        password: *admin-password
-      accounts:
-        - application: nextcloud-a
-          user: alice
-          password: &alice-password "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
-        - application: nextcloud-b
-          user: bob
-          password: &bob-password "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
-  - id: fixture
-    use: "@ux-app-patterns/vendor-nextcloud/pending-share"
+      application: nextcloud-a
+      administrator: { user: admin, password: *admin-password }
+      user: alice
+      password: "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
+  - id: bob
+    use: "@ux-app-patterns/vendor-nextcloud/account"
     inputs:
       applications: { from: applications }
     options:
-      document: ./fixtures/report.pdf
-      sharer:
-        application: nextcloud-a
-        user: alice
-        password: *alice-password
-      recipient:
-        application: nextcloud-b
-        user: bob
-        password: *bob-password
+      application: nextcloud-b
+      administrator: { user: admin, password: *admin-password }
+      user: bob
+      password: "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
+      # It would cover the page that the journey starts on.
+      firstRunWizard: closed
+  - id: report
+    use: "@ux-app-patterns/vendor-nextcloud/file"
+    inputs:
+      owner: { from: alice }
+    options:
+      source: ./fixtures/report.pdf
+  - id: share
+    use: "@ux-app-patterns/vendor-nextcloud/federated-share"
+    inputs:
+      file: { from: report }
+      recipient: { from: bob }
 
 tests:
   accept-share:
@@ -69,11 +71,11 @@ executors:
     client:
       use: "@ux-app-patterns/vendor-nextcloud/web"
       inputs:
-        applications: { from: applications }
+        account: { from: bob }
       options:
-        application: nextcloud-b
+        # Who is not signed in gets there by the login page.
         entries:
-          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: pending-shares
-        transitionValues:
-          urn:ux-app-patterns:nextcloud-filesharing:enter-account-name: bob
-          urn:ux-app-patterns:nextcloud-filesharing:enter-password: *bob-password
+          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: apps/files/pendingshares
+        signIn:
+          user: urn:ux-app-patterns:nextcloud-filesharing:enter-account-name
+          password: urn:ux-app-patterns:nextcloud-filesharing:enter-password

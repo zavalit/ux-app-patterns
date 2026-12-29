@@ -1,12 +1,6 @@
 export const asError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause), { cause });
 
-/** With its cause, because `fetch` states there why it failed. */
-export function reasonOf(cause: unknown): string {
-  const { message, cause: deeper } = asError(cause);
-  return deeper === undefined ? message : `${message}: ${reasonOf(deeper)}`;
-}
-
 /** The error of a preparation that also failed to remove what it had already created. Both are stated. */
 export const withReleaseErrors = (
   error: Error,

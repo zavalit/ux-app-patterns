@@ -1,5 +1,4 @@
-# Uses two Nextcloud applications that already run, and their accounts. Both are left as they are. The rest is as
-# in mesh.yaml.
+# Uses two Nextcloud applications that already run, and leaves them running. The rest is as in mesh.yaml.
 # What is typed is recorded as evidence, so these are test accounts and nothing else.
 kind: suite
 
@@ -14,20 +13,37 @@ prepare:
       applications:
         nextcloud-a: "${NEXTCLOUD_A_URL}"
         nextcloud-b: "${NEXTCLOUD_B_URL}"
-  - id: fixture
-    use: "@ux-app-patterns/vendor-nextcloud/pending-share"
+  - id: alice
+    use: "@ux-app-patterns/vendor-nextcloud/account"
     inputs:
       applications: { from: applications }
     options:
-      document: ./fixtures/report.pdf
-      sharer:
-        application: nextcloud-a
-        user: alice
-        password: "${ALICE_PASSWORD}"
-      recipient:
-        application: nextcloud-b
-        user: bob
-        password: &bob-password "${BOB_PASSWORD}"
+      application: nextcloud-a
+      administrator: { user: admin, password: "${NEXTCLOUD_A_ADMIN_PASSWORD}" }
+      user: alice
+      password: "${ALICE_PASSWORD}"
+  - id: bob
+    use: "@ux-app-patterns/vendor-nextcloud/account"
+    inputs:
+      applications: { from: applications }
+    options:
+      application: nextcloud-b
+      administrator: { user: admin, password: "${NEXTCLOUD_B_ADMIN_PASSWORD}" }
+      user: bob
+      password: "${BOB_PASSWORD}"
+      # It would cover the page that the journey starts on.
+      firstRunWizard: closed
+  - id: report
+    use: "@ux-app-patterns/vendor-nextcloud/file"
+    inputs:
+      owner: { from: alice }
+    options:
+      source: ./fixtures/report.pdf
+  - id: share
+    use: "@ux-app-patterns/vendor-nextcloud/federated-share"
+    inputs:
+      file: { from: report }
+      recipient: { from: bob }
 
 tests:
   accept-share:
@@ -53,11 +69,11 @@ executors:
     client:
       use: "@ux-app-patterns/vendor-nextcloud/web"
       inputs:
-        applications: { from: applications }
+        account: { from: bob }
       options:
-        application: nextcloud-b
+        # Who is not signed in gets there by the login page.
         entries:
-          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: pending-shares
-        transitionValues:
-          urn:ux-app-patterns:nextcloud-filesharing:enter-account-name: bob
-          urn:ux-app-patterns:nextcloud-filesharing:enter-password: *bob-password
+          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: apps/files/pendingshares
+        signIn:
+          user: urn:ux-app-patterns:nextcloud-filesharing:enter-account-name
+          password: urn:ux-app-patterns:nextcloud-filesharing:enter-password

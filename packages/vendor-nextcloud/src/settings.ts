@@ -1,4 +1,6 @@
 // Reads what a suite states and what a preparation provides. Both arrive unchecked.
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 
 export type Mapping = Readonly<Record<string, unknown>>;
 
@@ -33,4 +35,16 @@ export function refuseUnknown(
 ): void {
   const unknown = Object.keys(given).filter((name) => !known.includes(name));
   if (unknown.length) throw new Error(`Unknown ${what} ${unknown.join(", ")}`);
+}
+
+/** A file that the suite refers to, from where the suite file is. */
+export function localFileOf(
+  what: string,
+  value: unknown,
+  suiteDirectory: string,
+): string {
+  const path = resolve(suiteDirectory, textOf(what, value));
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile())
+    throw new Error(`${what} names no file: ${path}`);
+  return path;
 }

@@ -31,6 +31,7 @@ framework. Functional domain modeling is mandatory.
 - Preserve explicit resource ownership and release semantics.
 - Publish independent data products with adjacent schema or format metadata; correlate them through execution and scope identity, without a central manifest.
 - Every aggregated data product must declare a reliable schema or native format contract.
+- Published evidence contract identifiers identify stable schemas. Incompatible changes require a new contract identifier.
 - Preserve partial outcomes and evidence on execution or cleanup failure.
 - Keep reusable materialisation, execution evidence and derived reports distinct.
 

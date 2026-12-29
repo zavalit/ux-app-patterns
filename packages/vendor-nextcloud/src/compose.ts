@@ -5,8 +5,6 @@
 // NEXTCLOUD_HOST, the name under which all of them are reached, and the variables that the suite states.
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { statSync } from "node:fs";
-import { resolve } from "node:path";
 import { promisify } from "node:util";
 import type {
   ArtifactDirectory,
@@ -16,13 +14,13 @@ import type {
 } from "@ux-app-patterns/execution-model";
 import { verifyApplications, type Applications } from "./applications.ts";
 import { attempt, withReleaseErrors } from "./errors.ts";
-import { withoutSecrets } from "./outcomes.ts";
-import { refuseUnknown, textOf, textsOf } from "./settings.ts";
+import { codeOf } from "./http.ts";
+import { localFileOf, refuseUnknown, textOf, textsOf } from "./settings.ts";
 
 type Deployment = Readonly<{
   configuration: string;
   services: readonly string[];
-  /** Variables of the Compose file. Nothing here knows what they mean, so each of them may be a secret. */
+  /** Variables of the Compose file. Nothing here knows what they mean. */
   environment: Readonly<Record<string, string>>;
   /** Reaches the published ports both from this machine and from inside the containers. */
   host: string;
@@ -41,32 +39,37 @@ function deploymentOf(options: Settings, suiteDirectory: string): Deployment {
     "environment",
     "host",
   ]);
-  const configuration = resolve(
-    suiteDirectory,
-    textOf("configuration", options.configuration),
-  );
-  if (!statSync(configuration, { throwIfNoEntry: false })?.isFile())
-    throw new Error(`There is no Compose file ${configuration}`);
   const { services } = options;
   if (!Array.isArray(services) || !services.length)
     throw new Error("services must list the services to provide");
   return {
-    configuration,
+    configuration: localFileOf(
+      "configuration",
+      options.configuration,
+      suiteDirectory,
+    ),
     services: services.map((name, at) => textOf(`services[${at}]`, name)),
     environment: textsOf("environment", options.environment ?? {}),
     host: textOf("host", options.host ?? "host.docker.internal"),
   };
 }
 
-/** What Docker states as the reason. It indents its progress, which says nothing about the failure. */
+/**
+ * Which command failed and how it ended. What Docker wrote is left out, because errors are printed and published,
+ * and it may repeat a variable of the Compose file.
+ */
 function failureOf(command: string, cause: unknown): Error {
-  const { stderr } = cause as { stderr?: unknown };
-  const stated =
-    typeof stderr === "string"
-      ? stderr.split("\n").filter((line) => /^\S/.test(line))
-      : [];
-  const reason = stated.slice(-5).join("\n") || String(cause);
-  return new Error(`docker compose ${command} failed: ${reason}`, { cause });
+  const { code, signal } = Object(cause) as Partial<{
+    code: unknown;
+    signal: unknown;
+  }>;
+  const end =
+    typeof code === "number"
+      ? `exit code ${code}`
+      : typeof signal === "string"
+        ? signal
+        : codeOf(cause);
+  return new Error(`${command} failed: ${end}`);
 }
 
 function stackOf({ configuration, environment, host }: Deployment): Stack {
@@ -87,7 +90,10 @@ function stackOf({ configuration, environment, host }: Deployment): Stack {
         );
         return stdout.trim();
       } catch (cause) {
-        throw failureOf(`${args[0]} (${project})`, cause);
+        throw failureOf(
+          `docker compose -p ${project} ${args.join(" ")}`,
+          cause,
+        );
       }
     },
   };
@@ -186,16 +192,13 @@ export default {
     const deployment = deploymentOf(options, suiteDirectory);
     return async ({ inputs, artifacts }, use) => {
       const stack = stackOf(deployment);
-      return withoutSecrets(
-        Object.values(deployment.environment),
-        await withStack(
-          stack,
-          () => {
-            refuseUnknown("input", inputs, []);
-            return start(stack, deployment, artifacts);
-          },
-          use,
-        ),
+      return withStack(
+        stack,
+        () => {
+          refuseUnknown("input", inputs, []);
+          return start(stack, deployment, artifacts);
+        },
+        use,
       );
     };
   },
