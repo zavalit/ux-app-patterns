@@ -1,4 +1,5 @@
-# Uses two Nextcloud applications that already run, and leaves them running. The rest is as in mesh.yaml.
+# Uses two Nextcloud applications that already run, and their accounts. Both are left as they are. The rest is as
+# in mesh.yaml.
 # What is typed is recorded as evidence, so these are test accounts and nothing else.
 kind: suite
 

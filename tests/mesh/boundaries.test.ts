@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const packagesDir = path.join(repoRoot, "packages");
@@ -200,6 +201,49 @@ test("packages and tests/mesh know no example: neither its path, its model, its 
     ],
     [],
   );
+});
+
+/** What sets an application up from within the service `name` of a Compose file. */
+function hiddenSetupOf(
+  name: string,
+  service: Readonly<Record<string, unknown>>,
+): string[] {
+  const own = ["build", "entrypoint", "post_start", "pre_stop"].filter(
+    (key) => key in service,
+  );
+  const words = [service.command ?? []].flat().join(" ");
+  const shell = /(?:^|\s)(?:\S*\/)?(?:ba|da|a|z)?sh(?=\s|$)|\S+\.sh\b/.exec(
+    words,
+  );
+  const hook = /[^\s":]*docker-entrypoint[^\s":]*/.exec(
+    JSON.stringify(service),
+  );
+  return [
+    ...own.map((key) => `${name} has its own ${key}`),
+    ...(shell ? [`${name} runs ${shell[0].trim()}`] : []),
+    ...(hook ? [`${name} fills ${hook[0]}`] : []),
+  ];
+}
+
+test("examples declare their deployments: no script, image or lifecycle hook of their own sets an application up", () => {
+  const examplesDir = path.join(repoRoot, "examples");
+  const violations = ownFilesOf(examplesDir).flatMap((file) => {
+    const relative = path.relative(repoRoot, file);
+    const source = readFileSync(file, "utf8");
+    if (
+      source.startsWith("#!") ||
+      /\.(?:ba|z)?sh$|(?:^|\/)(?:Dockerfile|Containerfile)[^/]*$/.test(relative)
+    )
+      return [`${relative} is a script or builds an image`];
+    if (!/\.ya?ml$/.test(file)) return [];
+    const { services } = parse(source, { merge: true });
+    return Object.entries(services ?? {}).flatMap(([name, service]) =>
+      hiddenSetupOf(name, service as Readonly<Record<string, unknown>>).map(
+        (setup) => `${relative}: ${setup}`,
+      ),
+    );
+  });
+  assert.deepEqual(violations, []);
 });
 
 test("tests/mesh uses packages only through their exports", () => {

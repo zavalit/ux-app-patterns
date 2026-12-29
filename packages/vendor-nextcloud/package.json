@@ -10,6 +10,7 @@
   "exports": {
     "./compose": "./src/compose.ts",
     "./available": "./src/available.ts",
+    "./accounts": "./src/accounts.ts",
     "./pending-share": "./src/pending-share.ts",
     "./web": "./src/client.ts"
   },

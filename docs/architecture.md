@@ -98,7 +98,7 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, a pending federated share as fixture, where a client opens Nextcloud |
+| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts, a pending federated share as fixture, where a client opens Nextcloud |
 
 A vendor package holds what is true of one application product
 wherever it is tested. It contributes ordinary components, and no
@@ -106,9 +106,19 @@ other package depends on it.
 
 - Whoever provides an application owns how it runs and how it is
   reached. What depends on it receives addresses by logical name.
-- A fixture uses the application's own interfaces only, so it does not
-  matter who provides the application. It removes what it created, by
-  the identity it obtained for it, and nothing else.
+- Server settings are native configuration of the deployment. Accounts
+  and other state that a journey needs are prepared by declared
+  components, never by the deployment itself. tests/mesh rejects
+  scripts, own images, entrypoints and lifecycle hooks in the Compose
+  files of examples.
+- Such a component uses the application's own interfaces only, so it
+  does not matter who provides the application. It removes what it
+  created, by the identity it obtained for it, and nothing else.
+- A write counts as refused only where the application confirms that
+  nothing changed. Otherwise it is uncertain, and what may be left is
+  reported.
+- A component keeps the credentials among its options out of its error
+  messages, because these are published.
 - Each component declares and validates what it needs itself. There is
   no common description of an application, an account or a fixture.
 

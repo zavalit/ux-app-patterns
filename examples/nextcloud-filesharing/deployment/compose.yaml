@@ -1,11 +1,11 @@
-# Two separate Nextcloud applications, Alice's and Bob's, each with one account.
+# Two separate Nextcloud applications, installed and configured, without accounts other than the administrator's.
 #
 # They call each other when a file is shared, and Nextcloud identifies itself by the address it is reached under.
 # So browser and containers have to use the same one: NEXTCLOUD_HOST and the published port.
 x-nextcloud: &nextcloud
   image: nextcloud:34.0.6-apache@sha256:82f16a4729bf5246782960824d9a5a1d48d9aa0ad36beae2f42d3ad7c6843646
   healthcheck:
-    # Apache starts only after the installation and the hooks below have finished.
+    # Apache starts only after the installation has finished.
     test:
       - CMD-SHELL
       - curl -fsS http://localhost/status.php | grep -q '"installed":true'
@@ -14,38 +14,34 @@ x-nextcloud: &nextcloud
     retries: 6
     start_period: 600s
     start_interval: 1s
-
-x-environment: &environment
-  SQLITE_DATABASE: nextcloud
-  NEXTCLOUD_ADMIN_USER: admin
-  NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?}
-  NEXTCLOUD_TRUSTED_DOMAINS: localhost ${NEXTCLOUD_HOST:-host.docker.internal}
+  environment:
+    SQLITE_DATABASE: nextcloud
+    NEXTCLOUD_ADMIN_USER: admin
+    NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?}
+    NEXTCLOUD_TRUSTED_DOMAINS: localhost ${NEXTCLOUD_HOST:-host.docker.internal}
+    # Nextcloud reads each of its settings from NC_ and the name of the setting. "0" is false, "false" would be true.
+    # The model states the English interface.
+    NC_force_language: en
+    NC_default_locale: en_US
+    # Every account starts without files.
+    NC_skeletondirectory: ""
+    NC_templatedirectory: ""
+    # The other application has a private address here, which Nextcloud refuses to call by default.
+    NC_allow_local_remote_servers: "1"
+    # Nothing outside is asked, such as haveibeenpwned.com about the passwords.
+    NC_has_internet_connection: "0"
 
 services:
   nextcloud-a:
     <<: *nextcloud
     # Without a port, Docker chooses a free one.
     ports: ["127.0.0.1:${NEXTCLOUD_A_PORT:-}:80"]
-    environment:
-      <<: *environment
-      ACCOUNT_USER: alice
-      ACCOUNT_NAME: Alice
-      ACCOUNT_PASSWORD: ${ALICE_PASSWORD:?}
-    volumes:
-      - nextcloud-a:/var/www/html
-      - ./hooks/post-installation:/docker-entrypoint-hooks.d/post-installation:ro
+    volumes: ["nextcloud-a:/var/www/html"]
 
   nextcloud-b:
     <<: *nextcloud
     ports: ["127.0.0.1:${NEXTCLOUD_B_PORT:-}:80"]
-    environment:
-      <<: *environment
-      ACCOUNT_USER: bob
-      ACCOUNT_NAME: Bob
-      ACCOUNT_PASSWORD: ${BOB_PASSWORD:?}
-    volumes:
-      - nextcloud-b:/var/www/html
-      - ./hooks/post-installation:/docker-entrypoint-hooks.d/post-installation:ro
+    volumes: ["nextcloud-b:/var/www/html"]
 
 volumes:
   nextcloud-a:

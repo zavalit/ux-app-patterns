@@ -3,28 +3,28 @@
 import { readFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import {
-  assertNever,
-  type ArtifactDirectory,
-  type PreparationComponent,
-  type PreparationOutcome,
-  type Settings,
+import type {
+  ArtifactDirectory,
+  PreparationComponent,
+  PreparationOutcome,
+  Settings,
 } from "@ux-app-patterns/execution-model";
 import {
   createDocument,
   createShare,
   deleteDocument,
   deleteShare,
+  errorOf,
   federationAddress,
   hasDocument,
   receivedShares,
   type Access,
   type ReceivedShare,
   type StoredDocument,
-  type Write,
 } from "./api.ts";
 import { addressIn } from "./applications.ts";
-import { attempt, withReleaseErrors } from "./errors.ts";
+import { attempt } from "./errors.ts";
+import { flatten, withoutSecrets } from "./outcomes.ts";
 import { publish } from "./publish.ts";
 import { mappingOf, refuseUnknown, textOf } from "./settings.ts";
 
@@ -44,8 +44,8 @@ type Plan = Readonly<{
   recipient: Access;
   /** Where the share will come from, in the recipient's eyes. */
   origin: string;
-  /** Whom to share with, in the sharer's eyes. */
-  recipientId: string;
+  /** Where it will go to, in the sharer's eyes. */
+  destination: string;
 }>;
 
 function partyOf(what: string, value: unknown): Party {
@@ -104,26 +104,8 @@ async function planOf(
     sharer,
     recipient,
     origin,
-    recipientId: `${recipient.user}@${destination}`,
+    destination,
   };
-}
-
-/** Why a change was not made. An uncertain one names what may be left, because nothing here can remove it. */
-function errorOf(
-  write: Exclude<Write<unknown>, { kind: "done" }>,
-  action: string,
-  leftover: string,
-): Error {
-  switch (write.kind) {
-    case "refused":
-      return new Error(`${action} was refused: ${write.reason}`);
-    case "uncertain":
-      return new Error(
-        `It is uncertain whether ${action} succeeded: ${write.reason}. ${leftover} may be left`,
-      );
-    default:
-      return assertNever(write, "Unexpected write");
-  }
 }
 
 /** Holds the sharer's document for the duration of `use`. */
@@ -152,17 +134,22 @@ async function withDocument<R>(
   return { kind: "provided", result, releaseErrors };
 }
 
-/** Asks until `answer` returns something, at most for half a minute. */
+/** Asks until `answer` returns something, at most for half a minute, in which `signal` ends the last request. */
 async function until<T>(
   what: string,
-  answer: () => Promise<T | undefined>,
+  answer: (signal: AbortSignal) => Promise<T | undefined>,
 ): Promise<T> {
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const answered = await answer();
-    if (answered !== undefined) return answered;
-    if (Date.now() > deadline) throw new Error(`${what} within 30 seconds`);
-    await delay(500);
+  const signal = AbortSignal.timeout(30_000);
+  try {
+    for (;;) {
+      const answered = await answer(signal);
+      if (answered !== undefined) return answered;
+      await delay(500, undefined, { signal });
+    }
+  } catch (cause) {
+    throw signal.aborted
+      ? new Error(`${what} within 30 seconds`, { cause })
+      : cause;
   }
 }
 
@@ -178,19 +165,21 @@ async function withdraw(plan: Plan, id: string): Promise<readonly Error[]> {
   const share = `share ${id} of ${sharer.user} at ${sharer.url}`;
   const deleted = await deleteShare(sharer, id);
   const gone = await attempt(() =>
-    until(`${recipient.user} at ${recipient.url} still has ${share}`, () =>
-      Promise.all([
-        receivedShares(recipient, "pending"),
-        receivedShares(recipient, "accepted"),
-      ]).then((shares) =>
-        shares.flat().some(isShare(plan, id)) ? undefined : true,
-      ),
+    until(
+      `${recipient.user} at ${recipient.url} did not lose ${share}`,
+      (signal) =>
+        Promise.all([
+          receivedShares(recipient, "pending", signal),
+          receivedShares(recipient, "accepted", signal),
+        ]).then((shares) =>
+          shares.flat().some(isShare(plan, id)) ? undefined : true,
+        ),
     ),
   );
   return [
     ...(deleted.kind === "done"
       ? []
-      : [errorOf(deleted, `deleting ${share}`, `The ${share}`)]),
+      : [errorOf(deleted, `deleting ${share}`, `the ${share}`)]),
     ...(gone.kind === "failed" ? [gone.error] : []),
   ];
 }
@@ -201,7 +190,8 @@ async function withShare<R>(
   document: StoredDocument,
   use: (id: string) => Promise<R>,
 ): Promise<PreparationOutcome<R>> {
-  const { sharer, recipientId, name } = plan;
+  const { sharer, recipient, destination, name } = plan;
+  const recipientId = `${recipient.user}@${destination}`;
   const created = await createShare(sharer, document, recipientId);
   if (created.kind !== "done")
     return {
@@ -209,7 +199,7 @@ async function withShare<R>(
       error: errorOf(
         created,
         `sharing ${name} of ${sharer.user} at ${sharer.url} with ${recipientId}`,
-        "The share",
+        "the share or a trace of it at the recipient",
       ),
     };
   let result;
@@ -233,7 +223,13 @@ const pendingShareSchema = {
       type: "string",
       format: "uri",
       description:
-        "The application that the share comes from, as the recipient's knows it.",
+        "The application that the share comes from, by the address that it shares under.",
+    },
+    destination: {
+      type: "string",
+      format: "uri",
+      description:
+        "The application that the share goes to, by the address that it shares under.",
     },
     share: {
       type: "object",
@@ -243,14 +239,15 @@ const pendingShareSchema = {
       },
       required: ["atOrigin", "atRecipient"],
       additionalProperties: false,
-      description: "The id of the share in each application.",
+      description:
+        "The id of the share in each application, which means nothing in the other one.",
     },
     state: {
       const: "pending",
       description: "What the recipient's application said before the journeys.",
     },
   },
-  required: ["contract", "document", "origin", "share", "state"],
+  required: ["contract", "document", "origin", "destination", "share", "state"],
   additionalProperties: false,
 };
 
@@ -260,11 +257,11 @@ async function awaitArrival(
   id: string,
   artifacts: ArtifactDirectory,
 ): Promise<void> {
-  const { name, origin, recipient } = plan;
+  const { name, origin, destination, recipient } = plan;
   const { id: atRecipient } = await until(
     `The share of ${name} did not reach ${recipient.user} at ${recipient.url}`,
-    async () => {
-      const pending = await receivedShares(recipient, "pending");
+    async (signal) => {
+      const pending = await receivedShares(recipient, "pending", signal);
       const share = pending.find(isShare(plan, id));
       if (share && pending.length > 1)
         throw new Error(
@@ -276,54 +273,54 @@ async function awaitArrival(
   await publish(artifacts, "pending-share.json", pendingShareSchema, {
     document: name,
     origin,
+    destination,
     share: { atOrigin: id, atRecipient },
     state: "pending",
   });
 }
 
-/** One outcome for something held within something else. The inner one is released first. */
-function flatten<R>(
-  outer: PreparationOutcome<PreparationOutcome<R>>,
-): PreparationOutcome<R> {
-  if (outer.kind === "not-provided") return outer;
-  const { result: inner, releaseErrors } = outer;
-  return inner.kind === "not-provided"
-    ? {
-        kind: "not-provided",
-        error: withReleaseErrors(inner.error, releaseErrors),
-      }
-    : { ...inner, releaseErrors: [...inner.releaseErrors, ...releaseErrors] };
-}
+/** The document, the share of it that has arrived, and within both `use`. */
+const withPendingShare = async <R>(
+  plan: Plan,
+  artifacts: ArtifactDirectory,
+  use: () => Promise<R>,
+): Promise<PreparationOutcome<R>> =>
+  flatten(
+    await withDocument(plan, async (document) =>
+      flatten(
+        await withShare(
+          plan,
+          document,
+          async (id): Promise<PreparationOutcome<R>> => {
+            const arrived = await attempt(() =>
+              awaitArrival(plan, id, artifacts),
+            );
+            return arrived.kind === "failed"
+              ? { kind: "not-provided", error: arrived.error }
+              : { kind: "provided", result: await use(), releaseErrors: [] };
+          },
+        ),
+      ),
+    ),
+  );
 
 export default {
   role: "preparation",
   create({ options, suiteDirectory }) {
     const configuration = configurationOf(options, suiteDirectory);
+    const { sharer, recipient } = configuration;
     return async ({ inputs, artifacts }, use) => {
       const planned = await attempt(() => {
         refuseUnknown("input", inputs, ["applications"]);
         return planOf(configuration, inputs.applications);
       });
-      if (planned.kind === "failed")
-        return { kind: "not-provided", error: planned.error };
-      const plan = planned.value;
-      return flatten(
-        await withDocument(plan, async (document) =>
-          flatten(
-            await withShare(plan, document, async (id) => {
-              const arrived = await attempt(() =>
-                awaitArrival(plan, id, artifacts),
-              );
-              return arrived.kind === "failed"
-                ? { kind: "not-provided", error: arrived.error }
-                : {
-                    kind: "provided",
-                    result: await use(undefined),
-                    releaseErrors: [],
-                  };
-            }),
-          ),
-        ),
+      return withoutSecrets(
+        [sharer.password, recipient.password],
+        planned.kind === "failed"
+          ? { kind: "not-provided", error: planned.error }
+          : await withPendingShare(planned.value, artifacts, () =>
+              use(undefined),
+            ),
       );
     };
   },

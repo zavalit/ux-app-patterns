@@ -34,6 +34,15 @@ framework. Functional domain modeling is mandatory.
 - Preserve partial outcomes and evidence on execution or cleanup failure.
 - Keep reusable materialisation, execution evidence and derived reports distinct.
 
+## Declarative Composition and Deployment
+
+- Examples declare deployment configuration, initial state and component dependencies as data.
+- Prefer the native configuration and provisioning interfaces of the responsible technology.
+- Do not hide application preparation in custom entrypoints, installation hooks, startup scripts or container initialization scripts.
+- Application-specific effects belong to explicitly declared components, not implicit infrastructure lifecycle events.
+- Infrastructure providers must not own journey-specific accounts, fixtures or application state.
+- Never introduce arbitrary command execution as a substitute for declarative component configuration.
+
 ## Delivery and Verification
 
 - Deliver concrete functionality in each increment. Refactor only what it requires.

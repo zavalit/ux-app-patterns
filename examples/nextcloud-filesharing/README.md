@@ -8,9 +8,12 @@ Bob's part is the journey, performed in a browser as [model/](model/model.yamlld
 | -------------------------------------- | ------------------------------------------------------------------------------------ |
 | `applications` in `mesh.yaml`          | Starts both applications from `deployment/`, and removes them with all their data    |
 | `applications` in `mesh.external.yaml` | Checks two applications that already run, and leaves them running                    |
+| `accounts`, only in `mesh.yaml`        | Creates Alice's and Bob's accounts, and removes them afterwards                      |
 | `fixture`                              | Creates Alice's document and the pending share, and removes exactly these afterwards |
 
-The two suites differ in `applications` and in where the passwords come from. Fixture, client, model and journey are the same.
+The two suites differ in `applications`, in `accounts` and in where the passwords come from. Fixture, client, model and journey are the same.
+
+[deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud. Whatever the journey needs beyond that is declared in `mesh.yaml`.
 
 ## Run it
 
@@ -50,7 +53,9 @@ They have to meet these conditions:
 - Shares from the other application are not accepted automatically.
 - Addresses contain no `index.php`, which is how the official image is set up.
 
-`deployment/compose.yaml` can also be started by hand:
+If there are no such accounts yet, copy the entry `accounts` from `mesh.yaml`, with the password of an administrator. It refuses to start if one of them exists, and removes both with all their files afterwards.
+
+`deployment/compose.yaml` can also be started by hand. It has no accounts but `admin`:
 
 ```sh
 export NEXTCLOUD_ADMIN_PASSWORD=… NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142
@@ -60,7 +65,7 @@ export NEXTCLOUD_A_URL=http://host.docker.internal:8141 NEXTCLOUD_B_URL=http://h
 
 ## What to know
 
-**Use throwaway passwords only.** Mesh records what is typed: Bob's password appears on the console, in `outcome.json`, in `.materialisations/` and in traces. The prepared data under `prepare/` contains no passwords.
+**Use throwaway passwords only.** Mesh records what is typed: Bob's password appears on the console, in `outcome.json`, in `.materialisations/` and in traces. What is published under `prepare/` contains no passwords, neither the data nor the error messages.
 
 **An interrupted run leaves its applications behind.** Ctrl-C ends Mesh without releasing anything. Every run has a Compose project of its own, whose name starts with `mesh-nextcloud-`:
 

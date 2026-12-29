@@ -12,10 +12,24 @@ prepare:
     options:
       configuration: ./deployment/compose.yaml
       services: [nextcloud-a, nextcloud-b]
-      # Variables of the Compose file, which creates the accounts with them.
+      # Variables of the Compose file.
       environment:
-        ALICE_PASSWORD: &alice-password "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
-        BOB_PASSWORD: &bob-password "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
+        NEXTCLOUD_ADMIN_PASSWORD: &admin-password "${NEXTCLOUD_ADMIN_PASSWORD:-admin-test-5Vd8-Kp3x}"
+  - id: accounts
+    use: "@ux-app-patterns/vendor-nextcloud/accounts"
+    inputs:
+      applications: { from: applications }
+    options:
+      administrator:
+        user: admin
+        password: *admin-password
+      accounts:
+        - application: nextcloud-a
+          user: alice
+          password: &alice-password "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
+        - application: nextcloud-b
+          user: bob
+          password: &bob-password "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
   - id: fixture
     use: "@ux-app-patterns/vendor-nextcloud/pending-share"
     inputs:
