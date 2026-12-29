@@ -414,9 +414,12 @@ update or finalize.
 - An execution record states identity and lifecycle. It references
   neither scopes nor data.
 - A scope record states identity and availability. It contains no
-  journey-specific information.
+  journey-specific information. What a scope is for is a data product
+  of its own, published when the scope is planned.
 - Metadata next to a data product states its contract or format, and
   is written after the data. Data without metadata is unpublished.
+- Published data and metadata are never replaced, and a scope is used
+  once.
 
 EvidenceCollection is a value derived by reading an execution
 directory. Execution never depends on it.

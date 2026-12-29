@@ -1,5 +1,6 @@
 // Evidence data contracts shared by the write and the read side: the generic execution and
 // scope records, and the file name convention that ties metadata to its data product.
+import { readFileSync } from "node:fs";
 import { Ajv, type ValidateFunction } from "ajv";
 import {
   DATA_FORMAT_CONTRACT,
@@ -74,6 +75,29 @@ export function defineJsonContract<T>(
       return raw;
     },
   });
+}
+
+export const readJson = (filePath: string): unknown =>
+  JSON.parse(readFileSync(filePath, "utf8"));
+
+/**
+ * The contract a published schema declares; throws unless it is a valid JSON Schema with an
+ * `$id`. Does not compile it: every scope carries its own copy, and one Ajv instance accepts
+ * an `$id` only once.
+ */
+export function contractOfSchema(raw: unknown): DataContractId {
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !("$id" in raw) ||
+    typeof raw.$id !== "string" ||
+    !raw.$id
+  )
+    throw new Error("schema has no $id");
+  const schema: object = raw;
+  if (!ajv.validateSchema(schema))
+    throw new Error(`invalid JSON Schema: ${ajv.errorsText(ajv.errors)}`);
+  return raw.$id;
 }
 
 export const executionContract = defineJsonContract<ExecutionRecord>(

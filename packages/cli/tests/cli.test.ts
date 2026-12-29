@@ -20,6 +20,7 @@ import {
   readEvidenceCollection,
   readPersistedOutcome,
   REPLAY_OUTCOME_CONTRACT,
+  RUN_CONTRACT,
   type ExecutionPhase,
   type ExecutionScope,
   type LoadedSuite,
@@ -837,16 +838,28 @@ test("materialise and replay skips what was not written, and an interruption kee
     // What earlier runs published is untouched and still decodes.
     assert.deepEqual(
       scopes.flatMap((scope) =>
-        scope.products.map((product) => {
-          const outcome = readPersistedOutcome(scope, product);
-          return [outcome.scope, outcome.contract];
-        }),
+        scope.products
+          .filter((product) => product.contract !== RUN_CONTRACT)
+          .map((product) => {
+            const outcome = readPersistedOutcome(scope, product);
+            return [outcome.scope, outcome.contract];
+          }),
       ),
       [
         ["replays--j/materialise", MATERIALISE_OUTCOME_CONTRACT],
         ["replays--j/replay", REPLAY_OUTCOME_CONTRACT],
         ["unwritten--j/materialise", MATERIALISE_OUTCOME_CONTRACT],
       ],
+    );
+    // Every scope says what it is for, also when it was skipped or never reached.
+    assert.deepEqual(
+      scopes.map(({ id, products }) => [
+        id,
+        products.filter(({ contract }) => contract === RUN_CONTRACT).length,
+      ]),
+      Object.keys(atStart)
+        .sort()
+        .map((id) => [id, 1]),
     );
     assert.deepEqual(
       scopes.flatMap(({ unpublished }) => unpublished),

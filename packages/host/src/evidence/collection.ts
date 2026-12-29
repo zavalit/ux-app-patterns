@@ -1,14 +1,16 @@
 // Read side of the evidence convention: derives what an execution published from its directory.
 // No part of an execution depends on it.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { basename, dirname, resolve as resolvePath } from "node:path";
 import type { ArtifactRef } from "@ux-app-patterns/execution-model";
 import { errorMessage } from "../errors.ts";
 import {
+  contractOfSchema,
   dataFormatContract,
   EXECUTION_FILE,
   executionContract,
   FORMAT_METADATA_SUFFIX,
+  readJson,
   SCHEMA_METADATA_SUFFIX,
   SCOPE_FILE,
   scopeContract,
@@ -30,21 +32,10 @@ export type EvidenceCollection = Readonly<{
   scopes: readonly CollectedScope[];
 }>;
 
-export const readJson = (filePath: string): unknown =>
-  JSON.parse(readFileSync(filePath, "utf8"));
-
-function readSchema(filePath: string): Omit<ArtifactRef, "path"> {
-  const schema = readJson(filePath);
-  if (
-    typeof schema !== "object" ||
-    schema === null ||
-    !("$id" in schema) ||
-    typeof schema.$id !== "string" ||
-    !schema.$id
-  )
-    throw new Error("schema has no $id");
-  return { contract: schema.$id, mediaType: "application/json" };
-}
+const readSchema = (filePath: string): Omit<ArtifactRef, "path"> => ({
+  contract: contractOfSchema(readJson(filePath)),
+  mediaType: "application/json",
+});
 
 function readFormat(filePath: string): Omit<ArtifactRef, "path"> {
   const { format, mediaType, producer } = dataFormatContract.decode(

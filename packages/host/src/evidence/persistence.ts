@@ -16,6 +16,7 @@ import {
   EXECUTION_CONTRACT,
   EXECUTION_FILE,
   executionContract,
+  readJson,
   SCHEMA_METADATA_SUFFIX,
   SCOPE_FILE,
   scopeContract,
@@ -144,18 +145,31 @@ export function planScope<S extends EvidenceScope>(scope: S): S {
   return scope;
 }
 
+/** A scope is used once. Guards against reuse, not against concurrent processes. */
+function requirePlanned(scope: EvidenceScope): void {
+  const { availability } = scopeContract.decode(readJson(scopeFile(scope)));
+  if (availability !== "planned")
+    throw new Error(`Scope ${scope.id} is already ${availability}`);
+}
+
 /** Records that the work of a planned scope is not going to run. */
 export const skipScope = (scope: EvidenceScope): readonly string[] =>
-  markScope(scope, "skipped");
+  errorsOf(`scope record (${scope.id}, skipped)`, () => {
+    requirePlanned(scope);
+    writeAtomicText(scopeFile(scope), scopeText(scope, "skipped"));
+  });
 
-/** Writes the metadata last: a data file counts as published once its metadata exists. */
-function publishJson<D>(
+/**
+ * Publishes one structured data product and never replaces one. Writes the metadata last: a
+ * data file counts as published once its metadata exists.
+ */
+export function publishJson<D>(
   { directory }: EvidenceScope,
   { fileName, data, contract }: StructuredEvidence<D>,
 ): void {
   const dataPath = resolvePath(directory.path, fileName);
-  writeAtomicText(dataPath, validText(contract, data));
-  writeAtomicJson(`${dataPath}${SCHEMA_METADATA_SUFFIX}`, contract.schema);
+  createText(dataPath, validText(contract, data));
+  createText(`${dataPath}${SCHEMA_METADATA_SUFFIX}`, jsonText(contract.schema));
 }
 
 /** The original error, unchanged unless recording the interruption failed as well. */
@@ -165,14 +179,16 @@ const interruption = (cause: unknown, errors: readonly string[]): Error =>
     : asError(cause);
 
 /**
- * Performs the work of one scope and publishes its outcome. Evidence that cannot be published
- * is returned as `errors` next to the output, and the scope is then not `complete`.
+ * Performs the work of one planned scope and publishes its outcome. Rejects before the work
+ * starts, leaving the scope as it is, unless the scope is still `planned`. Evidence that cannot
+ * be published is returned as `errors` next to the output, and the scope is then not `complete`.
  */
 export async function withEvidence<O, D>(
   scope: EvidenceScope,
   work: () => Promise<O>,
   productOf: (output: O) => StructuredEvidence<D>,
 ): Promise<Readonly<{ output: O; errors: readonly string[] }>> {
+  requirePlanned(scope);
   const started = markScope(scope, "in-progress");
   try {
     const output = await work();

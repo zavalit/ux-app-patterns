@@ -11,14 +11,23 @@ import { asError } from "./errors.ts";
 import {
   liveOutcomeContract,
   materialiseOutcomeContract,
+  planScope,
+  publishJson,
   replayOutcomeContract,
+  runContract,
   toLiveOutcome,
   toMaterialiseOutcome,
   toReplayOutcome,
+  toRunIdentity,
   withEvidence,
   writeAtomicJson,
 } from "./evidence/index.ts";
-import type { ExecutionScope, Run, RunDescriptor } from "./suite.ts";
+import type {
+  ExecutionPhase,
+  ExecutionScope,
+  Run,
+  RunDescriptor,
+} from "./suite.ts";
 
 export type SessionAttempt<T> =
   | Readonly<{ kind: "session"; session: SessionResult<T> }>
@@ -111,6 +120,17 @@ export const writtenMaterialisationPath = (
   attempt.session.result.write.kind === "written"
     ? attempt.session.result.write.path
     : undefined;
+
+/** Allocates and plans the scope of one phase, and publishes what it is for. */
+export function planRun(run: Run, phase: ExecutionPhase): ExecutionScope {
+  const scope = planScope(run.allocateScope(phase));
+  publishJson(scope, {
+    fileName: "run.json",
+    data: toRunIdentity(scope, run),
+    contract: runContract,
+  });
+  return scope;
+}
 
 /** Executes the journey live. */
 export const executeRun = (run: Run, scope: ExecutionScope) =>

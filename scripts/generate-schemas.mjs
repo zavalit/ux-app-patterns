@@ -28,6 +28,12 @@ const targets = [
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
+    type: "PersistedRunIdentity",
+    id: "mesh/run/v1",
+    output: "packages/host/src/evidence/schemas/run.schema.json",
+  },
+  {
+    source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedLiveExecutionOutcome",
     id: "mesh/execution-outcome/v1",
     output: "packages/host/src/evidence/schemas/execution-outcome.schema.json",

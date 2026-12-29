@@ -9,6 +9,8 @@ Every execution publishes its evidence as files that describe themselves. There 
   execution.json
   <run>/<phase>/
     scope.json
+    run.json
+    run.json.schema.json
     outcome.json
     outcome.json.schema.json
     playwright-trace.zip
@@ -23,7 +25,7 @@ Directory names carry no meaning. To discover evidence:
 
 | Suffix         | Describes       | Content                                                                                        |
 | :------------- | :-------------- | :--------------------------------------------------------------------------------------------- |
-| `.schema.json` | Structured data | The JSON Schema (Draft-07) of the data. Its `$id` is the contract.                             |
+| `.schema.json` | Structured data | A valid JSON Schema (Draft-07) of the data. Its `$id` is the contract.                         |
 | `.format.json` | Native artifact | `mesh/data-format/v1`: the `format`, and where known its `mediaType` and `producer` (version). |
 
 Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollection` ([collection.ts](../packages/host/src/evidence/collection.ts)) implements the same steps.
@@ -32,7 +34,9 @@ Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollectio
 
 - Data is validated, then written, then its metadata is written. **A file without usable metadata is unpublished** and must not be taken for evidence. `readEvidenceCollection` lists such files with the reason.
 - A producer publishes its own data and metadata, and returns a reference to an artifact only after both were written.
-- Nothing published is changed afterwards. Execution and scope directories are created exclusively; existing ones are refused.
+- Published data and metadata are never replaced: each file is written under a temporary name and appears complete under its final one. Only the two records, `execution.json` and `scope.json`, change.
+- Execution and scope directories are created exclusively; existing ones are refused. A scope is used once: its work is refused before it starts unless the scope is still `planned`. This guards against reuse, not against concurrent processes.
+- Discovery checks that a schema is valid, not that the data matches it. Decoding a product against its schema is up to the consumer; `readPersistedOutcome` does it for Mesh outcomes and checks that they belong to their scope and execution.
 
 ## Execution lifecycle
 
@@ -46,7 +50,7 @@ Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollectio
 
 ## Scope availability
 
-`scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. Journey-specific information (run, checks, phase-specific results) is in the outcome.
+`scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. It contains no journey-specific information. That is in `run.json` (`mesh/run/v1`: phase, test, journey, case, executor, input mode and declared checks), published when the scope is planned, so it is also there for scopes that were skipped or never reached.
 
 | `availability` | Meaning                                                                                                    |
 | :------------- | :--------------------------------------------------------------------------------------------------------- |
@@ -66,6 +70,7 @@ Schemas are generated from their TypeScript types by `pnpm schemas:generate`, ve
 | :---------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
 | `mesh/execution/v1`           | `ExecutionRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                     | `execution.json`                                                                                              |
 | `mesh/evidence-scope/v1`      | `ScopeRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                         | `scope.json`                                                                                                  |
+| `mesh/run/v1`                 | `PersistedRunIdentity` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts))                                  | `run.json`: what the scope is for.                                                                            |
 | `mesh/data-format/v1`         | `DataFormat` ([executor.ts](../packages/execution-model/src/executor.ts))                                          | `*.format.json`                                                                                               |
 | `mesh/execution-outcome/v1`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` | Live outcome: steps, `failedStep`, `error`, `session` state, `lifecycleErrors`, run identity.                 |
 | `mesh/materialise-outcome/v1` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` | Materialisation outcome, with the `write` result of the reusable document when the materialisation completed. |

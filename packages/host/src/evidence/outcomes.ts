@@ -1,4 +1,4 @@
-// Versioned persisted outcome contracts derived from execution-model's domain outcomes,
+// Versioned persisted run and outcome contracts derived from execution-model's domain outcomes,
 // binding each contract identifier to its generated Draft-07 JSON Schema validator.
 import type {
   ArtifactRef,
@@ -9,6 +9,7 @@ import type {
 } from "@ux-app-patterns/execution-model";
 import type { MaterialiseResult, SessionAttempt } from "../execute.ts";
 import type {
+  ExecutionPhase,
   ExecutionScope,
   ExecutionScopeId,
   Run,
@@ -16,12 +17,13 @@ import type {
   RunId,
   SuiteExecutionId,
 } from "../suite.ts";
-import { readJson } from "./collection.ts";
-import { defineJsonContract } from "./contracts.ts";
+import { defineJsonContract, readJson, type ScopeRecord } from "./contracts.ts";
 import liveSchema from "./schemas/execution-outcome.schema.json" with { type: "json" };
 import materialiseSchema from "./schemas/materialise-outcome.schema.json" with { type: "json" };
+import runSchema from "./schemas/run.schema.json" with { type: "json" };
 import replaySchema from "./schemas/replay-outcome.schema.json" with { type: "json" };
 
+export const RUN_CONTRACT = "mesh/run/v1" as const;
 export const LIVE_EXECUTION_OUTCOME_CONTRACT =
   "mesh/execution-outcome/v1" as const;
 export const MATERIALISE_OUTCOME_CONTRACT =
@@ -59,6 +61,16 @@ export type SerializedReplayOutcome =
   | SerializedFailed<Extract<MaterialisationOutcome, { kind: "failed" }>>;
 
 type PersistedRun = RunDescriptor & Readonly<{ runId: RunId }>;
+
+/** What a scope is for, published when it is planned and so known even if it never runs. */
+export type PersistedRunIdentity = Readonly<{
+  contract: typeof RUN_CONTRACT;
+  version: 1;
+  suiteExecution: SuiteExecutionId;
+  scope: ExecutionScopeId;
+  phase: ExecutionPhase;
+  run: PersistedRun;
+}>;
 
 type PersistedSession<Outcome> =
   | Readonly<{ kind: "completed"; outcome: Outcome }>
@@ -98,6 +110,11 @@ export type PersistedOutcome =
   | PersistedLiveExecutionOutcome
   | PersistedMaterialiseOutcome
   | PersistedReplayOutcome;
+
+export const runContract = defineJsonContract<PersistedRunIdentity>(
+  RUN_CONTRACT,
+  runSchema,
+);
 
 export const liveOutcomeContract =
   defineJsonContract<PersistedLiveExecutionOutcome>(
@@ -166,6 +183,18 @@ function toPersistedRun(run: RunMeta): PersistedRun {
     checks: [...run.checks],
   };
 }
+
+export const toRunIdentity = (
+  scope: ExecutionScope,
+  run: RunMeta,
+): PersistedRunIdentity => ({
+  contract: RUN_CONTRACT,
+  version: 1,
+  suiteExecution: scope.suiteExecution,
+  scope: scope.id,
+  phase: scope.phase,
+  run: toPersistedRun(run),
+});
 
 function toEnvelope<Contract extends string, T, S>(
   contract: Contract,
@@ -253,7 +282,7 @@ export function toReplayOutcome(
 
 /** Decodes a published Mesh outcome and checks that it belongs to `scope`. */
 export function readPersistedOutcome(
-  scope: Readonly<{ id: ExecutionScopeId }>,
+  scope: Pick<ScopeRecord, "id" | "suiteExecution">,
   product: ArtifactRef,
 ): PersistedOutcome {
   const outcome = decodePersistedOutcome(readJson(product.path));
@@ -264,6 +293,10 @@ export function readPersistedOutcome(
   if (outcome.scope !== scope.id)
     throw new Error(
       `Outcome scope mismatch for ${product.path}: it lies in ${scope.id}, file contains ${outcome.scope}`,
+    );
+  if (outcome.suiteExecution !== scope.suiteExecution)
+    throw new Error(
+      `Outcome execution mismatch for ${product.path}: it lies in ${scope.suiteExecution}, file contains ${outcome.suiteExecution}`,
     );
   return outcome;
 }

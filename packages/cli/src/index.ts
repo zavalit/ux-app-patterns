@@ -18,7 +18,7 @@ import {
   finishExecution,
   loadSuite,
   materialiseRun,
-  planScope,
+  planRun,
   replayRun,
   skipScope,
   writtenMaterialisationPath,
@@ -369,7 +369,7 @@ const performLive = (runs: readonly Run[]) =>
     () =>
       runs.map((run) => ({
         run,
-        scope: planScope(run.allocateScope("execute")),
+        scope: planRun(run, "execute"),
       })),
     async ({ run, scope }) => {
       const { output, errors } = await executeRun(run, scope);
@@ -385,7 +385,7 @@ const performMaterialise = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        scope: planScope(run.allocateScope("materialise")),
+        scope: planRun(run, "materialise"),
       })),
     async ({ run, path, scope }) => {
       const { output, errors } = await materialiseRun(run, scope, path);
@@ -401,7 +401,7 @@ const performReplay = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        scope: planScope(run.allocateScope("replay")),
+        scope: planRun(run, "replay"),
       })),
     async ({ run, path, scope }) => {
       const { output, errors } = await replayRun(run, scope, path);
@@ -418,8 +418,8 @@ const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        materialiseScope: planScope(run.allocateScope("materialise")),
-        replayScope: planScope(run.allocateScope("replay")),
+        materialiseScope: planRun(run, "materialise"),
+        replayScope: planRun(run, "replay"),
       })),
     async ({ run, path, materialiseScope, replayScope }) => {
       const materialised = await materialiseRun(run, materialiseScope, path);

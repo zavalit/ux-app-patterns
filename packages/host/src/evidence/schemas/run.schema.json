@@ -1,0 +1,60 @@
+{
+  "$id": "mesh/run/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PersistedRunIdentity",
+  "definitions": {
+    "PersistedRunIdentity": {
+      "type": "object",
+      "properties": {
+        "contract": { "type": "string", "const": "mesh/run/v1" },
+        "version": { "type": "number", "const": 1 },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "scope": { "$ref": "#/definitions/ExecutionScopeId" },
+        "phase": { "$ref": "#/definitions/ExecutionPhase" },
+        "run": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "runId": { "$ref": "#/definitions/RunId" },
+            "test": { "type": "string" },
+            "journey": { "type": "string" },
+            "caseId": { "type": "string" },
+            "executor": { "type": "string" },
+            "inputMode": { "$ref": "#/definitions/Id" },
+            "checks": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "The ids of the checks this journey declares; each of them has to run."
+            }
+          },
+          "required": [
+            "checks",
+            "executor",
+            "inputMode",
+            "journey",
+            "runId",
+            "test"
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "version",
+        "suiteExecution",
+        "scope",
+        "phase",
+        "run"
+      ],
+      "additionalProperties": false,
+      "description": "What a scope is for, published when it is planned and so known even if it never runs."
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 },
+    "ExecutionPhase": {
+      "type": "string",
+      "enum": ["execute", "materialise", "replay"]
+    },
+    "RunId": { "type": "string", "minLength": 1 },
+    "Id": { "type": "string", "minLength": 1 }
+  }
+}

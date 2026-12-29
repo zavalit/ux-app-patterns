@@ -1,6 +1,6 @@
 // Black-box Web executor backed by Playwright: never injects scripts or globals into the page.
 // Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only.
-import { writeFile } from "node:fs/promises";
+import { link, rm, writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import playwrightPackage from "@playwright/test/package.json" with { type: "json" };
 import {
@@ -91,6 +91,20 @@ const traceFormat = {
   },
 } as const satisfies DataFormat;
 
+/** Writes under a temporary name first: `path` appears complete, and is never replaced. */
+async function publish(
+  path: string,
+  write: (tempPath: string) => Promise<void>,
+): Promise<void> {
+  const tempPath = `${path}.tmp`;
+  try {
+    await write(tempPath);
+    await link(tempPath, path);
+  } finally {
+    await rm(tempPath, { force: true }).catch(() => undefined);
+  }
+}
+
 const asError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause), { cause });
 
@@ -174,11 +188,11 @@ export const playwrightExecutor = (
           cleanups.push({
             label: "trace export",
             run: async () => {
-              await browserContext.tracing.stop({ path: tracePath });
-              await writeFile(
-                `${tracePath}${FORMAT_METADATA_SUFFIX}`,
-                JSON.stringify(traceFormat, null, 2) + "\n",
-                { flag: "wx" },
+              await publish(tracePath, (path) =>
+                browserContext.tracing.stop({ path }),
+              );
+              await publish(`${tracePath}${FORMAT_METADATA_SUFFIX}`, (path) =>
+                writeFile(path, JSON.stringify(traceFormat, null, 2) + "\n"),
               );
               artifacts.push({
                 path: tracePath,
