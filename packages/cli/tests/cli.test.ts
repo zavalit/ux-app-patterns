@@ -102,10 +102,13 @@ const performStubRuns = (
     outDir: string;
   }>,
 ) =>
-  performRuns(runs, {
-    ...options,
-    suite: { ...suite, preparations: [], bindRuns: () => runs },
-  });
+  performRuns(
+    runs.map((run) => ({ ...run, bind: () => run })),
+    {
+      ...options,
+      suite: { ...suite, preparations: [], bindRuns: () => runs },
+    },
+  );
 
 function stubScope(
   rootDir: string,
@@ -1144,9 +1147,33 @@ test("a preparation answers only for itself, not for one that follows or for the
     assert.deepEqual(publishedIn(thrown.executionDir), {
       lifecycle: "interrupted",
       scopes: [
-        ["prepare/application", "interrupted", undefined],
+        [
+          "prepare/application",
+          "complete",
+          {
+            kind: "unexpected",
+            error: { name: "Error", message: "lost connection" },
+          },
+        ],
         ["prepare/source", "complete", provided],
       ],
+    });
+
+    // Its scope is gone before it starts, so it is not the application that failed.
+    const unrecorded = await runPrepared(directory, {
+      prepare: [
+        { id: "source", removes: "../application/scope.json" },
+        { id: "application" },
+      ],
+    });
+    assert.match(
+      unrecorded.error!,
+      /^Evidence persistence failed:\n  preparation scope \(prepare\/application\): ENOENT/,
+    );
+    assert.deepEqual(unrecorded.events, ["source given {}", "source released"]);
+    assert.deepEqual(publishedIn(unrecorded.executionDir), {
+      lifecycle: "interrupted",
+      scopes: [["prepare/source", "complete", provided]],
     });
 
     const unusable = await runPrepared(directory, prepared({ provides: {} }));

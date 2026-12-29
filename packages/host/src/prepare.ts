@@ -1,7 +1,10 @@
 // Performs what a suite prepares. Every component owns its lifetime; this nests one in the other,
 // in the declared order, and publishes how each of them went.
 import { resolve as resolvePath } from "node:path";
-import { assertNever } from "@ux-app-patterns/execution-model";
+import {
+  assertNever,
+  type PreparationOutcome,
+} from "@ux-app-patterns/execution-model";
 import { asError, errorMessage } from "./errors.ts";
 import {
   planScope,
@@ -41,6 +44,20 @@ export type Composition<R> = Readonly<{
   preparationErrors: readonly PreparationError[];
   evidenceErrors: readonly string[];
 }>;
+
+/** How a preparation ended, including by a rejection, which its contract does not allow. */
+export type PreparationEnd<R> =
+  PreparationOutcome<R> | Readonly<{ kind: "unexpected"; error: Error }>;
+
+async function endOf<R>(
+  outcome: () => Promise<PreparationOutcome<R>>,
+): Promise<PreparationEnd<R>> {
+  try {
+    return await outcome();
+  } catch (cause) {
+    return { kind: "unexpected", error: asError(cause) };
+  }
+}
 
 type PlannedPreparation = ConfiguredPreparation &
   Readonly<{ scope: EvidenceScope }>;
@@ -91,13 +108,15 @@ async function compose<R>(
     const { output, errors } = await withEvidence(
       scope,
       () =>
-        prepare(
-          {
-            inputs: inputsFrom(inputs, provided),
-            artifacts: scope.directory,
-          },
-          (value) =>
-            compose(later, new Map([...provided, [id, value]]), dependents),
+        endOf(() =>
+          prepare(
+            {
+              inputs: inputsFrom(inputs, provided),
+              artifacts: scope.directory,
+            },
+            (value) =>
+              compose(later, new Map([...provided, [id, value]]), dependents),
+          ),
         ),
       (outcome) => ({
         fileName: "outcome.json",
@@ -107,6 +126,7 @@ async function compose<R>(
     );
     switch (output.kind) {
       case "not-provided":
+      case "unexpected":
         return {
           ...endedWith({ kind: "no-result" }),
           preparationErrors: [{ id, kind: output.kind, error: output.error }],
@@ -127,9 +147,12 @@ async function compose<R>(
         return assertNever(output, "Unexpected preparation outcome");
     }
   } catch (cause) {
+    // `endOf` never rejects, so the scope was refused and the preparation never started.
     return {
       ...endedWith({ kind: "no-result" }),
-      preparationErrors: [{ id, kind: "unexpected", error: asError(cause) }],
+      evidenceErrors: [
+        `preparation scope (${scope.id}): ${errorMessage(cause)}`,
+      ],
     };
   }
 }

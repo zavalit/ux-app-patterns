@@ -21,6 +21,7 @@ import {
   skipScope,
   withPreparations,
   writtenMaterialisationPath,
+  type ConfiguredRun,
   type LoadedSuite,
   type MaterialiseResult,
   type PreparationError,
@@ -44,13 +45,13 @@ export function artifactFileName(
   return `${parts.join("--")}.json`;
 }
 
-export function filterRuns(
-  runs: readonly RunIdentity[],
+export function filterRuns<R extends RunIdentity>(
+  runs: readonly R[],
   options: Pick<
     CliOptions,
     "tests" | "journeys" | "executors" | "inputModes" | "cases"
   >,
-): readonly RunIdentity[] {
+): readonly R[] {
   return runs.filter((run) => {
     if (options.tests.length && !options.tests.includes(run.test)) return false;
     if (options.journeys.length && !options.journeys.includes(run.journey))
@@ -418,7 +419,7 @@ function formatPreparationError({
  * Rejects if a run or a preparation had a problem.
  */
 export async function performRuns(
-  runs: readonly RunIdentity[],
+  runs: readonly ConfiguredRun[],
   { suite, materialise, replay, outDir }: PerformOptions,
 ): Promise<void> {
   const perform = materialise

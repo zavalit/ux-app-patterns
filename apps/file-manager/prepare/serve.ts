@@ -69,12 +69,13 @@ export default {
     return async ({ inputs }, use) => {
       const started = await start(inputs);
       if (started.kind === "not-provided") return started;
-      const result = await use({ url: started.url });
-      return {
-        kind: "provided",
-        result,
-        releaseErrors: await close(started.server),
-      };
+      // By contract `use` never rejects, but the server is closed even if it does.
+      const [dependents] = await Promise.allSettled([
+        use({ url: started.url }),
+      ]);
+      const releaseErrors = await close(started.server);
+      if (dependents.status === "rejected") throw dependents.reason;
+      return { kind: "provided", result: dependents.value, releaseErrors };
     };
   },
 } satisfies PreparationComponent<{ url: string }>;

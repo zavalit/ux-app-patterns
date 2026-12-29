@@ -113,8 +113,9 @@ There is no registry and no list of known components.
 - The place in the suite determines the required role. The host
   verifies role and compatibility before any session opens, and
   refuses a component that does not state what it is compatible with.
-- The model binding is created once per suite and a client once per
-  executor declaration. Everything else is created per journey.
+- The model binding is created once per suite, a client once per
+  executor declaration and an executor once per run. Everything else
+  is created per journey.
 - A preparation and a client may declare inputs, each referring to an
   earlier preparation. A client without inputs is created when the
   suite is loaded, one with inputs once they are provided.
@@ -399,8 +400,11 @@ the two apart.
 - A failure of the dependents is a value to the component, never an
   error that it awaits, and never changes its outcome.
 - A component that throws instead of returning an outcome failed
-  unexpectedly. The host does not infer in which part, and does not
-  repair a component that ends before its dependents.
+  unexpectedly, and the host publishes that as its outcome. It does not
+  infer in which part, and does not repair a component that ends before
+  its dependents.
+- A component whose evidence scope cannot be used is not started. That
+  is an evidence error, not an error of the component.
 - A component receives only the inputs it declares. They arrive
   unchecked, and the component validates each of them.
 

@@ -189,11 +189,19 @@ const interpolate = (text: string) =>
     },
   );
 
-/** Loaded and checked. The executor and its observers are created for each journey, the client once. */
+/** A client that needs no preparation exists once the suite is loaded, any other once they are provided. */
+type ClientBinding =
+  | Readonly<{ kind: "ready"; client: Client }>
+  | Readonly<{ kind: "waiting"; connect(provided: Provided): Client }>;
+
+const clientOf = (binding: ClientBinding, provided: Provided): Client =>
+  binding.kind === "ready" ? binding.client : binding.connect(provided);
+
+/** Loaded and checked. The client is created once, the observers for each journey, the executor for each run. */
 type ConfiguredExecutor = Loaded<ExecutorComponent> &
   Readonly<{
     inputMode: Id;
-    client: Loaded<ClientComponent> & Readonly<{ inputs: References }>;
+    client: ClientBinding;
     observers: Readonly<Record<string, Loaded<ObserverComponent>>>;
   }>;
 
@@ -246,6 +254,10 @@ export type Run = RunIdentity &
     ): Promise<SessionResult<MaterialisationOutcome>>;
   }>;
 
+/** A run of the suite. Only its client may still be missing. */
+export type ConfiguredRun = RunIdentity &
+  Readonly<{ bind(client: Client): Run }>;
+
 /** One entry of `prepare`, not yet performed. */
 export type ConfiguredPreparation = Readonly<{
   id: string;
@@ -259,19 +271,12 @@ export type LoadedSuite = Readonly<{
   rootDir: string;
   /** In the order in which they are performed. */
   preparations: readonly ConfiguredPreparation[];
-  runs: readonly RunIdentity[];
+  runs: readonly ConfiguredRun[];
   /** Gives the selected runs their clients. Throws when a client or the model refuses a value. */
   bindRuns(
-    selected: readonly RunIdentity[],
+    selected: readonly ConfiguredRun[],
     provided: Provided,
   ): readonly Run[];
-}>;
-
-/** The runs of one journey, which share an executor. */
-type ConfiguredJourney = Readonly<{
-  executor: string;
-  runs: readonly RunIdentity[];
-  bind(client: Client): readonly Run[];
 }>;
 
 export type LoadSuiteOptions = Readonly<{
@@ -347,7 +352,7 @@ async function configureExecutor(
   const clientRef = clientSection.component();
   const inputs = clientSection.references(preparationIds);
   clientSection.end();
-  const client = await loadComponent<ClientComponent>(
+  const { component, options } = await loadComponent<ClientComponent>(
     suiteFile,
     clientRef,
     "client",
@@ -381,7 +386,13 @@ async function configureExecutor(
   return {
     ...executor,
     inputMode,
-    client: { ...client, inputs },
+    client: Object.keys(inputs).length
+      ? {
+          kind: "waiting",
+          connect: (provided) =>
+            component.create({ options, inputs: inputsFrom(inputs, provided) }),
+        }
+      : { kind: "ready", client: component.create({ options, inputs: {} }) },
     observers,
   };
 }
@@ -503,7 +514,7 @@ export async function loadSuite(
       preparationIds,
     );
 
-  const configuredJourneys: ConfiguredJourney[] = [];
+  const runs: ConfiguredRun[] = [];
   for (const [test, testSection] of suite.section("tests").sections()) {
     const journeys = testSection.list("journeys");
     if (!journeys.length)
@@ -683,7 +694,8 @@ export async function loadSuite(
         continuation: authorizeContinuation,
       });
 
-      const identified = prepared.map((item) => {
+      const { client: binding } = configuredExecutor;
+      for (const item of prepared) {
         const meta = {
           test,
           journey: journeyId,
@@ -696,17 +708,13 @@ export async function loadSuite(
           ...meta,
           checks: checks.map(({ id }) => id),
         };
-        return { item, run };
-      });
-
-      const bind = (client: Client): readonly Run[] => {
-        const executor = configuredExecutor.component.create({
-          inputMode: configuredExecutor.inputMode,
-          options: configuredExecutor.options,
-          client,
-          checks: boundChecks,
-        });
-        return identified.map(({ item, run }) => {
+        const bind = (client: Client): Run => {
+          const executor = configuredExecutor.component.create({
+            inputMode: configuredExecutor.inputMode,
+            options: configuredExecutor.options,
+            client,
+            checks: boundChecks,
+          });
           const bound = item.bind(client.transitionValues ?? {});
           const runId = run.id;
           const runRoot = resolvePath(invocationRoot, runId);
@@ -767,71 +775,32 @@ export async function loadSuite(
               );
             },
           };
-        });
-      };
-      configuredJourneys.push({
-        executor: executorName,
-        runs: identified.map(({ run }) => run),
-        bind,
-      });
+        };
+        if (binding.kind === "waiting") runs.push({ ...run, bind });
+        else {
+          const ready = bind(binding.client);
+          runs.push({ ...run, bind: () => ready });
+        }
+      }
     }
     testSection.end();
   }
   suite.end();
 
-  /** Creates one client for each of `names` and binds what `journeys` they have. */
-  const bindTo = (
-    names: readonly string[],
-    journeys: readonly ConfiguredJourney[],
-    provided: Provided,
-  ): readonly Run[] => {
-    const clients = new Map(
-      names.map((name) => {
-        const { component, options, inputs } = executors[name]!.client;
-        return [
-          name,
-          component.create({ options, inputs: inputsFrom(inputs, provided) }),
-        ];
-      }),
-    );
-    return journeys.flatMap(({ executor, bind }) => {
-      const client = clients.get(executor);
-      return client ? bind(client) : [];
-    });
-  };
-  const waiting = Object.keys(executors).filter(
-    (name) => Object.keys(executors[name]!.client.inputs).length,
-  );
-  // What waits for no preparation is refused here, before anything is performed.
-  const ready = bindTo(
-    Object.keys(executors).filter((name) => !waiting.includes(name)),
-    configuredJourneys,
-    new Map(),
-  );
-
   return {
     executionId,
     rootDir: invocationRoot,
     preparations,
-    runs: configuredJourneys.flatMap(({ runs }) => runs),
+    runs,
     bindRuns(selected, provided) {
-      const ids = new Set(selected.map(({ id }) => id));
-      const journeys = configuredJourneys.filter(({ runs }) =>
-        runs.some(({ id }) => ids.has(id)),
+      const names = [...new Set(selected.map(({ executor }) => executor))];
+      const clients = new Map(
+        names.map((name) => [
+          name,
+          clientOf(executors[name]!.client, provided),
+        ]),
       );
-      const late = bindTo(
-        waiting.filter((name) =>
-          journeys.some(({ executor }) => executor === name),
-        ),
-        journeys,
-        provided,
-      );
-      const bound = new Map([...ready, ...late].map((run) => [run.id, run]));
-      return selected.map(({ id }) => {
-        const run = bound.get(id);
-        if (!run) throw new Error(`Run ${id} is not one of this suite`);
-        return run;
-      });
+      return selected.map((run) => run.bind(clients.get(run.executor)!));
     },
   };
 }

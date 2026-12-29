@@ -5,10 +5,10 @@ import type {
   ExecutionOutcome,
   MaterialisationOutcome,
   MaterialiseOutcome,
-  PreparationOutcome,
   SerializedError,
 } from "@ux-app-patterns/execution-model";
 import type { MaterialiseResult, SessionAttempt } from "../execute.ts";
+import type { PreparationEnd } from "../prepare.ts";
 import type {
   ConfiguredPreparation,
   ExecutionPhase,
@@ -138,7 +138,10 @@ export type PersistedPreparationOutcome = Readonly<{
   scope: ExecutionScopeId;
   preparation: PersistedPreparation;
   outcome:
-    | Readonly<{ kind: "not-provided"; error: SerializedError }>
+    | Readonly<{
+        kind: "not-provided" | "unexpected";
+        error: SerializedError;
+      }>
     | Readonly<{
         kind: "provided";
         releaseErrors: readonly SerializedError[];
@@ -348,7 +351,7 @@ export const toPreparationIdentity = (
 export const toPreparationOutcome = (
   scope: EvidenceScope,
   { id, use }: ConfiguredPreparation,
-  outcome: PreparationOutcome<unknown>,
+  outcome: PreparationEnd<unknown>,
 ): PersistedPreparationOutcome => ({
   contract: PREPARATION_OUTCOME_CONTRACT,
   version: 1,
@@ -356,12 +359,12 @@ export const toPreparationOutcome = (
   scope: scope.id,
   preparation: { id, use },
   outcome:
-    outcome.kind === "not-provided"
-      ? { kind: "not-provided", error: serializeError(outcome.error) }
-      : {
+    outcome.kind === "provided"
+      ? {
           kind: "provided",
           releaseErrors: outcome.releaseErrors.map(serializeError),
-        },
+        }
+      : { kind: outcome.kind, error: serializeError(outcome.error) },
 });
 
 /** Decodes a published Mesh outcome and checks that it belongs to `scope`. */

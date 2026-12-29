@@ -2,6 +2,7 @@ export {
   composeStrategy,
   loadSuite,
   type ConfiguredPreparation,
+  type ConfiguredRun,
   type ExecutionPhase,
   type ExecutionScope,
   type ExecutionScopeId,
