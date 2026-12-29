@@ -42,6 +42,10 @@ pnpm mesh:nextcloud --materialise
 pnpm mesh:nextcloud --replay
 ```
 
+### On pull requests
+
+GitHub runs `mesh.yaml` on every pull request, as [nextcloud-filesharing.yml](../../.github/workflows/nextcloud-filesharing.yml) states. The evidence, with the browser trace, is the artifact `mesh-evidence` of the run.
+
 ### Against applications that already run
 
 ```sh
@@ -86,7 +90,11 @@ docker compose -p mesh-nextcloud-… down --volumes
 
 Applications that already ran keep the share and the report then, and the next run fails. As Alice, first withdraw the share and then delete the report. Accounts that were created for the run have to be deleted too.
 
-**Browser and containers use the same addresses**, by default under `host.docker.internal`. Docker Desktop provides that name. On Linux it needs an entry in `/etc/hosts`, and the ports in `compose.yaml` have to be published on an address that the containers reach.
+**Browser and containers use the same addresses**, by default under `host.docker.internal`, a name that Docker Desktop provides. Docker on Linux does not have it. Its own address, usually `172.17.0.1`, serves the same purpose there:
+
+```sh
+NEXTCLOUD_HOST=172.17.0.1 NEXTCLOUD_BIND_ADDRESS=172.17.0.1 pnpm mesh:nextcloud
+```
 
 **Accepting the share has the standing `unverified`.** Nothing asks Bob's application whether it took the share over. The last Step shows it from the outside: the report is among his files.
 

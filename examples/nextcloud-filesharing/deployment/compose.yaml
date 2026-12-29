@@ -34,13 +34,13 @@ x-nextcloud: &nextcloud
 services:
   nextcloud-a:
     <<: *nextcloud
-    # Without a port, Docker chooses a free one.
-    ports: ["127.0.0.1:${NEXTCLOUD_A_PORT:-}:80"]
+    # Only this machine reaches 127.0.0.1. Without a port, Docker chooses a free one.
+    ports: ["${NEXTCLOUD_BIND_ADDRESS:-127.0.0.1}:${NEXTCLOUD_A_PORT:-}:80"]
     volumes: ["nextcloud-a:/var/www/html"]
 
   nextcloud-b:
     <<: *nextcloud
-    ports: ["127.0.0.1:${NEXTCLOUD_B_PORT:-}:80"]
+    ports: ["${NEXTCLOUD_BIND_ADDRESS:-127.0.0.1}:${NEXTCLOUD_B_PORT:-}:80"]
     volumes: ["nextcloud-b:/var/www/html"]
 
 volumes:
