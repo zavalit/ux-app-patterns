@@ -98,7 +98,7 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts, files and federated shares that exist for as long as something depends on them, where a client opens Nextcloud |
+| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts that already exist, accounts, files and federated shares that exist for as long as something depends on them, where a client opens Nextcloud |
 
 A vendor package holds what is true of one application product
 wherever it is tested. It contributes ordinary components, and no
@@ -106,12 +106,18 @@ other package depends on it.
 
 - Whoever provides an application owns how it runs and how it is
   reached. What depends on it receives addresses by logical name.
+- Using something does not imply owning it. For applications and for
+  accounts there is one component that creates and removes them, and
+  one that uses what exists. Both provide the same.
 - It offers what the product itself has, such as accounts, files and
   shares, never the arrangement of one use case. That is composed in
   the suite.
 - What one component makes, others refer to as an input. An account
   provides its login, a file its owner and name. So a suite states each
-  of them once, where it is created, and nothing repeats a password.
+  of them once, and nothing repeats a password.
+- What the settings of an application would decide otherwise, such as
+  the permissions of a share and whether it waits to be accepted, is a
+  requirement that the suite states.
 - Server settings are native configuration of the deployment. Accounts
   and other state that a journey needs are prepared by declared
   components, never by the deployment. tests/mesh looks for signs of

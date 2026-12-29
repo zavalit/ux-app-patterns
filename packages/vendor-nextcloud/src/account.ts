@@ -4,7 +4,13 @@ import type {
   PreparationComponent,
   Settings,
 } from "@ux-app-patterns/execution-model";
-import { requestAs, where, type Access, type Login } from "./access.ts";
+import {
+  loginOf,
+  requestAs,
+  where,
+  type Access,
+  type Login,
+} from "./access.ts";
 import { addressIn } from "./applications.ts";
 import { change, errorsOf, hold } from "./held.ts";
 import { statusOf } from "./http.ts";
@@ -18,14 +24,6 @@ type Configuration = Login &
     /** `untouched`: as Nextcloud leaves it for a new account. It covers the first page that the account opens. */
     firstRunWizard: "closed" | "untouched";
   }>;
-
-const loginOf = (
-  what: string,
-  { user, password }: Readonly<Record<string, unknown>>,
-): Login => ({
-  user: textOf(`${what}user`, user),
-  password: textOf(`${what}password`, password),
-});
 
 function configurationOf(options: Settings): Configuration {
   refuseUnknown("option", options, [

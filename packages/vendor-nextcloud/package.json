@@ -11,6 +11,7 @@
     "./compose": "./src/compose.ts",
     "./available": "./src/available.ts",
     "./account": "./src/account.ts",
+    "./existing-account": "./src/existing-account.ts",
     "./file": "./src/file.ts",
     "./federated-share": "./src/federated-share.ts",
     "./web": "./src/client.ts"

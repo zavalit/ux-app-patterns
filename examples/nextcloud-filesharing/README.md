@@ -4,17 +4,18 @@ Alice and Bob have accounts on two separate Nextcloud applications. Alice has sh
 
 Bob's part is the journey, performed in a browser as [model/](model/model.yamlld) states it. Everything before it is prepared, in the order that `mesh.yaml` declares:
 
-| Preparation                            | What exists while the journey runs                                            |
-| -------------------------------------- | ----------------------------------------------------------------------------- |
-| `applications` in `mesh.yaml`          | Both applications, started from `deployment/` and removed with all their data |
-| `applications` in `mesh.external.yaml` | Two applications that already run and keep running                            |
-| `alice` and `bob`                      | Their accounts, where Bob has already closed the first-run wizard             |
-| `report`                               | `report.pdf` among Alice's files                                              |
-| `share`                                | Alice's share of it with Bob, which he has not accepted                       |
+| Preparation                               | What exists while the journey runs                                                     |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `applications` in `mesh.yaml`             | Both applications, started from `deployment/` and removed with all their data          |
+| `applications` in `mesh.external.yaml`    | Two applications that already run and keep running                                     |
+| `alice` and `bob` in `mesh.yaml`          | Their accounts, created for the run, where Bob has already closed the first-run wizard |
+| `alice` and `bob` in `mesh.external.yaml` | Their accounts, which already exist and are kept                                       |
+| `report`                                  | `report.pdf` among Alice's files                                                       |
+| `share`                                   | Alice's share of it with Bob, which he may only read and has not accepted              |
 
-Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and the browser to the account that signs in. Afterwards each is removed, the last one first.
+Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and the browser to the account that signs in. Afterwards everything that was created is removed, the last one first.
 
-The two suites differ in `applications` and in where the passwords come from. The rest is the same.
+The two suites differ in `applications`, `alice` and `bob`. The rest is the same.
 
 [deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud.
 
@@ -45,26 +46,26 @@ pnpm mesh:nextcloud --replay
 
 ```sh
 export NEXTCLOUD_A_URL=https://… NEXTCLOUD_B_URL=https://…
-export NEXTCLOUD_A_ADMIN_PASSWORD=… NEXTCLOUD_B_ADMIN_PASSWORD=…
 export ALICE_PASSWORD=… BOB_PASSWORD=…
 pnpm mesh:nextcloud:external
 ```
 
-The run creates the accounts `alice` and `bob` as the administrator `admin`, and removes them by their names with everything in them. If one of them already exists, it is kept and the run fails. Nobody else may use them meanwhile, so choose other names in the suite if they are in use.
+No administrator is needed. The applications and accounts have to meet these conditions:
 
-The applications have to meet these conditions:
-
-- They show the English interface.
-- Shares from the other application are not accepted automatically.
+- The accounts `alice` and `bob` exist only for tests, use English, and Bob has closed the first-run wizard.
+- Alice has no `report.pdf`. If she has one, it is kept and the run fails.
+- Bob has no pending share and no `report.pdf`. Nothing checks this beforehand. With another pending share the run fails. With a `report.pdf` of his own it passes, but shows nothing, because the last Step already holds.
+- Bob's application does not accept shares from Alice's automatically, which it does if it trusts that server. Otherwise the preparation `share` fails.
 - Addresses contain no `index.php`, which is how the official image is set up. With it, Nextcloud would open all files instead of the pending shares.
 
-`deployment/compose.yaml` can also be started by hand, which also shows Docker's own messages. It has no accounts but `admin`:
+An administrator can have the accounts created for the run instead: use the entries `alice` and `bob` of `mesh.yaml`, with the administrator's password. Accounts that already exist are then refused. Afterwards both are removed by their names, with everything in them, so nobody else may use them meanwhile.
+
+`deployment/compose.yaml` can also be started by hand, which also shows Docker's own messages. It has no accounts but `admin`, so use the entries of `mesh.yaml` for `alice` and `bob`, as described above:
 
 ```sh
 NEXTCLOUD_ADMIN_PASSWORD=… NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142 \
   docker compose -p my-nextcloud -f examples/nextcloud-filesharing/deployment/compose.yaml up --wait
 export NEXTCLOUD_A_URL=http://host.docker.internal:8141 NEXTCLOUD_B_URL=http://host.docker.internal:8142
-export NEXTCLOUD_A_ADMIN_PASSWORD=… NEXTCLOUD_B_ADMIN_PASSWORD=…
 
 # Afterwards
 docker compose -p my-nextcloud down --volumes
@@ -83,7 +84,7 @@ docker compose ls --all --filter name=mesh-nextcloud
 docker compose -p mesh-nextcloud-… down --volumes
 ```
 
-Applications that already ran keep the accounts `alice` and `bob` then, and the next run refuses them. Delete them there first.
+Applications that already ran keep the share and the report then, and the next run fails. As Alice, first withdraw the share and then delete the report. Accounts that were created for the run have to be deleted too.
 
 **Browser and containers use the same addresses**, by default under `host.docker.internal`. Docker Desktop provides that name. On Linux it needs an entry in `/etc/hosts`, and the ports in `compose.yaml` have to be published on an address that the containers reach.
 

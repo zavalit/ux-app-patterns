@@ -1,5 +1,6 @@
 // Shares between accounts of different applications, by the sharing interface of Nextcloud.
 import { requestAs, type Access } from "./access.ts";
+import { baseAddress } from "./applications.ts";
 import { jsonOf, send, statusOf } from "./http.ts";
 import { mappingOf, textOf } from "./settings.ts";
 
@@ -44,19 +45,27 @@ export async function federationAddress({ url }: Access): Promise<string> {
     await jsonOf(response),
   );
   if (enabled !== true) throw new Error(`${url} does not take part in sharing`);
-  return textOf(`The endPoint of ${url}`, endPoint).replace(
+  const what = `The endPoint of ${url}`;
+  const address = textOf(what, endPoint).replace(
     /(?:\/index\.php)?\/ocm\/?$/,
     "",
   );
+  return baseAddress(what, address).replace(/\/$/, "");
 }
 
 const federated = "6";
+
+/** What the recipient may do with a file, by Nextcloud's own names and numbers. It has two more for folders. */
+export const permissionValues = { read: 1, update: 2, share: 16 } as const;
+
+export type Permission = keyof typeof permissionValues;
 
 /** Returns the id of the share. */
 export async function createShare(
   sharer: Access,
   path: string,
   recipient: string,
+  permissions: readonly Permission[],
 ): Promise<string> {
   const share = await answerTo(sharer, "shares", {
     method: "POST",
@@ -64,6 +73,9 @@ export async function createShare(
       path: `/${path}`,
       shareType: federated,
       shareWith: recipient,
+      permissions: String(
+        permissions.reduce((sum, name) => sum | permissionValues[name], 0),
+      ),
     }),
   });
   return idOf("share", mappingOf("The share", share).id);

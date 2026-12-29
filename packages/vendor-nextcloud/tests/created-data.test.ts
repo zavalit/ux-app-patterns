@@ -72,7 +72,10 @@ const thisFile = file.create({
   options: { source: "./created-data.test.ts" },
 });
 
-const shared = share.create({ suiteDirectory, options: {} });
+const shared = share.create({
+  suiteDirectory,
+  options: { expectedState: "pending", permissions: ["read"] },
+});
 
 const nothing = () =>
   Promise.reject(new Error("Nothing may depend on what was not provided"));

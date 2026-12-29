@@ -1,4 +1,4 @@
-// The login of an account: the component `account` provides it, and whatever acts as the account takes it.
+// The login of an account: `account` and `existing-account` provide it, and whatever acts as the account takes it.
 import { send } from "./http.ts";
 import { baseAddress } from "./applications.ts";
 import { mappingOf, textOf } from "./settings.ts";
@@ -7,6 +7,15 @@ export type Login = Readonly<{ user: string; password: string }>;
 
 /** One account of one application. */
 export type Access = Login & Readonly<{ url: string }>;
+
+/** `what` leads to the two settings, such as `administrator.`. */
+export const loginOf = (
+  what: string,
+  { user, password }: Readonly<Record<string, unknown>>,
+): Login => ({
+  user: textOf(`${what}user`, user),
+  password: textOf(`${what}password`, password),
+});
 
 export function accessOf(what: string, value: unknown): Access {
   const { url, user, password } = mappingOf(what, value);

@@ -1,4 +1,5 @@
-# Uses two Nextcloud applications that already run, and leaves them running. The rest is as in mesh.yaml.
+# Uses two Nextcloud applications that already run, and their accounts. Both are left as they are. The rest is as
+# in mesh.yaml.
 # What is typed is recorded as evidence, so these are test accounts and nothing else.
 kind: suite
 
@@ -14,25 +15,21 @@ prepare:
         nextcloud-a: "${NEXTCLOUD_A_URL}"
         nextcloud-b: "${NEXTCLOUD_B_URL}"
   - id: alice
-    use: "@ux-app-patterns/vendor-nextcloud/account"
+    use: "@ux-app-patterns/vendor-nextcloud/existing-account"
     inputs:
       applications: { from: applications }
     options:
       application: nextcloud-a
-      administrator: { user: admin, password: "${NEXTCLOUD_A_ADMIN_PASSWORD}" }
       user: alice
       password: "${ALICE_PASSWORD}"
   - id: bob
-    use: "@ux-app-patterns/vendor-nextcloud/account"
+    use: "@ux-app-patterns/vendor-nextcloud/existing-account"
     inputs:
       applications: { from: applications }
     options:
       application: nextcloud-b
-      administrator: { user: admin, password: "${NEXTCLOUD_B_ADMIN_PASSWORD}" }
       user: bob
       password: "${BOB_PASSWORD}"
-      # It would cover the page that the journey starts on.
-      firstRunWizard: closed
   - id: report
     use: "@ux-app-patterns/vendor-nextcloud/file"
     inputs:
@@ -44,6 +41,9 @@ prepare:
     inputs:
       file: { from: report }
       recipient: { from: bob }
+    options:
+      expectedState: pending
+      permissions: [read]
 
 tests:
   accept-share:

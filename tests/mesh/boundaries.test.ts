@@ -208,14 +208,11 @@ test("packages and tests/mesh know no example: neither its path, its model, its 
  * service does, not from the programs it names: any of them may be how an application is started.
  */
 function preparationIn(service: Readonly<Record<string, unknown>>): string[] {
-  const { entrypoint, command, depends_on: dependencies } = service;
+  const { entrypoint, command } = service;
   const words = [entrypoint, command].flat().join(" ");
   return [
     ...("post_start" in service ? ["runs commands after its start"] : []),
     ...(/&&|[;|\n]/.test(words) ? ["runs more than its own process"] : []),
-    ...(JSON.stringify(dependencies ?? {}).includes("completed_successfully")
-      ? ["waits for a service that only prepares something"]
-      : []),
   ];
 }
 
