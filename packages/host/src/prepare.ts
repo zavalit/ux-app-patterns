@@ -59,24 +59,26 @@ async function endOf<R>(
   }
 }
 
-type PlannedPreparation = ConfiguredPreparation &
-  Readonly<{ scope: EvidenceScope }>;
+/** Each preparation has one scope, which its id alone determines. */
+const scopeOf = (
+  { executionId, rootDir }: EvidenceSuiteTarget,
+  { id }: ConfiguredPreparation,
+): EvidenceScope => ({
+  id: `prepare/${id}`,
+  suiteExecution: executionId,
+  directory: { path: resolvePath(rootDir, "prepare", id) },
+});
 
 function planPreparation(
-  { executionId, rootDir }: EvidenceSuiteTarget,
+  suite: EvidenceSuiteTarget,
   preparation: ConfiguredPreparation,
-): PlannedPreparation {
-  const scope = planScope({
-    id: `prepare/${preparation.id}`,
-    suiteExecution: executionId,
-    directory: { path: resolvePath(rootDir, "prepare", preparation.id) },
-  });
+): void {
+  const scope = planScope(scopeOf(suite, preparation));
   publishJson(scope, {
     fileName: "preparation.json",
     data: toPreparationIdentity(scope, preparation),
     contract: preparationContract,
   });
-  return { ...preparation, scope };
 }
 
 /** A composition in which nothing else went wrong so far. */
@@ -98,12 +100,14 @@ async function performDependents<R>(
 
 /** Never rejects, so what a preparation awaits cannot be mistaken for an error of its own. */
 async function compose<R>(
-  [next, ...later]: readonly PlannedPreparation[],
+  suite: EvidenceSuiteTarget,
+  [next, ...later]: readonly ConfiguredPreparation[],
   provided: Provided,
   dependents: (provided: Provided) => Promise<R>,
 ): Promise<Composition<R>> {
   if (!next) return performDependents(() => dependents(provided));
-  const { id, inputs, prepare, scope } = next;
+  const { id, inputs, prepare } = next;
+  const scope = scopeOf(suite, next);
   try {
     const { output, errors } = await withEvidence(
       scope,
@@ -115,7 +119,12 @@ async function compose<R>(
               artifacts: scope.directory,
             },
             (value) =>
-              compose(later, new Map([...provided, [id, value]]), dependents),
+              compose(
+                suite,
+                later,
+                new Map([...provided, [id, value]]),
+                dependents,
+              ),
           ),
         ),
       (outcome) => ({
@@ -162,14 +171,13 @@ export async function withPreparations<R>(
   suite: EvidenceSuiteTarget & Pick<LoadedSuite, "preparations">,
   dependents: (provided: Provided) => Promise<R>,
 ): Promise<Composition<R>> {
-  let planned: readonly PlannedPreparation[];
   try {
-    planned = suite.preparations.map((item) => planPreparation(suite, item));
+    for (const item of suite.preparations) planPreparation(suite, item);
   } catch (cause) {
     return {
       ...endedWith({ kind: "no-result" }),
       evidenceErrors: [`preparation scopes: ${errorMessage(cause)}`],
     };
   }
-  return compose(planned, new Map(), dependents);
+  return compose(suite, suite.preparations, new Map(), dependents);
 }
