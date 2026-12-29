@@ -1,0 +1,133 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/condition.context.jsonld
+id: urn:ux-app-patterns:nextcloud-filesharing:document-graph
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:nextcloud-filesharing:bob-receives-share
+  type: Journey
+  label: Bob receives a document that somebody at another Nextcloud shares with him
+  # Whoever asks for the incoming shares without being signed in has to sign in first, and gets there afterwards.
+  defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in
+  entries:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in
+    type: JourneyEntry
+    state: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+  - id: urn:ux-app-patterns:nextcloud-filesharing:entry-incoming-shares
+    type: JourneyEntry
+    state: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+  - id: urn:ux-app-patterns:nextcloud-filesharing:entry-all-files
+    type: JourneyEntry
+    state: urn:ux-app-patterns:nextcloud-filesharing:all-files
+  states:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+    type: CompositeState
+    label: Sign in
+    subjourneys:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:identify
+      type: Journey
+      label: State who is signing in
+      defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-identify
+      entries:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:entry-identify
+        type: JourneyEntry
+        state: urn:ux-app-patterns:nextcloud-filesharing:login-form
+      states:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:login-form
+        type: State
+        label: Login form
+        toEntryTransitions:
+        - id: urn:ux-app-patterns:nextcloud-filesharing:log-in
+          type: OutgoingTransition
+          toEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-incoming-shares
+          command:
+            id: urn:ux-app-patterns:nextcloud-filesharing:cmd-log-in
+            type: Command
+            label: Log in
+      transitions:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:enter-account-name
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:login-form
+        to: urn:ux-app-patterns:nextcloud-filesharing:login-form
+        condition: urn:ux-app-patterns:nextcloud-filesharing:account-name-intended
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-account-name
+          type: Command
+          label: Enter the account name
+      - id: urn:ux-app-patterns:nextcloud-filesharing:enter-password
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:login-form
+        to: urn:ux-app-patterns:nextcloud-filesharing:login-form
+        condition: urn:ux-app-patterns:nextcloud-filesharing:password-intended
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-password
+          type: Command
+          label: Enter the password
+  - id: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+    type: CompositeState
+    label: Incoming shares that wait for a decision
+    subjourneys:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:decide-on-shares
+      type: Journey
+      label: Decide on incoming shares
+      # Whether shares are waiting, the application says.
+      entries:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:entry-shares-pending
+        type: JourneyEntry
+        state: urn:ux-app-patterns:nextcloud-filesharing:shares-pending
+      - id: urn:ux-app-patterns:nextcloud-filesharing:entry-no-share-pending
+        type: JourneyEntry
+        state: urn:ux-app-patterns:nextcloud-filesharing:no-share-pending
+      states:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:shares-pending
+        type: State
+        label: Shares wait for a decision
+        toEntryTransitions:
+        - id: urn:ux-app-patterns:nextcloud-filesharing:open-all-files
+          type: OutgoingTransition
+          toEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-all-files
+          command:
+            id: urn:ux-app-patterns:nextcloud-filesharing:cmd-open-all-files
+            type: Command
+            label: Open all files
+      - id: urn:ux-app-patterns:nextcloud-filesharing:no-share-pending
+        type: State
+        label: No share waits for a decision
+        toEntryTransitions:
+        - urn:ux-app-patterns:nextcloud-filesharing:open-all-files
+      transitions:
+      # With more than one share, the others would still wait. The Journey is about the only one.
+      - id: urn:ux-app-patterns:nextcloud-filesharing:accept-only-share
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:shares-pending
+        to: urn:ux-app-patterns:nextcloud-filesharing:no-share-pending
+        effect: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-accept-share
+          type: Command
+          label: Accept the share of the report
+  - id: urn:ux-app-patterns:nextcloud-filesharing:all-files
+    type: CompositeState
+    label: All files that Bob has access to
+    subjourneys:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:browse-files
+      type: Journey
+      label: Browse files
+      defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-browse-files
+      entries:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:entry-browse-files
+        type: JourneyEntry
+        state: urn:ux-app-patterns:nextcloud-filesharing:file-list
+      states:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:file-list
+        type: State
+        label: List of files
+# What the user is about to do. Nothing on the page tells it, the Scenario states it.
+- id: urn:ux-app-patterns:nextcloud-filesharing:account-name-intended
+  type: Condition
+  label: The user states the account name
+- id: urn:ux-app-patterns:nextcloud-filesharing:password-intended
+  type: Condition
+  label: The user states the password

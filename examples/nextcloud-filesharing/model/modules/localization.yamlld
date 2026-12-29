@@ -1,0 +1,90 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/l10n.context.jsonld
+id: urn:ux-app-patterns:nextcloud-filesharing:document-localization
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:nextcloud-filesharing:en
+  type: Locale
+  localeCode: en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-login
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-login-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-login
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Log in to Nextcloud
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-account-name
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-account-name-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-account-name
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Account name or email
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-password
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-password-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-password
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Password
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-log-in
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-log-in-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-log-in
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Log in
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-pending-shares
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-pending-shares-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-pending-shares
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Pending shares
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-no-pending-shares
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-no-pending-shares-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-no-pending-shares
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: No pending shares
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-accept-share
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-accept-share-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-accept-share
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Accept share
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-all-files
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-all-files-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-all-files
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: All files
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-views
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-views-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-views
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: Views
+# How Nextcloud names the checkbox of a file. No other part of its row has a name of its own.
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-select-report
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-select-report-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-select-report
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: 'Toggle selection for file "report.pdf"'

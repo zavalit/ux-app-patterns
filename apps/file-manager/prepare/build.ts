@@ -53,7 +53,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
 
 export default {
   role: "preparation",
-  create(options) {
+  create({ options }) {
     refuseUnknown("build option", options);
     return finite(async ({ inputs, artifacts }) => {
       refuseUnknown("build input", inputs);

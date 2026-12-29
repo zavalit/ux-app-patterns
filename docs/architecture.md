@@ -94,6 +94,24 @@ Focus is divided by semantic responsibility:
 Focus owns focus-specific domain knowledge, expected progression,
 canonical navigation, shortcuts, behavioral checks, and recovery.
 
+### Vendor Packages
+
+| Package | Dependencies | Responsibility |
+|---|---|---|
+| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, a pending federated share as fixture, where a client opens Nextcloud |
+
+A vendor package holds what is true of one application product
+wherever it is tested. It contributes ordinary components, and no
+other package depends on it.
+
+- Whoever provides an application owns how it runs and how it is
+  reached. What depends on it receives addresses by logical name.
+- A fixture uses the application's own interfaces only, so it does not
+  matter who provides the application. It removes what it created, by
+  the identity it obtained for it, and nothing else.
+- Each component declares and validates what it needs itself. There is
+  no common description of an application, an account or a fixture.
+
 ### Composition and Presentation
 
 | Package | Dependencies | Responsibility |
@@ -119,6 +137,9 @@ There is no registry and no list of known components.
 - A preparation and a client may declare inputs, each referring to an
   earlier preparation. A client without inputs is created when the
   suite is loaded, one with inputs once they are provided.
+- A preparation is created with its options and the directory of the
+  suite file. A component resolves the paths among its own options
+  from there. The host does not interpret options.
 - Domain contracts receive what a component creates, never the
   component itself. Only a resolver is created by the model binding,
   because it needs the loaded model.
@@ -143,7 +164,8 @@ Inspector is never part of normal application builds or execution.
 Application-specific models, fixtures, components, and behavioral
 verification belong outside generic packages.
 
-Nothing in packages/ or tests/mesh refers to a particular app in apps/.
+Nothing in packages/ or tests/mesh refers to a particular app in apps/
+or example in examples/.
 
 The package that holds a suite declares the packages its suite names.
 
@@ -407,6 +429,9 @@ the two apart.
   is an evidence error, not an error of the component.
 - A component receives only the inputs it declares. They arrive
   unchecked, and the component validates each of them.
+- A component provides a value only if a dependent needs a result of
+  its work. Later preparations and the journeys run within its lifetime
+  in any case, so state that it prepared needs no value to stand for it.
 
 Nothing is performed to load or to list a suite.
 

@@ -1,0 +1,19 @@
+{
+  "name": "@ux-app-patterns/vendor-nextcloud",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test tests/*.test.ts"
+  },
+  "exports": {
+    "./compose": "./src/compose.ts",
+    "./available": "./src/available.ts",
+    "./pending-share": "./src/pending-share.ts",
+    "./web": "./src/client.ts"
+  },
+  "dependencies": {
+    "@ux-app-patterns/execution-model": "workspace:*"
+  }
+}

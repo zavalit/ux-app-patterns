@@ -1,0 +1,62 @@
+# Uses two Nextcloud applications that already run, and leaves them running. The rest is as in mesh.yaml.
+# What is typed is recorded as evidence, so these are test accounts and nothing else.
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+# Performed in this order. The journeys run for as long as all of it lasts.
+prepare:
+  - id: applications
+    use: "@ux-app-patterns/vendor-nextcloud/available"
+    options:
+      applications:
+        nextcloud-a: "${NEXTCLOUD_A_URL}"
+        nextcloud-b: "${NEXTCLOUD_B_URL}"
+  - id: fixture
+    use: "@ux-app-patterns/vendor-nextcloud/pending-share"
+    inputs:
+      applications: { from: applications }
+    options:
+      document: ./fixtures/report.pdf
+      sharer:
+        application: nextcloud-a
+        user: alice
+        password: "${ALICE_PASSWORD}"
+      recipient:
+        application: nextcloud-b
+        user: bob
+        password: &bob-password "${BOB_PASSWORD}"
+
+tests:
+  accept-share:
+    journeys:
+      - id: bob-receives-share
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:nextcloud-filesharing:bob-receives-share
+        executor: bob
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+
+executors:
+  bob:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      # The first pages of a fresh Nextcloud take longer than the usual five seconds.
+      timeoutMs: 30000
+    client:
+      use: "@ux-app-patterns/vendor-nextcloud/web"
+      inputs:
+        applications: { from: applications }
+      options:
+        application: nextcloud-b
+        entries:
+          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: pending-shares
+        transitionValues:
+          urn:ux-app-patterns:nextcloud-filesharing:enter-account-name: bob
+          urn:ux-app-patterns:nextcloud-filesharing:enter-password: *bob-password

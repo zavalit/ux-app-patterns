@@ -97,6 +97,7 @@ export type {
   ModelComponent,
   ObserverComponent,
   PreparationComponent,
+  PreparationCreateInput,
   ResolverComponent,
   ResolverCreateInput,
   Settings,

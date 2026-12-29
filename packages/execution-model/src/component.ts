@@ -37,10 +37,16 @@ export type ClientCreateInput = Readonly<{
 
 export type ClientComponent = Component<"client", ClientCreateInput, Client>;
 
+export type PreparationCreateInput = Readonly<{
+  options: Settings;
+  /** Where the suite file is. A component resolves the paths among its own options from here. */
+  suiteDirectory: string;
+}>;
+
 /** `create` validates the options and performs nothing; what it returns is performed during an execution. */
 export type PreparationComponent<Value = unknown> = Component<
   "preparation",
-  Settings,
+  PreparationCreateInput,
   Preparation<Value>
 >;
 

@@ -5,7 +5,7 @@ import type { PreparationComponent } from "@ux-app-patterns/execution-model";
 
 export default {
   role: "preparation",
-  create: ({ name, log, provides, fails, removes }) => {
+  create: ({ options: { name, log, provides, fails, removes } }) => {
     const note = (event: string) =>
       appendFileSync(String(log), `${String(name)} ${event}\n`);
     return async ({ inputs, artifacts }, use) => {

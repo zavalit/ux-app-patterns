@@ -214,6 +214,18 @@ importers:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.61.0)
 
+  examples/nextcloud-filesharing:
+    devDependencies:
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../../packages/executor-playwright
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../../packages/model-ujg
+      '@ux-app-patterns/vendor-nextcloud':
+        specifier: workspace:*
+        version: link:../../packages/vendor-nextcloud
+
   packages/cli:
     dependencies:
       '@ux-app-patterns/execution-model':
@@ -296,6 +308,12 @@ importers:
         version: 2.9.1
 
   packages/runner:
+    dependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../execution-model
+
+  packages/vendor-nextcloud:
     dependencies:
       '@ux-app-patterns/execution-model':
         specifier: workspace:*

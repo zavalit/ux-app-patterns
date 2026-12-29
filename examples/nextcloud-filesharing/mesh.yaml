@@ -1,0 +1,65 @@
+# Starts two Nextcloud applications of its own and removes them afterwards.
+# What is typed is recorded as evidence, so these are test accounts and nothing else.
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+# Performed in this order. The journeys run for as long as all of it lasts.
+prepare:
+  - id: applications
+    use: "@ux-app-patterns/vendor-nextcloud/compose"
+    options:
+      configuration: ./deployment/compose.yaml
+      services: [nextcloud-a, nextcloud-b]
+      # Variables of the Compose file, which creates the accounts with them.
+      environment:
+        ALICE_PASSWORD: &alice-password "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
+        BOB_PASSWORD: &bob-password "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
+  - id: fixture
+    use: "@ux-app-patterns/vendor-nextcloud/pending-share"
+    inputs:
+      applications: { from: applications }
+    options:
+      document: ./fixtures/report.pdf
+      sharer:
+        application: nextcloud-a
+        user: alice
+        password: *alice-password
+      recipient:
+        application: nextcloud-b
+        user: bob
+        password: *bob-password
+
+tests:
+  accept-share:
+    journeys:
+      - id: bob-receives-share
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:nextcloud-filesharing:bob-receives-share
+        executor: bob
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+
+executors:
+  bob:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      # The first pages of a fresh Nextcloud take longer than the usual five seconds.
+      timeoutMs: 30000
+    client:
+      use: "@ux-app-patterns/vendor-nextcloud/web"
+      inputs:
+        applications: { from: applications }
+      options:
+        application: nextcloud-b
+        entries:
+          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: pending-shares
+        transitionValues:
+          urn:ux-app-patterns:nextcloud-filesharing:enter-account-name: bob
+          urn:ux-app-patterns:nextcloud-filesharing:enter-password: *bob-password

@@ -321,7 +321,11 @@ async function configurePreparations(
     section.end();
     const { use, options, component } =
       await loadComponent<PreparationComponent>(suiteFile, ref, "preparation");
-    preparations.push({ id, use, inputs, prepare: component.create(options) });
+    const prepare = component.create({
+      options,
+      suiteDirectory: dirname(suiteFile),
+    });
+    preparations.push({ id, use, inputs, prepare });
   }
   return preparations;
 }

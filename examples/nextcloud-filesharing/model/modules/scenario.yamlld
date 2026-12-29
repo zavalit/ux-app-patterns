@@ -1,0 +1,55 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/condition.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/scenario.context.jsonld
+id: urn:ux-app-patterns:nextcloud-filesharing:document-scenario
+type: UJGDocument
+nodes:
+# One session from the login page to the accepted document.
+- id: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  type: Scenario
+  label: Bob signs in, accepts the shared report and has it among his files
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-signing-in
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:account-name-intended
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-account-name-entered
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-signing-in
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:account-name-entered
+  - urn:ux-app-patterns:nextcloud-filesharing:password-intended
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-password-entered
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-account-name-entered
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:password-entered
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-report-offered
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-password-entered
+  subject: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:report-listed
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-share-decided
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-report-offered
+  subject: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:nothing-to-decide
+# That the share is no longer pending would hold after a rejection too. Only this tells that the document arrived.
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-report-among-files
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-share-decided
+  subject: urn:ux-app-patterns:nextcloud-filesharing:all-files
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:report-listed

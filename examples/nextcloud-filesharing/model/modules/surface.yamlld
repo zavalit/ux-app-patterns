@@ -1,0 +1,43 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+id: urn:ux-app-patterns:nextcloud-filesharing:document-surface
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-sign-in
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-login-form
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:login-form
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-incoming-shares
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-shares-pending
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:shares-pending
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-no-share-pending
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:no-share-pending
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-all-files
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:all-files
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-file-list
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:file-list
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-account-name
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-account-name
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-password
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-password
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-log-in
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-log-in
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-accept-share
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-accept-share
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-open-all-files
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-open-all-files

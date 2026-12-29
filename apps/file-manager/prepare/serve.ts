@@ -64,7 +64,7 @@ async function close(server: PreviewServer): Promise<readonly Error[]> {
 
 export default {
   role: "preparation",
-  create(options) {
+  create({ options }) {
     refuseUnknown("serve option", options);
     return async ({ inputs }, use) => {
       const started = await start(inputs);

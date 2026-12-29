@@ -1,4 +1,4 @@
-"""Validate each app's YAML-LD closure against the pinned Editor's Draft."""
+"""Validate the YAML-LD closure of each app and example against the pinned Editor's Draft."""
 import json
 from pathlib import Path
 from urllib.parse import urlparse
@@ -93,5 +93,6 @@ def validate_app(app):
 
 
 if __name__ == "__main__":
-    for app in sorted((ROOT / "apps").iterdir()):
-        validate_app(app)
+    for directory in ("apps", "examples"):
+        for app in sorted((ROOT / directory).iterdir()):
+            validate_app(app)

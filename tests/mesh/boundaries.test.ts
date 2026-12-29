@@ -30,6 +30,7 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
     "dom-accessibility-api",
   ],
   cli: ["@ux-app-patterns/execution-model", "@ux-app-patterns/host"],
+  "vendor-nextcloud": ["@ux-app-patterns/execution-model"],
 };
 
 /** Node built-ins these packages may use; every other one is a violation. */
@@ -171,14 +172,17 @@ test("the keyboard executor knows no key by name; only materialisers do", () => 
 });
 
 test("packages and tests/mesh know no example: neither its path, its model, its package nor a file of its own", () => {
-  const apps = directoriesIn(path.join(repoRoot, "apps"));
-  assert.ok(apps.length);
-  const names = apps.join("|");
-  const example = `\\bapps/|urn:ux-app-patterns:(?:${names}):|@ux-app-patterns/(?:${names})\\b|["'\`](?:${names})/`;
+  const examples = ["apps", "examples"].map((directory) =>
+    directoriesIn(path.join(repoRoot, directory)),
+  );
+  assert.ok(examples.every(({ length }) => length));
+  const all = examples.flat();
+  const names = all.join("|");
+  const example = `\\b(?:apps|examples)/(?:${names})\\b|urn:ux-app-patterns:(?:${names}):|@ux-app-patterns/(?:${names})\\b|["'\`](?:${names})/`;
   const mentions = (dir: string, forbidden: RegExp) =>
     ownFilesOf(dir).flatMap((file) => {
       const relative = path.relative(repoRoot, file);
-      if (apps.some((app) => path.basename(file).startsWith(`${app}.`)))
+      if (all.some((name) => path.basename(file).startsWith(`${name}.`)))
         return [`${relative} is named after an example`];
       if (
         !/\.(?:[cm]?[jt]s|json|ya?mlld|ya?ml|svelte|astro|css|html|md)$/.test(
@@ -386,6 +390,7 @@ test("executor-playwright exposes no focus-verification contracts and contract m
     "host",
     "inspector",
     "cli",
+    "vendor-nextcloud",
   ];
   for (const pkg of corePackages) {
     const contractFile = path.join(packagesDir, pkg, "src", "contract.ts");

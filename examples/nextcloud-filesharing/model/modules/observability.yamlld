@@ -1,0 +1,197 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/l10n.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld
+id: urn:ux-app-patterns:nextcloud-filesharing:document-observability
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:nextcloud-filesharing:presence
+  type: ObservationEvent
+  label: Presence
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-main
+  type: AccessibleLocator
+  role: main
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-list
+  type: AccessibleLocator
+  role: table
+  contextLocators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-main
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-no-share-pending
+  type: AccessibleLocator
+  role: note
+  accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-no-pending-shares
+  contextLocators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-main
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-views
+  type: AccessibleLocator
+  role: list
+  accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-views
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-sign-in
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-sign-in
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-sign-in
+    type: AccessibleLocator
+    role: heading
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-login
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-login-form
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-login-form
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-login-form
+    type: AccessibleLocator
+    role: group
+    accessibleRelations:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:relation-login-form
+      type: AccessibleRelation
+      accessibleRelationType: owns
+      targetLocator: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-enter-password
+  expectedMatchCount: 1
+# The Files app has one page for all its lists. Its heading says which of them is shown.
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-incoming-shares
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-incoming-shares
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-incoming-shares
+    type: AccessibleLocator
+    role: heading
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-pending-shares
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-main
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-shares-pending
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-shares-pending
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-list
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-no-share-pending
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-no-share-pending
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-no-share-pending
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-all-files
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-all-files
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-all-files
+    type: AccessibleLocator
+    role: heading
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-all-files
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-main
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-file-list
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-file-list
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-list
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-enter-account-name
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-account-name
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-enter-account-name
+    type: AccessibleLocator
+    role: textbox
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-account-name
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-enter-password
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-password
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-enter-password
+    type: AccessibleLocator
+    role: textbox
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-password
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-log-in
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-log-in
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-log-in
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-log-in
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-accept-share
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-accept-share
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-accept-share
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-accept-share
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-report-row
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-open-all-files
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-open-all-files
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-open-all-files
+    type: AccessibleLocator
+    role: link
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-all-files
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-views
+  expectedMatchCount: 1
+# The name of a row holds everything in it, such as how long ago the file changed. Its checkbox names just the file.
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-report-row
+  type: AccessibleLocator
+  role: row
+  contextLocators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-main
+  accessibleRelations:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:relation-report-row
+    type: AccessibleRelation
+    accessibleRelationType: owns
+    targetLocator: urn:ux-app-patterns:nextcloud-filesharing:locator-select-report
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-select-report
+  type: AccessibleLocator
+  role: checkbox
+  accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-select-report
+# Which account it is, only the client knows. That a required field is filled in, no accessible property tells.
+- id: urn:ux-app-patterns:nextcloud-filesharing:account-name-entered
+  type: ObservableCondition
+  label: An account name is entered
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-account-name-entered
+    type: CustomLocator
+    extensions:
+      urn:ux-app-patterns:locator:css: input[name="user"]:required:valid
+- id: urn:ux-app-patterns:nextcloud-filesharing:password-entered
+  type: ObservableCondition
+  label: A password is entered
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-password-entered
+    type: CustomLocator
+    extensions:
+      urn:ux-app-patterns:locator:css: input[name="password"]:required:valid
+# In whichever list is shown. The subject of the Step says which one it is.
+- id: urn:ux-app-patterns:nextcloud-filesharing:report-listed
+  type: ObservableCondition
+  label: The report is listed
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-report-row
+- id: urn:ux-app-patterns:nextcloud-filesharing:nothing-to-decide
+  type: ObservableCondition
+  label: No share waits for a decision
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-no-share-pending
