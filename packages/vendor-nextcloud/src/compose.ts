@@ -138,8 +138,13 @@ async function start(
   { services, host }: Deployment,
   artifacts: ArtifactDirectory,
 ): Promise<Applications> {
+  // On its own, so that a failed download is not reported as a failed start. Images that are here are kept.
   await stack.compose(
-    ...["up", "--detach", "--quiet-pull"],
+    ...["pull", "--quiet", "--policy", "missing"],
+    ...["--include-deps", ...services],
+  );
+  await stack.compose(
+    ...["up", "--detach"],
     ...["--wait", "--wait-timeout", "600", ...services],
   );
   const applications = Object.fromEntries(

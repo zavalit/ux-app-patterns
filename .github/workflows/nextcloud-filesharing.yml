@@ -28,10 +28,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      # Not left to Mesh, which would not say why a download failed. The password is required, and not used here.
-      - run: docker compose -f examples/nextcloud-filesharing/deployment/compose.yaml pull --quiet
-        env:
-          NEXTCLOUD_ADMIN_PASSWORD: unused
       - run: pnpm mesh:nextcloud
       # Outcomes and the browser trace. The passwords in them are the test values of mesh.yaml.
       - uses: actions/upload-artifact@v7
