@@ -1,8 +1,9 @@
-// An executor without a platform: its only artifact is the directory it was given.
+// An executor without a platform: it only publishes a trace into the directory it was given.
 import {
   contract,
   type ExecutorComponent,
 } from "@ux-app-patterns/execution-model";
+import { writeStubTrace } from "./trace.ts";
 
 export default {
   role: "executor",
@@ -19,7 +20,12 @@ export default {
         perform: async () => ({ kind: "succeeded", performed: [] }),
       }),
       artifacts: options?.artifacts
-        ? [{ contract: "test/directory", path: options.artifacts.path }]
+        ? [
+            {
+              contract: "playwright/trace",
+              path: writeStubTrace(options.artifacts.path),
+            },
+          ]
         : [],
     }),
   }),

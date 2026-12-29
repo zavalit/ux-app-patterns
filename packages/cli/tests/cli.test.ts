@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  DATA_FORMAT_CONTRACT,
-  FORMAT_METADATA_SUFFIX,
   type CheckResult,
   type ExecutionStep,
   type MaterialiseOutcome,
@@ -32,6 +30,7 @@ import {
   performRuns,
   runCli,
 } from "../src/index.ts";
+import { writeStubTrace } from "./stubs/trace.ts";
 
 /** The path of a component in `stubs/`, which a suite may name like a package. */
 const stub = (name: string) =>
@@ -84,21 +83,6 @@ function stubScope(
     phase,
     directory: { path: join(rootDir, runId, phase) },
   };
-}
-
-function writeStubTrace(scopeDir: string): string {
-  mkdirSync(scopeDir, { recursive: true });
-  const file = join(scopeDir, "playwright-trace.zip");
-  writeFileSync(file, "stub-trace");
-  writeFileSync(
-    `${file}${FORMAT_METADATA_SUFFIX}`,
-    JSON.stringify({
-      contract: DATA_FORMAT_CONTRACT,
-      version: 1,
-      format: "playwright/trace",
-    }),
-  );
-  return file;
 }
 
 test("parseCliArgs parses suite path, modes, filters, and options", () => {
@@ -886,14 +870,14 @@ test("explicit artifactsDir still isolates invocations and unique runs underneat
       const suite = await loadSuite(suiteFile, { artifactsDir: artifactsRoot });
       const { artifacts } = await suite.runs[0]!.execute();
       assert.equal(artifacts.length, 1);
-      const [invocation, runId, phase, ...rest] = relative(
+      const [invocation, runId, phase, ...file] = relative(
         artifactsRoot,
         artifacts[0]!.path,
       ).split("/");
       assert.equal(invocation, suite.executionId);
       assert.equal(runId, suite.runs[0]!.id);
       assert.equal(phase, "execute");
-      assert.deepEqual(rest, []);
+      assert.deepEqual(file, ["playwright-trace.zip"]);
       invocations.push(invocation!);
     }
     assert.notEqual(invocations[0], invocations[1]);
@@ -902,7 +886,7 @@ test("explicit artifactsDir still isolates invocations and unique runs underneat
   }
 });
 
-test("a suite is refused when a name leads to no module, to no component, or to one of another role", async () => {
+test("a suite is refused when a name leads to no module, to no component, to one of another role, or to one that does not state what it fits", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const suiteFile = join(directory, "mesh.yaml");
   const refused = async (names: StubNames, message: RegExp) => {
@@ -924,6 +908,25 @@ test("a suite is refused when a name leads to no module, to no component, or to 
     await refused(
       { executor: stub("client") },
       /client\.ts has the role client, expected executor/,
+    );
+    // Two components that both state nothing must not count as compatible.
+    const stating = (name: string, id: string) => {
+      const file = join(directory, `${name}.mjs`);
+      const source = JSON.stringify(pathToFileURL(stub(name)).href);
+      writeFileSync(
+        file,
+        `import component from ${source};\nexport default { ...component, modelContract: ${id} };\n`,
+      );
+      return file;
+    };
+    const resolver = stating("resolver", "{}");
+    await refused(
+      { model: stating("model", "{}"), resolver },
+      /Model .*model\.mjs states no contract id/,
+    );
+    await refused(
+      { resolver },
+      /Journey j: resolver .*resolver\.mjs states no contract id/,
     );
   } finally {
     rmSync(directory, { recursive: true });

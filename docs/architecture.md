@@ -111,7 +111,8 @@ one Component: its role, what it is compatible with, and create.
 There is no registry and no list of known components.
 
 - The place in the suite determines the required role. The host
-  verifies role and compatibility before any session opens.
+  verifies role and compatibility before any session opens, and
+  refuses a component that does not state what it is compatible with.
 - The model binding is created once per suite and a client once per
   executor declaration. Everything else is created per journey.
 - Domain contracts receive what a component creates, never the

@@ -34,13 +34,21 @@ import {
 import { parse } from "yaml";
 import { loadComponent, type ComponentRef, type Loaded } from "./load.ts";
 
+/** What a component has to state about itself. Two that state nothing are equal, but not compatible. */
+function requireStated(what: string, name: string, value: unknown): string {
+  if (typeof value !== "string" || !value.trim())
+    throw new Error(`${what} states no ${name}`);
+  return value;
+}
+
 /** Refuses a component written for another model or platform; `owner` names what it has to fit. */
 function requireContract(
   what: string,
-  { id }: Contract<unknown>,
+  actual: Contract<unknown> | undefined,
   expected: Contract<unknown>,
   owner?: string,
 ): void {
+  const id = requireStated(what, "contract id", actual?.id);
   if (id !== expected.id)
     throw new Error(
       `${what} targets ${id}, incompatible with ${owner ? `${owner} (${expected.id})` : expected.id}`,
@@ -239,6 +247,10 @@ async function configureExecutor(
     "executor",
   );
   const { supportedInputModes, platformContract } = executor.component;
+  const stating = `Executor ${name}: ${executor.use}`;
+  requireStated(stating, "contract id", platformContract?.id);
+  if (!Array.isArray(supportedInputModes))
+    throw new Error(`${stating} states no supportedInputModes`);
   const inputMode = section.text("inputMode");
   if (!supportedInputModes.includes(inputMode))
     throw new Error(
@@ -274,6 +286,7 @@ async function configureExecutor(
         platformContract,
       );
       requireInputMode(what, observer.component.requiredInputModes, inputMode);
+      requireStated(what, "checkKind", observer.component.checkKind);
       observers[checkId] = observer;
     }
   }
@@ -382,6 +395,7 @@ export async function loadSuite(
     "model",
   );
   const { modelContract } = model.component;
+  requireStated(`Model ${model.use}`, "contract id", modelContract?.id);
   const modelBinding = model.component.create(model.options);
 
   const executors: Record<string, ConfiguredExecutor> = {};
@@ -500,6 +514,11 @@ export async function loadSuite(
             `${what} ${provider.use}`,
             provider.component.modelContract,
             modelContract,
+          );
+          requireStated(
+            `${what} ${provider.use}`,
+            "checkKind",
+            provider.component.checkKind,
           );
           const observer = configuredExecutor.observers[id];
           if (!observer)
