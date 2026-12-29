@@ -22,15 +22,44 @@ From the repository root:
 pnpm --filter @ux-app-patterns/file-manager dev
 pnpm --filter @ux-app-patterns/file-manager build
 pnpm --filter @ux-app-patterns/file-manager check
+```
 
-# Every entry of mesh.yaml, live and then replayed. Build first.
-pnpm --filter @ux-app-patterns/file-manager test:e2e
+`pnpm mesh --help` lists all options of Mesh.
+
+### Run the suite
+
+Mesh runs against an application that is already available. It does not start or stop one. Serve the build in one terminal:
+
+```sh
+pnpm --filter @ux-app-patterns/file-manager build
+pnpm --filter @ux-app-patterns/file-manager preview
+```
+
+Then run the suite in another, as often as needed:
+
+```sh
+# Every entry of mesh.yaml
+pnpm mesh:file-manager
 
 # One entry, in a visible browser
 pnpm mesh:file-manager --headed --test unselected-file
+
+# The same suite against a deployment, a CI preview or any other server
+pnpm mesh:file-manager --base-url "$PREVIEW_URL"
 ```
 
-`pnpm mesh --help` lists all options.
+Without `--base-url`, the suite uses `http://localhost:4321/`, the address of `preview`.
+
+These commands start `preview` themselves and stop it afterwards. They take no further options:
+
+| Command                                                | What it runs                            | Builds first |
+| ------------------------------------------------------ | --------------------------------------- | ------------ |
+| `pnpm mesh:file-manager:local`                         | Every entry, live                       | Yes          |
+| `pnpm demo:propagation`                                | Every entry, live, in a visible browser | Yes          |
+| `pnpm demo:materialisation`                            | Every entry, materialised and replayed  | Yes          |
+| `pnpm --filter @ux-app-patterns/file-manager test:e2e` | Every entry, live and then replayed     | No           |
+
+**Stop `dev` before using them.** It has the same port as `preview`, 4321. If the port is taken, Astro moves `preview` to the next one without failing, and the suite tests whatever is on 4321.
 
 ### Run it on Linux and Windows too
 

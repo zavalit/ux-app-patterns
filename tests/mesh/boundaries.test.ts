@@ -29,11 +29,7 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
     "@ux-app-patterns/model-ujg",
     "dom-accessibility-api",
   ],
-  cli: [
-    "@ux-app-patterns/execution-model",
-    "@ux-app-patterns/host",
-    "sirv-cli",
-  ],
+  cli: ["@ux-app-patterns/execution-model", "@ux-app-patterns/host"],
 };
 
 /** Node built-ins these packages may use; every other one is a violation. */

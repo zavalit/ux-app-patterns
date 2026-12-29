@@ -10,7 +10,6 @@ export type CliOptions = Readonly<{
   outDir: string;
   artifactsDir?: string;
   baseUrl?: string;
-  serveDir?: string;
   tests: readonly string[];
   journeys: readonly string[];
   executors: readonly string[];
@@ -39,8 +38,7 @@ Options:
   --headed                Run browser visibly (sets HEADLESS=false)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
   --artifacts <dir>       Root directory for per-invocation diagnostic artifacts (default: .mesh/runs)
-  --base-url <url>        Override BASE_URL for suite interpolation
-  --serve <dir>           Serve a static build directory locally and set BASE_URL
+  --base-url <url>        Endpoint of the running application (sets BASE_URL for the suite)
   --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
   -h, --help              Show this help message`;
 
@@ -58,7 +56,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       out: { type: "string", default: ".materialisations" },
       artifacts: { type: "string" },
       "base-url": { type: "string" },
-      serve: { type: "string" },
       test: { type: "string", multiple: true, default: [] },
       journey: { type: "string", multiple: true, default: [] },
       executor: { type: "string", multiple: true, default: [] },
@@ -103,7 +100,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     outDir: values.out,
     ...(values.artifacts !== undefined && { artifactsDir: values.artifacts }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
-    ...(values.serve !== undefined && { serveDir: values.serve }),
     tests: values.test,
     journeys: values.journey,
     executors: values.executor,

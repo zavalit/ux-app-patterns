@@ -27,7 +27,7 @@ framework. Functional domain modeling is mandatory.
 
 ## Infrastructure and Evidence
 
-- Compose responsibilities, not infrastructure platforms. No universal Runtime or container API.
+- Compose responsibilities, not infrastructure platforms. No universal Runtime or container API. Application availability is an input; using an endpoint does not mean owning it.
 - Preserve explicit resource ownership and release semantics.
 - Publish independent data products with adjacent schema or format metadata; correlate them through execution and scope identity, without a central manifest.
 - Every aggregated data product must declare a reliable schema or native format contract.

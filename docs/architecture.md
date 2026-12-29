@@ -99,7 +99,7 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 | Package | Dependencies | Responsibility |
 |---|---|---|
 | host | execution-model, runner, yaml | Plugin composition, preflight, execution scopes, independent run operations, evidence publication and discovery |
-| cli | execution-model, host, sirv-cli | Command interface, configuration, direct composition of the requested run operations, presentation |
+| cli | execution-model, host | Command interface, configuration, direct composition of the requested run operations, presentation |
 
 Neither host nor CLI depends directly on model-ujg,
 executor-playwright, focus, or application-specific implementations.
@@ -326,7 +326,18 @@ Resource acquisition and interpretation are independent responsibilities.
 
 The executor owns browser or device session resources.
 Infrastructure providers own their acquired infrastructure resources.
-The host composes their lifetimes.
+The host composes the lifetimes of the resources that its configured
+components acquire.
+
+Mesh composes the capabilities required for journey execution. An
+application may already be available or be made available by
+independent infrastructure tooling. Mesh does not implicitly acquire
+ownership of infrastructure resources when consuming their
+capabilities.
+
+The endpoint that a client binds to is such a capability. Mesh neither
+starts, reconfigures nor stops what serves it, and an unavailable
+endpoint is an ordinary execution failure.
 
 Distinguish:
 
@@ -378,8 +389,9 @@ Vendor SDK objects and mutable runtime handles remain private to
 their implementations.
 
 Compose explicit dependencies through compatible output and input
-contracts. A minimal dependency model may coordinate acquisition
-and release where required by concrete service compositions.
+contracts. Where lifecycle coordination is required, use the native
+mechanisms of the responsible infrastructure tool rather than a
+universal Mesh resource-management abstraction.
 
 Do not introduce a general-purpose workflow engine.
 

@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
-import { spawn, type ChildProcess } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import {
   assertNever,
   type ArtifactRef,
@@ -89,40 +88,6 @@ async function loadRegistry(
     Object.assign(merged, exported);
   }
   return merged;
-}
-
-async function startStaticServer(
-  serveDir: string,
-): Promise<Readonly<{ address: string; stop: () => void }>> {
-  const server: ChildProcess = spawn(
-    process.execPath,
-    [
-      fileURLToPath(
-        new URL("bin.js", import.meta.resolve("sirv-cli/package.json")),
-      ),
-      serveDir,
-      "--port",
-      "4520",
-    ],
-    { stdio: ["ignore", "pipe", "inherit"] },
-  );
-  const stop = () => {
-    if (!server.killed) server.kill();
-  };
-  try {
-    if (!server.stdout)
-      throw new Error("Static server stdout is not available");
-    for await (const chunk of server.stdout.iterator({
-      destroyOnReturn: false,
-    })) {
-      const [address] = /http:\/\/localhost:\d+/.exec(String(chunk)) ?? [];
-      if (address) return { address, stop };
-    }
-    throw new Error(`Failed to start static server for ${serveDir}`);
-  } catch (error) {
-    stop();
-    throw error;
-  }
 }
 
 function formatRunHeader(run: Run): string {
@@ -491,16 +456,10 @@ export async function runCli(
   const suitePath = resolve(cwd, options.suite!);
   const previousHeadless = process.env.HEADLESS;
   const previousBaseUrl = process.env.BASE_URL;
-  let stopServer: (() => void) | undefined;
 
   try {
     if (options.headed) process.env.HEADLESS = "false";
     if (options.baseUrl !== undefined) process.env.BASE_URL = options.baseUrl;
-    if (options.serveDir !== undefined && !options.list) {
-      const server = await startStaticServer(resolve(cwd, options.serveDir));
-      stopServer = server.stop;
-      process.env.BASE_URL = server.address;
-    }
 
     const registry = await loadRegistry(options.plugins, cwd);
     const suite = loadSuite(suitePath, registry, {
@@ -529,7 +488,6 @@ export async function runCli(
       outDir: resolve(cwd, options.outDir),
     });
   } finally {
-    stopServer?.();
     if (previousHeadless === undefined) delete process.env.HEADLESS;
     else process.env.HEADLESS = previousHeadless;
     if (previousBaseUrl === undefined) delete process.env.BASE_URL;

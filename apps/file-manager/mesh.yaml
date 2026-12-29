@@ -204,7 +204,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         # What is entered when a transition is taken: one value for each, wherever this client is used.
         transitionValues: &inputs
           urn:ux-app-patterns:file-manager:search:
@@ -223,7 +223,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "broken-search/"
         transitionValues: *inputs
 
@@ -236,7 +236,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "broken-filter/"
         transitionValues: *inputs
 
@@ -249,7 +249,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "#Media"
         transitionValues: *inputs
 
@@ -262,7 +262,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "broken-sort/#Media"
         transitionValues: *inputs
 
@@ -278,7 +278,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
 
   web-keyboard-broken-focus:
     use: "@ux-app-patterns/executor-playwright"
@@ -290,7 +290,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: broken-focus-restore/
 
   web-keyboard-broken-order:
@@ -303,7 +303,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: broken-focus-order/
 
   phone-touch:
@@ -316,7 +316,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         transitionValues: *inputs
 
   phone-touch-media:
@@ -329,7 +329,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "#Media"
         transitionValues: *inputs
 
@@ -342,7 +342,7 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         transitionValues: *inputs
 
   web-keyboard-media:
@@ -354,6 +354,6 @@ executors:
     client:
       use: "@ux-app-patterns/executor-playwright/url"
       options:
-        url: ${BASE_URL:-http://localhost:4520/}
+        url: ${BASE_URL:-http://localhost:4321/}
         path: "#Media"
         transitionValues: *inputs

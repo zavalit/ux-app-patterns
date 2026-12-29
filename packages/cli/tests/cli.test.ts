@@ -82,8 +82,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "tmp/runs",
     "--base-url",
     "http://localhost:4321/",
-    "--serve",
-    "suites/dist",
     "--test",
     "moved-file",
     "--test",
@@ -110,7 +108,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     outDir: "tmp/mats",
     artifactsDir: "tmp/runs",
     baseUrl: "http://localhost:4321/",
-    serveDir: "suites/dist",
     tests: ["moved-file", "searched-file"],
     journeys: ["move"],
     executors: ["web-keyboard"],
@@ -133,6 +130,10 @@ test("parseCliArgs rejects missing suite and unknown flags", () => {
   assert.throws(
     () => parseCliArgs(["a.yaml", "--report", "out.json"]),
     /Unknown option '--report'/,
+  );
+  assert.throws(
+    () => parseCliArgs(["a.yaml", "--serve", "dist"]),
+    /Unknown option '--serve'/,
   );
   assert.equal(parseCliArgs(["--help"]).help, true);
 });

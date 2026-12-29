@@ -8,7 +8,9 @@
     "build": "pnpm --filter @ux-app-patterns/design-system build && astro build",
     "preview": "astro preview --port 4321",
     "check": "astro check && svelte-check --tsconfig tsconfig.json",
-    "test:e2e": "pnpm -w mesh:file-manager; live=$?; pnpm -w mesh:file-manager --materialise --replay && exit $live"
+    "with-preview": "start-server-and-test \"pnpm preview\" http://localhost:4321",
+    "test:mesh": "pnpm -w mesh:file-manager; live=$?; pnpm -w mesh:file-manager --materialise --replay && exit $live",
+    "test:e2e": "pnpm with-preview \"pnpm test:mesh\""
   },
   "dependencies": {
     "@ux-app-patterns/design-system": "workspace:*",
