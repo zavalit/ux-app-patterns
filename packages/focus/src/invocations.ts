@@ -6,7 +6,7 @@ import {
   applyStructural,
   collectionPresence,
   conditionOf,
-  defineUjgResolverPlugin,
+  defineUjgResolver,
   describeVertex,
   exitTransitionsOf,
   frameKey,
@@ -28,7 +28,6 @@ import {
   type Offer,
   type Resolver,
   type Situation,
-  type UjgResolverOutput,
 } from "@ux-app-patterns/model-ujg";
 
 type ReturnTarget = Readonly<{
@@ -266,18 +265,11 @@ export function discoverInvocationCases(
   });
 }
 
-export const focusInvocationsResolverPlugin = defineUjgResolverPlugin(
-  (model, options, select): UjgResolverOutput => {
-    const unknown = Object.keys(options);
-    if (unknown.length)
-      throw new Error(
-        `Resolver focus/invocations: unknown options ${unknown.join(", ")}`,
-      );
-    return {
-      kind: "cases",
-      cases: discoverInvocationCases(model, select),
-    };
-  },
-);
-
-export default focusInvocationsResolverPlugin;
+export default defineUjgResolver(({ model, options, select }) => {
+  const unknown = Object.keys(options);
+  if (unknown.length)
+    throw new Error(
+      `Resolver focus/invocations: unknown options ${unknown.join(", ")}`,
+    );
+  return { kind: "cases", cases: discoverInvocationCases(model, select) };
+});

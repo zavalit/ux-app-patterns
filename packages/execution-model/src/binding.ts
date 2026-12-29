@@ -1,14 +1,9 @@
-// Generic plugin & ModelBinding contracts so host composes components purely by Contract.id.
-import type { Contract, Id } from "./core.ts";
+// What a model offers the host: journeys prepared to run in a session.
+import type { Id } from "./core.ts";
 import type {
   ArtifactDirectory,
-  CanonicalMaterialiser,
-  Client,
   ContinuationGate,
-  Executor,
-  FallbackMaterialiser,
   InteractionStrategy,
-  PlatformCapabilities,
   Session,
   TargetTracking,
   TransitionValue,
@@ -20,8 +15,6 @@ import type {
   TakenStep,
 } from "./materialisation.ts";
 
-export type Settings = Readonly<Record<string, unknown>>;
-
 /** Traceable step produced during live execution or materialisation. */
 export type ExecutionStep = TakenStep &
   Readonly<{
@@ -30,69 +23,17 @@ export type ExecutionStep = TakenStep &
     trace: string;
   }>;
 
-export type ResolverPlugin<M = unknown> = Readonly<{
-  kind: "resolver";
-  modelContract: Contract<M>;
-  create(model: M, options: Settings, select: Id): unknown;
-}>;
-
-export type CheckProviderPlugin<M = unknown> = Readonly<{
-  kind: "check-provider";
-  modelContract: Contract<M>;
-  checkKind: string;
-  create(options: Settings): unknown;
-}>;
-
-export type ObserverPlugin<P = unknown> = Readonly<{
-  kind: "observer";
-  platformContract: Contract<P>;
-  checkKind: string;
-  requiredInputModes?: readonly Id[];
-  create(options: Settings): unknown;
-}>;
-
-/** Canonical is the intended route, fallback the one that works for now. */
-export type MaterialiserRole = "canonical" | "fallback";
-
-type ReadOf<P> = P extends PlatformCapabilities<infer R, unknown> ? R : unknown;
-type RecoveryOf<P> =
-  P extends PlatformCapabilities<unknown, infer E> ? E : unknown;
-
-export type CanonicalMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "materialiser";
-  role: "canonical";
-  platformContract: Contract<P>;
-  requiredInputModes?: readonly Id[];
-  create(options: Settings): CanonicalMaterialiser<ReadOf<P>>;
-}>;
-
-export type FallbackMaterialiserPlugin<P = unknown> = Readonly<{
-  kind: "materialiser";
-  role: "fallback";
-  platformContract: Contract<P>;
-  requiredInputModes?: readonly Id[];
-  create(options: Settings): FallbackMaterialiser<RecoveryOf<P>>;
-}>;
-
-/** One way to find a route. */
-export type MaterialiserPlugin<P = unknown> =
-  CanonicalMaterialiserPlugin<P> | FallbackMaterialiserPlugin<P>;
-
-export type ClientPlugin = Readonly<{
-  kind: "client";
-  create(options: Settings): Client;
-}>;
-
+/** A check that a journey declares. The model knows what its provider is. */
 export type BoundCheck = Readonly<{
   id: string;
-  plugin: CheckProviderPlugin;
-  options: Settings;
+  provider: unknown;
 }>;
 
 export type PrepareJourneyRequest = Readonly<{
   source: string;
   select: Id;
-  resolver: Readonly<{ plugin: ResolverPlugin; options: Settings }>;
+  /** Creates what chooses the way, once the model is loaded. */
+  createResolver: (model: unknown) => unknown;
   checks: readonly BoundCheck[];
   strategy?: InteractionStrategy;
   continuation?: ContinuationGate;
@@ -141,46 +82,6 @@ export type PreparedJourney = Readonly<{
   materialise(session: Session): Promise<MaterialiseOutcome>;
 }>;
 
-export interface ModelBinding<M = unknown> {
-  readonly modelContract: Contract<M>;
+export interface ModelBinding {
   prepare(request: PrepareJourneyRequest): readonly PreparedJourney[];
 }
-
-export type ModelPlugin<M = unknown> = Readonly<{
-  kind: "model";
-  modelContract: Contract<M>;
-  create(options: Settings): ModelBinding<M>;
-}>;
-
-export type BoundExecutorCheck<P = unknown> = Readonly<{
-  id: string;
-  observer: ObserverPlugin<P>;
-  options: Settings;
-}>;
-
-export type ExecutorCreateInput<P = unknown> = Readonly<{
-  inputMode: Id;
-  options: Settings;
-  client: Client;
-  checks: readonly BoundExecutorCheck<P>[];
-}>;
-
-export type ExecutorPlugin<P = unknown> = Readonly<{
-  kind: "executor";
-  platformContract: Contract<P>;
-  supportedInputModes: readonly Id[];
-  create(input: ExecutorCreateInput<P>): Executor<ReadOf<P>, RecoveryOf<P>>;
-  /** Built-in strategy for input modes that have a route of their own without external materialisers. */
-  defaultStrategy?(
-    inputMode: Id,
-  ): InteractionStrategy<ReadOf<P>, RecoveryOf<P>> | undefined;
-}>;
-
-export type Plugin =
-  | ModelPlugin
-  | ResolverPlugin
-  | CheckProviderPlugin
-  | ExecutorPlugin
-  | ObserverPlugin
-  | MaterialiserPlugin
-  | ClientPlugin;

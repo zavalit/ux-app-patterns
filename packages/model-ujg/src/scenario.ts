@@ -1,8 +1,7 @@
-// Resolves a UJG Scenario from its own declarations. Exported as a normal ResolverPlugin.
+// Resolves a UJG Scenario from its own declarations. Exported as a normal resolver component.
 // The Steps say what is experienced, in which order and under which Conditions. The Graph says how to get from one to
 // the next: by the one transition that leads there. Nothing here names a transition.
-import type { ResolverPlugin } from "@ux-app-patterns/execution-model";
-import { defineUjgResolverPlugin } from "./binding.ts";
+import { defineUjgResolver } from "./binding.ts";
 import {
   applyStructural,
   experiencedAt,
@@ -278,15 +277,12 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
   };
 }
 
-export const scenarioResolverPlugin: ResolverPlugin<Model> =
-  defineUjgResolverPlugin((model, options) => {
-    const { scenario, ...unknown } = options;
-    const [extra] = Object.keys(unknown);
-    if (extra !== undefined)
-      throw new Error(`Unknown scenario resolver option ${extra}`);
-    if (typeof scenario !== "string" || !scenario)
-      throw new Error("scenario resolver requires a scenario option");
-    return scenarioResolver(model, scenario);
-  });
-
-export default scenarioResolverPlugin;
+export default defineUjgResolver(({ model, options }) => {
+  const { scenario, ...unknown } = options;
+  const [extra] = Object.keys(unknown);
+  if (extra !== undefined)
+    throw new Error(`Unknown scenario resolver option ${extra}`);
+  if (typeof scenario !== "string" || !scenario)
+    throw new Error("scenario resolver requires a scenario option");
+  return { kind: "single", create: () => scenarioResolver(model, scenario) };
+});

@@ -44,7 +44,7 @@ domain concepts and alternatives.
 
 Do not confuse functional composition with configurable composition.
 An internal composable function does not automatically require a
-public plugin contract.
+public component contract.
 
 ## 3. Package Architecture
 
@@ -98,13 +98,25 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| host | execution-model, runner, yaml | Plugin composition, preflight, execution scopes, independent run operations, evidence publication and discovery |
+| host | execution-model, runner, yaml | Component loading and composition, preflight, execution scopes, independent run operations, evidence publication and discovery |
 | cli | execution-model, host | Command interface, configuration, direct composition of the requested run operations, presentation |
 
 Neither host nor CLI depends directly on model-ujg,
 executor-playwright, focus, or application-specific implementations.
 
-Components are resolved through the configured plugin registry.
+A component is what a suite names with `use:`. The name is a module,
+resolved from the suite file like any import: a package that the
+suite's project depends on, or a path. The module exports by default
+one Component: its role, what it is compatible with, and create.
+There is no registry and no list of known components.
+
+- The place in the suite determines the required role. The host
+  verifies role and compatibility before any session opens.
+- The model binding is created once per suite and a client once per
+  executor declaration. Everything else is created per journey.
+- Domain contracts receive what a component creates, never the
+  component itself. Only a resolver is created by the model binding,
+  because it needs the loaded model.
 
 ### Development Tooling
 
@@ -123,13 +135,14 @@ Inspector is never part of normal application builds or execution.
 
 ### Examples
 
-Application-specific models, fixtures, plugins, and behavioral
+Application-specific models, fixtures, components, and behavioral
 verification belong outside generic packages.
 
 Nothing in packages/ or tests/mesh refers to a particular app in apps/.
 
-tests/mesh contains dependency-boundary verification and registry
-composition through declared package exports.
+The package that holds a suite declares the packages its suite names.
+
+tests/mesh contains dependency-boundary verification.
 
 ## 4. Domain Vocabulary
 
@@ -289,7 +302,7 @@ executor and is released on session closure.
 - No model.extensions, modalitySelectors, model.effects,
   hardcoded scenario selection, or speculative resolver knobs.
 
-Plugin-specific settings remain owned by the relevant plugin.
+Component-specific settings remain owned by the relevant component.
 
 For successful applicable verification, every declared check
 must execute.
@@ -476,7 +489,7 @@ operation fails.
 
 Recording an interruption must not hide the error that caused it.
 
-Do not automatically persist secrets or unrelated plugin settings.
+Do not automatically persist secrets or unrelated component settings.
 
 ### Consumers
 
@@ -501,14 +514,14 @@ A public contract should state a meaningful responsibility and have
 an identifiable consumer.
 
 Keep internal operations composable without exposing every operation
-as a public plugin.
+as a public component.
 
 When a responsibility changes ownership, remove its obsolete
 representations from the previous owner. Retain neither duplicate
 domain knowledge nor unnecessary compatibility layers.
 
 Audit changes to shared contracts across live execution,
-materialisation, replay, plugins, and existing consumers.
+materialisation, replay, components, and existing consumers.
 
 Preserve structural purity and runtime capability separation.
 

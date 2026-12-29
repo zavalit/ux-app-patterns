@@ -4,10 +4,9 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@ux-app-patterns/execution-model";
-import { urlClientPlugin } from "../src/client.ts";
-import {
+import urlClient from "../src/client.ts";
+import executorComponent, {
   playwrightExecutor,
-  playwrightExecutorPlugin,
   supportedPlaywrightInputModes,
 } from "../src/executor.ts";
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
@@ -28,7 +27,7 @@ function tsFilesOf(dir: string): string[] {
 
 test("the url client opens the configured address and refuses anything else", () => {
   const urlOf = (options: Record<string, unknown>) =>
-    urlClientPlugin.create(options).urlOf("urn:entry");
+    urlClient.create(options).urlOf();
   assert.equal(urlOf({ url: "http://localhost:1" }), "http://localhost:1/");
   assert.equal(
     urlOf({ url: "http://localhost:1", path: "variant/" }),
@@ -44,7 +43,7 @@ test("the url client opens the configured address and refuses anything else", ()
 
 test("the url client takes one value for each transition, a text or a resource", () => {
   const valuesOf = (transitionValues: unknown) =>
-    urlClientPlugin.create({ url: "http://localhost:1", transitionValues })
+    urlClient.create({ url: "http://localhost:1", transitionValues })
       .transitionValues;
   assert.deepEqual(
     valuesOf({ "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" }),
@@ -161,7 +160,7 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
   );
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      executorComponent.create({
         inputMode: "voice",
         options: {},
         client,
@@ -171,7 +170,7 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
   );
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      executorComponent.create({
         inputMode: "default",
         options: { trace: "yes" },
         client,

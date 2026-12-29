@@ -12,7 +12,7 @@ import {
   type DataFormat,
   type DeclaredCheck,
   type Executor,
-  type ExecutorPlugin,
+  type ExecutorComponent,
   type Id,
   type Locator,
   type Session,
@@ -35,12 +35,7 @@ import { createKeyboardProbe } from "./input-modes/keyboard-probe.ts";
 import { keyboardInputMode } from "./input-modes/keyboard.ts";
 import { touchInputMode } from "./input-modes/touch.ts";
 import type { DriverContext, InputModeDriver } from "./input-modes/types.ts";
-import {
-  Look,
-  readOnce,
-  withUniqueElement,
-  type LocatorAdapters,
-} from "./locators.ts";
+import { Look, readOnce, withUniqueElement } from "./locators.ts";
 import { PlaywrightRecognition } from "./recognition.ts";
 import { defaultPlaywrightStrategy } from "./strategy.ts";
 
@@ -118,7 +113,6 @@ export const playwrightExecutor = (
     observers = {},
   }: PlaywrightOptions,
   client: Client,
-  adapters: LocatorAdapters = {},
 ): Executor<PlaywrightReadPlatform, PlaywrightRecoveryPlatform> => {
   const driver = driverFor(inputMode);
   const boundChecks = Object.fromEntries(
@@ -213,14 +207,13 @@ export const playwrightExecutor = (
         const context: DriverContext = {
           page,
           timeoutMs,
-          adapters,
           tracker,
         };
         let recognition: PlaywrightRecognition | undefined;
         const getRecognition = () =>
           (recognition ??= acquire(
             "recognition dispose",
-            new PlaywrightRecognition(page, adapters),
+            new PlaywrightRecognition(page),
             (item) => item.dispose(),
           ));
         const observerPlatform: PlaywrightObserverPlatform = Object.freeze({
@@ -233,7 +226,7 @@ export const playwrightExecutor = (
           ...(driver.id === "default"
             ? {
                 isHovered: (locators: readonly Locator[]) =>
-                  withUniqueElement(page, adapters, locators, ({ handle }) =>
+                  withUniqueElement(page, locators, ({ handle }) =>
                     handle.evaluate((node) => node.matches(":hover")),
                   ),
               }
@@ -264,7 +257,7 @@ export const playwrightExecutor = (
           timeoutMs,
           observation,
           ...(recovery ? { recovery } : {}),
-          read: (read) => readOnce(page, () => read(new Look(page, adapters))),
+          read: (read) => readOnce(page, () => read(new Look(page))),
           perform: async (steps, options) => {
             driver.validateSteps(steps);
             return observeAttempt(page, steps, (step, attempt) =>
@@ -309,48 +302,38 @@ export const playwrightExecutor = (
   };
 };
 
-export function createPlaywrightExecutorPlugin(
-  adapters: LocatorAdapters = {},
-): ExecutorPlugin<PlaywrightPlatform> {
-  return {
-    kind: "executor",
-    platformContract: playwrightContract,
-    supportedInputModes: supportedPlaywrightInputModes,
-    create({ inputMode, options, client, checks }) {
-      const headless = options.headless !== false;
-      const phone = options.phone;
-      if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
-        throw new Error("phone must be portrait or landscape");
-      const trace = options.trace;
-      if (trace !== undefined && typeof trace !== "boolean")
-        throw new Error("trace must be a boolean");
-      const timeoutMs =
-        typeof options.timeoutMs === "number" ? options.timeoutMs : 5000;
-      const observers = Object.fromEntries(
-        checks.map(({ id, observer, options: observerOptions }) => [
-          id,
-          {
-            checkKind: observer.checkKind,
-            observer: observer.create(observerOptions) as PlaywrightObserver,
-          },
-        ]),
-      );
-      return playwrightExecutor(
-        {
-          inputMode: driverFor(inputMode).id as PlaywrightInputMode,
-          headless,
-          timeoutMs,
-          ...(phone ? { phone } : {}),
-          ...(trace ? { trace } : {}),
-          observers,
-        },
-        client,
-        adapters,
-      );
-    },
-    defaultStrategy: (inputMode) =>
-      defaultPlaywrightStrategy(driverFor(inputMode).id),
-  };
-}
-
-export const playwrightExecutorPlugin = createPlaywrightExecutorPlugin();
+export default {
+  role: "executor",
+  platformContract: playwrightContract,
+  supportedInputModes: supportedPlaywrightInputModes,
+  create({ inputMode, options, client, checks }) {
+    const headless = options.headless !== false;
+    const phone = options.phone;
+    if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
+      throw new Error("phone must be portrait or landscape");
+    const trace = options.trace;
+    if (trace !== undefined && typeof trace !== "boolean")
+      throw new Error("trace must be a boolean");
+    const timeoutMs =
+      typeof options.timeoutMs === "number" ? options.timeoutMs : 5000;
+    const observers = Object.fromEntries(
+      checks.map(({ id, checkKind, observer }) => [
+        id,
+        { checkKind, observer: observer as PlaywrightObserver },
+      ]),
+    );
+    return playwrightExecutor(
+      {
+        inputMode: driverFor(inputMode).id as PlaywrightInputMode,
+        headless,
+        timeoutMs,
+        ...(phone ? { phone } : {}),
+        ...(trace ? { trace } : {}),
+        observers,
+      },
+      client,
+    );
+  },
+  defaultStrategy: (inputMode) =>
+    defaultPlaywrightStrategy(driverFor(inputMode).id),
+} satisfies ExecutorComponent<PlaywrightPlatform>;

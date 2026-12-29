@@ -135,9 +135,18 @@ importers:
         specifier: 5.61.1
         version: 5.61.1(@typescript-eslint/types@8.61.0)
     devDependencies:
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../../packages/executor-playwright
+      '@ux-app-patterns/focus':
+        specifier: workspace:*
+        version: link:../../packages/focus
       '@ux-app-patterns/inspector':
         specifier: workspace:*
         version: link:../../packages/inspector
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../../packages/model-ujg
 
   apps/media-library:
     dependencies:
@@ -286,20 +295,7 @@ importers:
         specifier: workspace:*
         version: link:../execution-model
 
-  tests/mesh:
-    devDependencies:
-      '@ux-app-patterns/executor-playwright':
-        specifier: workspace:*
-        version: link:../../packages/executor-playwright
-      '@ux-app-patterns/focus':
-        specifier: workspace:*
-        version: link:../../packages/focus
-      '@ux-app-patterns/host':
-        specifier: workspace:*
-        version: link:../../packages/host
-      '@ux-app-patterns/model-ujg':
-        specifier: workspace:*
-        version: link:../../packages/model-ujg
+  tests/mesh: {}
 
 packages:
 

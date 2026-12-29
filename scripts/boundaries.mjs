@@ -7,9 +7,13 @@ const apps = await readdir(path.join(root, "apps"));
 const ds = "@ux-app-patterns/design-system";
 // Tooling and tests may use these; what an app ships may not, which the source check below enforces.
 const development = new Set(
-  ["inspector", "execution-model", "executor-playwright", "model-ujg"].map(
-    (name) => "@ux-app-patterns/" + name,
-  ),
+  [
+    "inspector",
+    "execution-model",
+    "executor-playwright",
+    "focus",
+    "model-ujg",
+  ].map((name) => "@ux-app-patterns/" + name),
 );
 const pkg = async (dir) =>
   JSON.parse(await readFile(path.join(dir, "package.json"), "utf8"));

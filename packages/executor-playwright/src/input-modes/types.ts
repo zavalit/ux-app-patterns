@@ -7,12 +7,11 @@ import type {
 } from "@ux-app-patterns/execution-model";
 import type { ActivationTracker } from "../activation.ts";
 import type { AttemptChannel } from "../attempt.ts";
-import { acquireUniqueElement, type LocatorAdapters } from "../locators.ts";
+import { acquireUniqueElement } from "../locators.ts";
 
 export type DriverContext = Readonly<{
   page: Page;
   timeoutMs: number;
-  adapters: LocatorAdapters;
   tracker: ActivationTracker;
 }>;
 
@@ -22,11 +21,7 @@ export async function trackIfNeeded(
   locators: readonly Locator[],
 ): Promise<void> {
   if (!context.tracker.tracks(stepIndex)) return;
-  const retained = await acquireUniqueElement(
-    context.page,
-    context.adapters,
-    locators,
-  );
+  const retained = await acquireUniqueElement(context.page, locators);
   await context.tracker.recordElement(stepIndex, retained.handle);
 }
 

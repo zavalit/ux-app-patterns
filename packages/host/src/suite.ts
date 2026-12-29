@@ -1,32 +1,29 @@
-// Reads a suite configuration and composes plugins purely by Contract.id.
+// Reads a suite configuration and composes the components it names purely by Contract.id.
 // Zero dependency on model-ujg, executor-playwright, or any concern package.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
   ArtifactDirectory,
-  BoundCheck,
-  BoundExecutorCheck,
   CanonicalMaterialiser,
-  CanonicalMaterialiserPlugin,
-  CheckProviderPlugin,
+  CanonicalMaterialiserComponent,
+  CheckProviderComponent,
   Client,
-  ClientPlugin,
+  ClientComponent,
+  Contract,
   ExecutionOutcome,
-  ExecutorPlugin,
+  ExecutorComponent,
   FallbackMaterialiser,
-  FallbackMaterialiserPlugin,
+  FallbackMaterialiserComponent,
   Id,
   InteractionStrategy,
   JourneyRunOptions,
   Materialisation,
   MaterialisationOutcome,
   MaterialiseOutcome,
-  MaterialiserRole,
-  ModelPlugin,
-  ObserverPlugin,
-  Plugin,
-  ResolverPlugin,
+  ModelComponent,
+  ObserverComponent,
+  ResolverComponent,
   SessionResult,
   Settings,
 } from "@ux-app-patterns/execution-model";
@@ -35,25 +32,30 @@ import {
   executeMaterialisation,
 } from "@ux-app-patterns/runner";
 import { parse } from "yaml";
+import { loadComponent, type ComponentRef, type Loaded } from "./load.ts";
 
-/** Direct in-place plugin lookup table keyed by `use:` specifier. */
-export type Registry = Readonly<Record<string, Plugin>>;
-
-type PluginOf<K extends Plugin["kind"]> = Extract<Plugin, { kind: K }>;
-
-function lookUp<K extends Plugin["kind"]>(
-  registry: Registry,
-  use: string,
-  expectedKind: K,
-): PluginOf<K> {
-  if (!Object.hasOwn(registry, use))
+/** Refuses a component written for another model or platform; `owner` names what it has to fit. */
+function requireContract(
+  what: string,
+  { id }: Contract<unknown>,
+  expected: Contract<unknown>,
+  owner?: string,
+): void {
+  if (id !== expected.id)
     throw new Error(
-      `There is no ${expectedKind} ${use}; available: ${Object.keys(registry).join(", ") || "none"}`,
+      `${what} targets ${id}, incompatible with ${owner ? `${owner} (${expected.id})` : expected.id}`,
     );
-  const plugin = registry[use]!;
-  if (plugin.kind !== expectedKind)
-    throw new Error(`${use} is a ${plugin.kind}, expected ${expectedKind}`);
-  return plugin as PluginOf<K>;
+}
+
+function requireInputMode(
+  what: string,
+  required: readonly Id[] | undefined,
+  inputMode: Id,
+): void {
+  if (required && !required.includes(inputMode))
+    throw new Error(
+      `${what} requires inputMode ${required.join(" or ")}, got ${inputMode}`,
+    );
 }
 
 /** Reads one YAML mapping. Every key must be consumed so misspelled keys fail closed. */
@@ -109,7 +111,7 @@ class Section {
     return settings;
   }
 
-  component(): Readonly<{ use: string; options: Settings }> {
+  component(): ComponentRef {
     return {
       use: this.text("use"),
       options: this.section("options").remaining(),
@@ -124,10 +126,7 @@ class Section {
 }
 
 /** Parses either a bare specifier string or `{ use, options? }`. */
-function parseComponentRef(
-  value: unknown,
-  label: string,
-): Readonly<{ use: string; options: Settings }> {
+function parseComponentRef(value: unknown, label: string): ComponentRef {
   if (typeof value === "string" && value.length > 0)
     return { use: value, options: {} };
   const section = new Section(value, label);
@@ -147,14 +146,13 @@ const interpolate = (text: string) =>
     },
   );
 
-type ConfiguredExecutor = Readonly<{
-  name: string;
-  plugin: ExecutorPlugin;
-  inputMode: Id;
-  options: Settings;
-  client: Client;
-  checks: Readonly<Record<string, BoundExecutorCheck>>;
-}>;
+/** Only the client is created here. The executor and its observers are created for each journey. */
+type ConfiguredExecutor = Loaded<ExecutorComponent> &
+  Readonly<{
+    inputMode: Id;
+    client: Client;
+    observers: Readonly<Record<string, Loaded<ObserverComponent>>>;
+  }>;
 
 /** @minLength 1 */
 export type SuiteExecutionId = string;
@@ -230,54 +228,62 @@ function runSlugOf(
   return parts.map(sanitizePathSegment).join("--");
 }
 
-function parseExecutor(
+async function configureExecutor(
   name: string,
   section: Section,
-  registry: Registry,
-): ConfiguredExecutor {
-  const { use, options } = section.component();
-  const plugin: ExecutorPlugin = lookUp(registry, use, "executor");
+  suiteFile: string,
+): Promise<ConfiguredExecutor> {
+  const executor = await loadComponent<ExecutorComponent>(
+    suiteFile,
+    section.component(),
+    "executor",
+  );
+  const { supportedInputModes, platformContract } = executor.component;
   const inputMode = section.text("inputMode");
-  if (!plugin.supportedInputModes.includes(inputMode))
+  if (!supportedInputModes.includes(inputMode))
     throw new Error(
-      `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${plugin.supportedInputModes.join(", ")}`,
+      `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${supportedInputModes.join(", ")}`,
     );
 
   const clientSection = section.section("client");
-  const { use: clientUse, options: clientOptions } = clientSection.component();
+  const clientRef = clientSection.component();
   clientSection.end();
-  const clientPlugin: ClientPlugin = lookUp(registry, clientUse, "client");
-  const client = clientPlugin.create(clientOptions);
+  const client = await loadComponent<ClientComponent>(
+    suiteFile,
+    clientRef,
+    "client",
+  );
 
-  const checks: Record<string, BoundExecutorCheck> = {};
+  const observers: Record<string, Loaded<ObserverComponent>> = {};
   if (section.has("checks")) {
     for (const [checkId, checkSection] of section
       .section("checks")
       .sections()) {
-      const observerUse = checkSection.text("observer");
-      const observerOptions = checkSection.section("options").remaining();
+      const use = checkSection.text("observer");
+      const options = checkSection.section("options").remaining();
       checkSection.end();
-      const observer: ObserverPlugin = lookUp(
-        registry,
-        observerUse,
+      const observer = await loadComponent<ObserverComponent>(
+        suiteFile,
+        { use, options },
         "observer",
       );
-      if (observer.platformContract.id !== plugin.platformContract.id)
-        throw new Error(
-          `Executor ${name}.checks.${checkId}: observer ${observerUse} targets ${observer.platformContract.id}, incompatible with ${plugin.platformContract.id}`,
-        );
-      if (
-        observer.requiredInputModes &&
-        !observer.requiredInputModes.includes(inputMode)
-      )
-        throw new Error(
-          `Executor ${name}.checks.${checkId}: observer ${observerUse} requires inputMode ${observer.requiredInputModes.join(" or ")}, got ${inputMode}`,
-        );
-      checks[checkId] = { id: checkId, observer, options: observerOptions };
+      const what = `Executor ${name}.checks.${checkId}: observer ${use}`;
+      requireContract(
+        what,
+        observer.component.platformContract,
+        platformContract,
+      );
+      requireInputMode(what, observer.component.requiredInputModes, inputMode);
+      observers[checkId] = observer;
     }
   }
   section.end();
-  return { name, plugin, inputMode, options, client, checks };
+  return {
+    ...executor,
+    inputMode,
+    client: client.component.create(client.options),
+    observers,
+  };
 }
 
 /** Composes ordered canonical materialisers and an optional fallback into a stateless InteractionStrategy. */
@@ -348,11 +354,11 @@ export function composeStrategy<R, E>(
 }
 
 /** Everything `file` configures, composed and preflight-checked before opening any session. */
-export function loadSuite(
+export async function loadSuite(
   file: string,
-  registry: Registry,
   options?: LoadSuiteOptions,
-): LoadedSuite {
+): Promise<LoadedSuite> {
+  const suiteFile = resolvePath(file);
   const baseArtifactsDir = options?.artifactsDir
     ? resolvePath(options.artifactsDir)
     : resolvePath(process.cwd(), ".mesh", "runs");
@@ -362,23 +368,25 @@ export function loadSuite(
     run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
   ): RunId => `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`;
   const suite = new Section(
-    parse(interpolate(readFileSync(file, "utf8"))),
+    parse(interpolate(readFileSync(suiteFile, "utf8"))),
     "suite",
   );
   if (suite.text("kind") !== "suite") throw new Error(`${file} is not a suite`);
 
   const modelSection = suite.section("model");
-  const { use: modelUse, options: modelOptions } = modelSection.component();
+  const modelRef = modelSection.component();
   modelSection.end();
-  const modelPlugin: ModelPlugin = lookUp(registry, modelUse, "model");
-  const modelBinding = modelPlugin.create(modelOptions);
-
-  const executors = Object.fromEntries(
-    suite
-      .section("executors")
-      .sections()
-      .map(([name, item]) => [name, parseExecutor(name, item, registry)]),
+  const model = await loadComponent<ModelComponent>(
+    suiteFile,
+    modelRef,
+    "model",
   );
+  const { modelContract } = model.component;
+  const modelBinding = model.component.create(model.options);
+
+  const executors: Record<string, ConfiguredExecutor> = {};
+  for (const [name, item] of suite.section("executors").sections())
+    executors[name] = await configureExecutor(name, item, suiteFile);
 
   const runs: Run[] = [];
   for (const [test, testSection] of suite.section("tests").sections()) {
@@ -393,7 +401,10 @@ export function loadSuite(
         throw new Error(`Duplicate journey ${journeyId} in test ${test}`);
       seenJourneys.add(journeyId);
 
-      const source = resolvePath(dirname(file), journeySection.text("source"));
+      const source = resolvePath(
+        dirname(suiteFile),
+        journeySection.text("source"),
+      );
       const select: Id = journeySection.text("select");
       const executorName = journeySection.text("executor");
       const configuredExecutor = executors[executorName];
@@ -403,123 +414,117 @@ export function loadSuite(
         );
 
       const resolverSection = journeySection.section("resolver");
-      const { use: resolverUse, options: resolverOptions } =
-        resolverSection.component();
+      const resolverRef = resolverSection.component();
       resolverSection.end();
-      const resolverPlugin: ResolverPlugin = lookUp(
-        registry,
-        resolverUse,
+      const resolver = await loadComponent<ResolverComponent>(
+        suiteFile,
+        resolverRef,
         "resolver",
       );
-      if (resolverPlugin.modelContract.id !== modelBinding.modelContract.id)
-        throw new Error(
-          `Journey ${journeyId}: resolver ${resolverUse} targets ${resolverPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
-        );
+      requireContract(
+        `Journey ${journeyId}: resolver ${resolver.use}`,
+        resolver.component.modelContract,
+        modelContract,
+      );
 
-      const parseMaterialiser = <R extends MaterialiserRole>(
-        role: R,
-        declared: unknown,
-      ): Readonly<{
-        plugin: R extends "canonical"
-          ? CanonicalMaterialiserPlugin
-          : FallbackMaterialiserPlugin;
-        options: Settings;
-      }> => {
-        const { use, options } = parseComponentRef(
-          declared,
-          `tests.${test}.${journeyId}.materialisation.${role}`,
+      const requireFit = (
+        part: "canonical" | "fallback",
+        {
+          use,
+          component,
+        }: Loaded<
+          CanonicalMaterialiserComponent | FallbackMaterialiserComponent
+        >,
+      ) => {
+        const what = `Journey ${journeyId}: ${part} ${use}`;
+        requireContract(
+          what,
+          component.platformContract,
+          configuredExecutor.component.platformContract,
+          `executor ${executorName}`,
         );
-        const plugin = lookUp(registry, use, "materialiser");
-        const { platformContract } = configuredExecutor.plugin;
-        if (plugin.role !== role)
-          throw new Error(`Journey ${journeyId}: ${use} is no ${role}`);
-        if (plugin.platformContract.id !== platformContract.id)
-          throw new Error(
-            `Journey ${journeyId}: ${role} ${use} targets ${plugin.platformContract.id}, incompatible with executor ${executorName} (${platformContract.id})`,
-          );
-        if (
-          plugin.requiredInputModes &&
-          !plugin.requiredInputModes.includes(configuredExecutor.inputMode)
-        )
-          throw new Error(
-            `Journey ${journeyId}: ${role} ${use} requires inputMode ${plugin.requiredInputModes.join(" or ")}, got ${configuredExecutor.inputMode}`,
-          );
-        return {
-          plugin: plugin as R extends "canonical"
-            ? CanonicalMaterialiserPlugin
-            : FallbackMaterialiserPlugin,
-          options,
-        };
+        requireInputMode(
+          what,
+          component.requiredInputModes,
+          configuredExecutor.inputMode,
+        );
       };
-      let canonical: readonly Readonly<{
-        plugin: CanonicalMaterialiserPlugin;
-        options: Settings;
-      }>[] = [];
-      let fallback:
-        | Readonly<{
-            plugin: FallbackMaterialiserPlugin;
-            options: Settings;
-          }>
-        | undefined;
+      const canonical: Loaded<CanonicalMaterialiserComponent>[] = [];
+      let fallback: Loaded<FallbackMaterialiserComponent> | undefined;
       if (journeySection.has("materialisation")) {
+        const label = `tests.${test}.${journeyId}.materialisation`;
         const matSection = journeySection.section("materialisation");
         const declared = matSection.take("canonical") ?? [];
-        canonical = (Array.isArray(declared) ? declared : [declared]).map(
-          (item) => parseMaterialiser("canonical", item),
-        );
-        if (matSection.has("fallback"))
-          fallback = parseMaterialiser("fallback", matSection.take("fallback"));
+        for (const item of Array.isArray(declared) ? declared : [declared]) {
+          const materialiser =
+            await loadComponent<CanonicalMaterialiserComponent>(
+              suiteFile,
+              parseComponentRef(item, `${label}.canonical`),
+              "canonical-materialiser",
+            );
+          requireFit("canonical", materialiser);
+          canonical.push(materialiser);
+        }
+        if (matSection.has("fallback")) {
+          fallback = await loadComponent<FallbackMaterialiserComponent>(
+            suiteFile,
+            parseComponentRef(matSection.take("fallback"), `${label}.fallback`),
+            "fallback-materialiser",
+          );
+          requireFit("fallback", fallback);
+        }
         matSection.end();
       }
 
-      const boundChecks: BoundCheck[] = [];
-      const executorChecks: BoundExecutorCheck[] = [];
+      const checks: Readonly<{
+        id: string;
+        provider: Loaded<CheckProviderComponent>;
+        observer: Loaded<ObserverComponent>;
+      }>[] = [];
       if (journeySection.has("checks")) {
         const seenCheckIds = new Set<string>();
         for (const checkSection of journeySection.list("checks")) {
-          const checkId = checkSection.text("id");
-          if (seenCheckIds.has(checkId))
-            throw new Error(
-              `Duplicate check ${checkId} on journey ${journeyId}`,
-            );
-          seenCheckIds.add(checkId);
-          const { use: checkUse, options: checkOptions } =
-            checkSection.component();
+          const id = checkSection.text("id");
+          if (seenCheckIds.has(id))
+            throw new Error(`Duplicate check ${id} on journey ${journeyId}`);
+          seenCheckIds.add(id);
+          const providerRef = checkSection.component();
           checkSection.end();
-          const checkPlugin: CheckProviderPlugin = lookUp(
-            registry,
-            checkUse,
+          const provider = await loadComponent<CheckProviderComponent>(
+            suiteFile,
+            providerRef,
             "check-provider",
           );
-          if (checkPlugin.modelContract.id !== modelBinding.modelContract.id)
+          const what = `Journey ${journeyId}.checks.${id}: provider`;
+          requireContract(
+            `${what} ${provider.use}`,
+            provider.component.modelContract,
+            modelContract,
+          );
+          const observer = configuredExecutor.observers[id];
+          if (!observer)
             throw new Error(
-              `Journey ${journeyId}.checks.${checkId}: provider ${checkUse} targets ${checkPlugin.modelContract.id}, incompatible with ${modelBinding.modelContract.id}`,
+              `Journey ${journeyId} declares check ${id}, but executor ${executorName} binds no observer for it`,
             );
-          const boundObserver = configuredExecutor.checks[checkId];
-          if (!boundObserver)
+          if (observer.component.checkKind !== provider.component.checkKind)
             throw new Error(
-              `Journey ${journeyId} declares check ${checkId}, but executor ${executorName} binds no observer for it`,
+              `${what} kind ${provider.component.checkKind} does not match observer kind ${observer.component.checkKind}`,
             );
-          if (boundObserver.observer.checkKind !== checkPlugin.checkKind)
-            throw new Error(
-              `Journey ${journeyId}.checks.${checkId}: provider kind ${checkPlugin.checkKind} does not match observer kind ${boundObserver.observer.checkKind}`,
-            );
-          boundChecks.push({
-            id: checkId,
-            plugin: checkPlugin,
-            options: checkOptions,
-          });
-          executorChecks.push(boundObserver);
+          checks.push({ id, provider, observer });
         }
       }
 
       journeySection.end();
 
-      const executor = configuredExecutor.plugin.create({
+      const executor = configuredExecutor.component.create({
         inputMode: configuredExecutor.inputMode,
         options: configuredExecutor.options,
         client: configuredExecutor.client,
-        checks: executorChecks,
+        checks: checks.map(({ id, observer: { component, options } }) => ({
+          id,
+          checkKind: component.checkKind,
+          observer: component.create(options),
+        })),
       });
 
       const strategy =
@@ -530,11 +535,13 @@ export function loadSuite(
                   `Journey ${journeyId}: fallback materialiser requires a canonical materialiser`,
                 );
               return composeStrategy(
-                canonical.map(({ plugin, options }) => plugin.create(options)),
-                fallback?.plugin.create(fallback.options),
+                canonical.map(({ component, options }) =>
+                  component.create(options),
+                ),
+                fallback?.component.create(fallback.options),
               );
             })()
-          : configuredExecutor.plugin.defaultStrategy?.(
+          : configuredExecutor.component.defaultStrategy?.(
               configuredExecutor.inputMode,
             );
       if (!strategy)
@@ -546,8 +553,16 @@ export function loadSuite(
       const prepared = modelBinding.prepare({
         source,
         select,
-        resolver: { plugin: resolverPlugin, options: resolverOptions },
-        checks: boundChecks,
+        createResolver: (loaded) =>
+          resolver.component.create({
+            model: loaded,
+            options: resolver.options,
+            select,
+          }),
+        checks: checks.map(({ id, provider: { component, options } }) => ({
+          id,
+          provider: component.create(options),
+        })),
         strategy,
         continuation: authorizeContinuation,
         ...(transitionValues && { transitionValues }),
@@ -593,7 +608,7 @@ export function loadSuite(
           id: runId,
           suiteExecution: executionId,
           ...meta,
-          checks: boundChecks.map(({ id }) => id),
+          checks: checks.map(({ id }) => id),
           allocateScope,
           execute: (runOptions) =>
             executor.withSession(

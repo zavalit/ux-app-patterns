@@ -14,7 +14,7 @@
     "build-storybook": "pnpm tokens:build && storybook build --disable-telemetry",
     "test:e2e": "playwright test && pnpm --filter @ux-app-patterns/file-manager test:e2e",
     "mesh": "node packages/cli/src/bin.ts",
-    "mesh:file-manager": "pnpm mesh apps/file-manager/mesh.yaml --plugins tests/mesh/registry.ts",
+    "mesh:file-manager": "pnpm mesh apps/file-manager/mesh.yaml",
     "mesh:file-manager:local": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager\"",
     "demo:materialisation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager --materialise --replay\"",
     "demo:propagation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager --headed\"",

@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   assertNever,
   type ArtifactRef,
@@ -23,7 +22,6 @@ import {
   writtenMaterialisationPath,
   type EvidenceSuiteTarget,
   type MaterialiseResult,
-  type Registry,
   type Run,
   type SessionAttempt,
 } from "@ux-app-patterns/host";
@@ -69,25 +67,6 @@ export function filterRuns(
       return false;
     return true;
   });
-}
-
-async function loadRegistry(
-  pluginPaths: readonly string[],
-  cwd: string,
-): Promise<Registry> {
-  const merged: Record<string, Registry[string]> = {};
-  for (const specifier of pluginPaths) {
-    const target = pathToFileURL(resolve(cwd, specifier)).href;
-    const loaded = (await import(target)) as Record<string, unknown>;
-    const exported = (loaded.registry ?? loaded.default) as
-      Registry | undefined;
-    if (!exported || typeof exported !== "object")
-      throw new Error(
-        `Plugin module ${specifier} must export a Registry as \`registry\` or default`,
-      );
-    Object.assign(merged, exported);
-  }
-  return merged;
 }
 
 function formatRunHeader(run: Run): string {
@@ -461,8 +440,7 @@ export async function runCli(
     if (options.headed) process.env.HEADLESS = "false";
     if (options.baseUrl !== undefined) process.env.BASE_URL = options.baseUrl;
 
-    const registry = await loadRegistry(options.plugins, cwd);
-    const suite = loadSuite(suitePath, registry, {
+    const suite = await loadSuite(suitePath, {
       artifactsDir: resolve(cwd, options.artifactsDir ?? ".mesh/runs"),
     });
     const runs = filterRuns(suite.runs, options);

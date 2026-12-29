@@ -5,7 +5,6 @@ import { join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  contract,
   DATA_FORMAT_CONTRACT,
   FORMAT_METADATA_SUFFIX,
   type CheckResult,
@@ -24,7 +23,6 @@ import {
   type ExecutionPhase,
   type ExecutionScope,
   type LoadedSuite,
-  type Registry,
   type Run,
 } from "@ux-app-patterns/host";
 import {
@@ -34,6 +32,39 @@ import {
   performRuns,
   runCli,
 } from "../src/index.ts";
+
+/** The path of a component in `stubs/`, which a suite may name like a package. */
+const stub = (name: string) =>
+  fileURLToPath(new URL(`stubs/${name}.ts`, import.meta.url));
+
+type StubNames = Partial<
+  Record<"model" | "resolver" | "executor" | "client", string>
+>;
+
+function stubSuiteFile({
+  model = stub("model"),
+  resolver = stub("resolver"),
+  executor = stub("executor"),
+  client = stub("client"),
+}: StubNames = {}): string {
+  return `
+kind: suite
+model: { use: ${JSON.stringify(model)} }
+tests:
+  t:
+    journeys:
+      - id: j
+        source: model.yamlld
+        select: urn:journey
+        executor: web
+        resolver: { use: ${JSON.stringify(resolver)} }
+executors:
+  web:
+    use: ${JSON.stringify(executor)}
+    inputMode: default
+    client: { use: ${JSON.stringify(client)} }
+`;
+}
 
 function stubSuite(
   rootDir: string,
@@ -94,8 +125,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "keyboard",
     "--case",
     "cancel-create",
-    "--plugins",
-    "./custom-plugins.ts",
   ]);
 
   assert.deepEqual(parsed, {
@@ -113,7 +142,6 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     executors: ["web-keyboard"],
     inputModes: ["keyboard"],
     cases: ["cancel-create"],
-    plugins: ["./custom-plugins.ts"],
   });
 });
 
@@ -134,6 +162,10 @@ test("parseCliArgs rejects missing suite and unknown flags", () => {
   assert.throws(
     () => parseCliArgs(["a.yaml", "--serve", "dist"]),
     /Unknown option '--serve'/,
+  );
+  assert.throws(
+    () => parseCliArgs(["a.yaml", "--plugins", "registry.ts"]),
+    /Unknown option '--plugins'/,
   );
   assert.equal(parseCliArgs(["--help"]).help, true);
 });
@@ -574,38 +606,9 @@ test("runCli --replay fails with a clear message when artifacts do not exist", a
   const originalLog = console.log;
   console.log = () => {};
   try {
-    writeFileSync(
-      join(directory, "mesh.yaml"),
-      `
-kind: suite
-model: { use: test/model }
-tests:
-  t:
-    journeys:
-      - id: j
-        source: model.yamlld
-        select: urn:journey
-        executor: web
-        resolver: { use: test/resolver }
-executors:
-  web:
-    use: test/executor
-    inputMode: default
-    client: { use: test/client }
-`,
-    );
+    writeFileSync(join(directory, "mesh.yaml"), stubSuiteFile());
     await assert.rejects(
-      runCli(
-        [
-          "mesh.yaml",
-          "--plugins",
-          fileURLToPath(new URL("stub-registry.ts", import.meta.url)),
-          "--replay",
-          "--out",
-          "artifacts",
-        ],
-        directory,
-      ),
+      runCli(["mesh.yaml", "--replay", "--out", "artifacts"], directory),
       /Materialisation artifact not found:.*t--j--default\.json.*Run with --materialise first/,
     );
   } finally {
@@ -876,105 +879,52 @@ test("explicit artifactsDir still isolates invocations and unique runs underneat
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const suiteFile = join(directory, "mesh.yaml");
   const artifactsRoot = join(directory, "results");
-  writeFileSync(
-    suiteFile,
-    `
-kind: suite
-model: { use: test/model }
-tests:
-  t:
-    journeys:
-      - id: j
-        source: model.yamlld
-        select: urn:journey
-        executor: web
-        resolver: { use: test/resolver }
-executors:
-  web:
-    use: test/executor
-    inputMode: default
-    client: { use: test/client }
-`,
-  );
-  const seenPaths: string[] = [];
-  const modelContract = contract("test-model/v1");
-  const platformContract = contract("test-platform/v1");
-  const registry: Registry = {
-    "test/model": {
-      kind: "model",
-      modelContract,
-      create: () => ({
-        modelContract,
-        prepare: ({ select }) => [
-          {
-            entry: select,
-            execute: async () => ({
-              kind: "completed",
-              steps: [],
-              summary: "ok",
-            }),
-            materialise: () => Promise.reject(new Error("unused")),
-          },
-        ],
-      }),
-    },
-    "test/resolver": { kind: "resolver", modelContract, create: () => ({}) },
-    "test/executor": {
-      kind: "executor",
-      platformContract,
-      supportedInputModes: ["default"],
-      create: ({ inputMode }) => ({
-        inputMode,
-        async withSession(_entry, work, options) {
-          if (options?.artifacts?.path) seenPaths.push(options.artifacts.path);
-          return {
-            kind: "completed",
-            result: await work({
-              inputMode,
-              timeoutMs: 10,
-              read: async () => undefined,
-              perform: async () => ({ kind: "succeeded", performed: [] }),
-            }),
-            artifacts: [],
-          };
-        },
-      }),
-      defaultStrategy: () => ({
-        derive: async () => ({ steps: [] }),
-      }),
-    },
-    "test/client": {
-      kind: "client",
-      create: () => ({ urlOf: () => "http://localhost/" }),
-    },
+  writeFileSync(suiteFile, stubSuiteFile());
+  try {
+    const invocations: string[] = [];
+    for (let count = 0; count < 2; count++) {
+      const suite = await loadSuite(suiteFile, { artifactsDir: artifactsRoot });
+      const { artifacts } = await suite.runs[0]!.execute();
+      assert.equal(artifacts.length, 1);
+      const [invocation, runId, phase, ...rest] = relative(
+        artifactsRoot,
+        artifacts[0]!.path,
+      ).split("/");
+      assert.equal(invocation, suite.executionId);
+      assert.equal(runId, suite.runs[0]!.id);
+      assert.equal(phase, "execute");
+      assert.deepEqual(rest, []);
+      invocations.push(invocation!);
+    }
+    assert.notEqual(invocations[0], invocations[1]);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("a suite is refused when a name leads to no module, to no component, or to one of another role", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const suiteFile = join(directory, "mesh.yaml");
+  const refused = async (names: StubNames, message: RegExp) => {
+    writeFileSync(suiteFile, stubSuiteFile(names));
+    await assert.rejects(loadSuite(suiteFile), message);
   };
   try {
-    const firstSuite = loadSuite(suiteFile, registry, {
-      artifactsDir: artifactsRoot,
-    });
-    const secondSuite = loadSuite(suiteFile, registry, {
-      artifactsDir: artifactsRoot,
-    });
-    assert.notEqual(firstSuite.executionId, secondSuite.executionId);
-    const [first] = firstSuite.runs;
-    const [second] = secondSuite.runs;
-    await first!.execute();
-    await second!.execute();
-    assert.equal(seenPaths.length, 2);
-    const [p1, p2] = seenPaths;
-    assert.notEqual(p1, p2);
-    for (const allocated of seenPaths) {
-      assert.ok(allocated.startsWith(`${artifactsRoot}/`));
-      const relativeParts = allocated
-        .slice(artifactsRoot.length + 1)
-        .split("/");
-      // <invocationId>/<runId>/execute
-      assert.equal(relativeParts.length, 3);
-      assert.equal(relativeParts[2], "execute");
-    }
-    const inv1 = p1!.slice(artifactsRoot.length + 1).split("/")[0];
-    const inv2 = p2!.slice(artifactsRoot.length + 1).split("/")[0];
-    assert.notEqual(inv1, inv2);
+    await refused(
+      { resolver: "@test/missing" },
+      /Cannot resolve resolver @test\/missing from .*mesh\.yaml: Cannot find module/,
+    );
+    const withoutComponent = fileURLToPath(
+      new URL("../src/args.ts", import.meta.url),
+    );
+    await refused(
+      { model: withoutComponent },
+      /args\.ts does not export a component by default/,
+    );
+    await refused(
+      { executor: stub("client") },
+      /client\.ts has the role client, expected executor/,
+    );
   } finally {
     rmSync(directory, { recursive: true });
   }

@@ -3,7 +3,7 @@
 // Invoked only after runner authorizes continuation; explores bounded, retracing keyboard routes from live focus.
 import type {
   FallbackMaterialiser,
-  FallbackMaterialiserPlugin,
+  FallbackMaterialiserComponent,
   InteractionIntent,
   Locator,
   RecoveryResult,
@@ -128,20 +128,16 @@ export const focusFallbackMaterialiser: FallbackMaterialiser<PlaywrightRecoveryP
     },
   });
 
-export const materialisationFallbackPlugin: FallbackMaterialiserPlugin<PlaywrightPlatform> =
-  {
-    kind: "materialiser",
-    role: "fallback",
-    platformContract: playwrightContract,
-    requiredInputModes: ["keyboard"],
-    create(options) {
-      const unknown = Object.keys(options);
-      if (unknown.length)
-        throw new Error(
-          `Fallback materialiser focus/materialisation-fallback: unknown options ${unknown.join(", ")}`,
-        );
-      return focusFallbackMaterialiser;
-    },
-  };
-
-export default materialisationFallbackPlugin;
+export default {
+  role: "fallback-materialiser",
+  platformContract: playwrightContract,
+  requiredInputModes: ["keyboard"],
+  create(options) {
+    const unknown = Object.keys(options);
+    if (unknown.length)
+      throw new Error(
+        `Fallback materialiser focus/materialisation-fallback: unknown options ${unknown.join(", ")}`,
+      );
+    return focusFallbackMaterialiser;
+  },
+} satisfies FallbackMaterialiserComponent<PlaywrightPlatform>;

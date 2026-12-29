@@ -16,12 +16,8 @@ import {
 } from "@ux-app-patterns/execution-model";
 import { parse } from "yaml";
 
-/** Interprets what a CustomLocator states under one extension key. */
-export type LocatorAdapter = (
-  page: Page,
-  payload: unknown,
-) => PlaywrightLocator;
-export type LocatorAdapters = Readonly<Record<string, LocatorAdapter>>;
+/** The one extension of a CustomLocator that this executor understands. */
+const cssLocator = "urn:ux-app-patterns:locator:css";
 
 type RoleOptions = NonNullable<Parameters<Page["getByRole"]>[1]>;
 
@@ -91,16 +87,14 @@ async function disposeHandles(handles: readonly ElementHandle[]) {
 
 function basePlaywrightLocator(
   page: Page,
-  adapters: LocatorAdapters,
   query: Locator,
 ): PlaywrightLocator | undefined {
   switch (query.kind) {
     case "custom": {
-      const [key, ...more] = Object.keys(query.extensions).filter((name) =>
-        Object.hasOwn(adapters, name),
-      );
-      if (key === undefined || more.length) return undefined;
-      return adapters[key]!(page, query.extensions[key]);
+      const selector = query.extensions[cssLocator];
+      return selector === undefined
+        ? undefined
+        : page.locator(String(selector));
     }
     case "accessible": {
       const { role, features, relations } = query;
@@ -204,11 +198,10 @@ async function sortByDocumentOrder(
 /** Resolves one Locator to out-of-band ElementHandles, recording all created handles in `pool` for disposal. */
 async function resolveLocatorHandles(
   page: Page,
-  adapters: LocatorAdapters,
   query: Locator,
   pool: ElementHandle[],
 ): Promise<readonly ResolvedElement[] | undefined> {
-  const base = basePlaywrightLocator(page, adapters, query);
+  const base = basePlaywrightLocator(page, query);
   if (!base) return undefined;
   const raw = (await base.elementHandles()) as ElementHandle<HTMLElement>[];
   pool.push(...raw);
@@ -218,12 +211,7 @@ async function resolveLocatorHandles(
   }));
 
   for (const context of query.within) {
-    const containers = await resolveLocatorHandles(
-      page,
-      adapters,
-      context,
-      pool,
-    );
+    const containers = await resolveLocatorHandles(page, context, pool);
     if (!containers) return undefined;
     matched = await filterRelated(page, matched, containers, "within");
   }
@@ -233,12 +221,7 @@ async function resolveLocatorHandles(
     if (value !== undefined)
       matched = await filterHolding(page, matched, value);
     for (const relation of query.relations) {
-      const targets = await resolveLocatorHandles(
-        page,
-        adapters,
-        relation.target,
-        pool,
-      );
+      const targets = await resolveLocatorHandles(page, relation.target, pool);
       if (!targets) return undefined;
       matched = await filterRelated(page, matched, targets, "owning");
     }
@@ -251,14 +234,13 @@ async function resolveLocatorHandles(
 /** Resolves the intersection of `query.locators` (optionally inside `query.inside`) into out-of-band handles. */
 async function resolveQueryHandles(
   page: Page,
-  adapters: LocatorAdapters,
   query: ExpectationQuery,
   pool: ElementHandle[],
 ): Promise<readonly ResolvedElement[] | undefined> {
   if (!query.locators.length) return [];
   let found: readonly ResolvedElement[] | undefined;
   for (const locator of query.locators) {
-    const next = await resolveLocatorHandles(page, adapters, locator, pool);
+    const next = await resolveLocatorHandles(page, locator, pool);
     if (!next) return undefined;
     found = found ? await filterRelated(page, found, next, "same") : next;
   }
@@ -266,7 +248,7 @@ async function resolveQueryHandles(
   if (query.inside) {
     const containers: ResolvedElement[] = [];
     for (const root of query.inside) {
-      const resolved = await resolveLocatorHandles(page, adapters, root, pool);
+      const resolved = await resolveLocatorHandles(page, root, pool);
       if (!resolved?.length) return undefined;
       containers.push(...resolved);
     }
@@ -278,13 +260,12 @@ async function resolveQueryHandles(
 /** Acquires the single element matching `locators` out-of-band and guarantees handle disposal. */
 export async function withUniqueElement<T>(
   page: Page,
-  adapters: LocatorAdapters,
   locators: readonly Locator[],
   work: (resolved: ResolvedElement) => Promise<T>,
 ): Promise<T> {
   const pool: ElementHandle[] = [];
   try {
-    const found = await resolveQueryHandles(page, adapters, { locators }, pool);
+    const found = await resolveQueryHandles(page, { locators }, pool);
     if (!found || found.length !== 1)
       throw new Error(
         `Physical target matched ${found?.length ?? 0} objects; expected exactly 1`,
@@ -298,13 +279,12 @@ export async function withUniqueElement<T>(
 /** Acquires a retained handle for a unique target (caller is responsible for disposing `handle`). */
 export async function acquireUniqueElement(
   page: Page,
-  adapters: LocatorAdapters,
   locators: readonly Locator[],
 ): Promise<ResolvedElement> {
   const pool: ElementHandle[] = [];
   let keep: ElementHandle | undefined;
   try {
-    const found = await resolveQueryHandles(page, adapters, { locators }, pool);
+    const found = await resolveQueryHandles(page, { locators }, pool);
     if (!found || found.length !== 1)
       throw new Error(
         `Physical target matched ${found?.length ?? 0} objects; expected exactly 1`,
@@ -339,22 +319,15 @@ export async function describeLocator(
 /** Black-box View implementation using portable locators and disposed out-of-band handles. */
 export class Look implements View {
   private readonly page: Page;
-  private readonly adapters: LocatorAdapters;
 
-  constructor(page: Page, adapters: LocatorAdapters) {
+  constructor(page: Page) {
     this.page = page;
-    this.adapters = adapters;
   }
 
   async match(query: ExpectationQuery): Promise<MatchResult> {
     const pool: ElementHandle[] = [];
     try {
-      const found = await resolveQueryHandles(
-        this.page,
-        this.adapters,
-        query,
-        pool,
-      );
+      const found = await resolveQueryHandles(this.page, query, pool);
       if (!found) return { kind: "unknown" };
       const items = await Promise.all(
         found.map((entry) => describeElement(entry.locator)),
@@ -372,12 +345,7 @@ export class Look implements View {
     try {
       const perGroup: (readonly ResolvedElement[])[] = [];
       for (const query of queries) {
-        const found = await resolveQueryHandles(
-          this.page,
-          this.adapters,
-          query,
-          pool,
-        );
+        const found = await resolveQueryHandles(this.page, query, pool);
         if (!found) return { kind: "unknown" };
         perGroup.push(found);
       }

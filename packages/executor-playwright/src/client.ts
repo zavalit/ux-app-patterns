@@ -1,6 +1,6 @@
 // A client that is configuration only: the address the Web executor opens, and what is entered there.
 import type {
-  ClientPlugin,
+  ClientComponent,
   TransitionValue,
 } from "@ux-app-patterns/execution-model";
 
@@ -46,8 +46,8 @@ function transitionValuesOf(
 const known = ["url", "path", "transitionValues"];
 
 /** Opens `url`, or `path` relative to it. `transitionValues` say what is entered when a transition is taken. */
-export const urlClientPlugin: ClientPlugin = {
-  kind: "client",
+export default {
+  role: "client",
   create(options) {
     const unknown = Object.keys(options).filter(
       (name) => !known.includes(name),
@@ -64,4 +64,4 @@ export const urlClientPlugin: ClientPlugin = {
       }),
     };
   },
-};
+} satisfies ClientComponent;

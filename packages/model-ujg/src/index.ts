@@ -1,9 +1,7 @@
 export {
-  createUjgModelBinding,
-  createUjgModelPlugin,
-  defineUjgResolverPlugin,
+  default,
+  defineUjgResolver,
   ujgModelContract,
-  ujgModelPlugin,
   type CheckProvider,
   type NamedResolverCase,
   type UjgCheckProposal,
@@ -88,5 +86,5 @@ export {
   type Resolver,
   type Situation,
 } from "./resolve.ts";
-export { scenarioResolver, scenarioResolverPlugin } from "./scenario.ts";
+export { scenarioResolver } from "./scenario.ts";
 export { traceOf } from "./trace.ts";

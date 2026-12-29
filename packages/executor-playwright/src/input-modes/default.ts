@@ -68,35 +68,30 @@ export const defaultInputMode: InputModeDriver = {
 
   async performStep(context, rawStep, stepIndex, attempt) {
     const step = defaultStepOf(rawStep);
-    const { page, timeoutMs, adapters } = context;
-    return withUniqueElement(
-      page,
-      adapters,
-      step.target,
-      async ({ handle, locator }) => {
-        const at = await describeLocator(locator);
-        switch (step.kind) {
-          case "pointAt": {
-            let moved = false;
-            await attempt.send("move", async () => {
-              moved = await pointAt(handle, timeoutMs);
-            });
-            if (!moved) throw new Error("Pointer did not move");
-            return { kind: "pointAt", ...at };
-          }
-          case "activate":
-            await trackIfNeeded(context, stepIndex, step.target);
-            await attempt.send("activate", () => activatePointed(page, handle));
-            return { kind: "activate", ...at };
-          case "mutate":
-            await attempt.send("mutate", () =>
-              mutateControl(page, handle, step.params.value, timeoutMs),
-            );
-            return { kind: "mutate", value: step.params.value, ...at };
-          default:
-            return assertNever(step, "Unexpected default step");
+    const { page, timeoutMs } = context;
+    return withUniqueElement(page, step.target, async ({ handle, locator }) => {
+      const at = await describeLocator(locator);
+      switch (step.kind) {
+        case "pointAt": {
+          let moved = false;
+          await attempt.send("move", async () => {
+            moved = await pointAt(handle, timeoutMs);
+          });
+          if (!moved) throw new Error("Pointer did not move");
+          return { kind: "pointAt", ...at };
         }
-      },
-    );
+        case "activate":
+          await trackIfNeeded(context, stepIndex, step.target);
+          await attempt.send("activate", () => activatePointed(page, handle));
+          return { kind: "activate", ...at };
+        case "mutate":
+          await attempt.send("mutate", () =>
+            mutateControl(page, handle, step.params.value, timeoutMs),
+          );
+          return { kind: "mutate", value: step.params.value, ...at };
+        default:
+          return assertNever(step, "Unexpected default step");
+      }
+    });
   },
 };

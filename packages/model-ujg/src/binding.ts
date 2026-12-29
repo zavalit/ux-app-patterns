@@ -1,4 +1,5 @@
-// UJG ModelBinding & plugin contracts so host composes UJG purely through execution-model.
+// The UJG model component and what its resolvers and check providers create, so the host composes UJG purely through
+// execution-model.
 import {
   contract,
   type CheckResult,
@@ -6,18 +7,17 @@ import {
   type ExecutionOutcome,
   type ExecutionStep,
   type FailedStep,
-  type Id,
   type Materialisation,
   type MaterialiseOutcome,
   type ModelBinding,
-  type ModelPlugin,
+  type ModelComponent,
   type PreparedJourney,
-  type ResolverPlugin,
+  type ResolverComponent,
+  type ResolverCreateInput,
   type Session,
-  type Settings,
 } from "@ux-app-patterns/execution-model";
 import { defaultEntryOf, inputsOf, loadModel, type Model } from "./model.ts";
-import { open, Unrealized, type EffectVerifier, type Step } from "./realize.ts";
+import { open, Unrealized, type Step } from "./realize.ts";
 import { resolve, type Resolver } from "./resolve.ts";
 import { traceOf } from "./trace.ts";
 
@@ -38,26 +38,14 @@ export interface CheckProvider {
   checks(steps: readonly Step[], model: Model): readonly UjgCheckProposal[];
 }
 
-export function defineUjgResolverPlugin(
-  create: (
-    model: Model,
-    options: Settings,
-    select: Id,
-  ) => Resolver | UjgResolverOutput,
-): ResolverPlugin<Model> {
-  return {
-    kind: "resolver",
-    modelContract: ujgModelContract,
-    create(model, options, select): UjgResolverOutput {
-      const output = create(model, options, select);
-      if ("kind" in output) return output;
-      return {
-        kind: "single",
-        create: () => create(model, options, select) as Resolver,
-      };
-    },
-  };
-}
+/** A resolver of UJG models. The host only knows it by its model contract. */
+export const defineUjgResolver = (
+  create: (input: ResolverCreateInput<Model>) => UjgResolverOutput,
+): ResolverComponent<Model> => ({
+  role: "resolver",
+  modelContract: ujgModelContract,
+  create,
+});
 
 function nextDeclaredCheck(
   counts: Map<string, number>,
@@ -119,15 +107,12 @@ function failedStepOf(
   return undefined;
 }
 
-export function createUjgModelBinding(
-  effects?: Readonly<Record<Id, EffectVerifier>>,
-): ModelBinding<Model> {
+function createUjgModelBinding(): ModelBinding {
   return {
-    modelContract: ujgModelContract,
     prepare({
       source,
       select,
-      resolver,
+      createResolver,
       checks,
       strategy,
       continuation,
@@ -136,20 +121,14 @@ export function createUjgModelBinding(
       const model = loadModel(source);
       const inputs = inputsOf(model, transitionValues);
       const entry = defaultEntryOf(model, select);
-      const created = resolver.plugin.create(
-        model,
-        resolver.options,
-        select,
-      ) as UjgResolverOutput | Resolver;
+      const resolver = createResolver(model) as UjgResolverOutput;
       const cases: readonly { caseId?: string; create(): Resolver }[] =
-        "kind" in created
-          ? created.kind === "single"
-            ? [{ create: created.create }]
-            : created.cases
-          : [{ create: () => created }];
-      const boundChecks = checks.map(({ id, plugin, options }) => ({
+        resolver.kind === "single"
+          ? [{ create: resolver.create }]
+          : resolver.cases;
+      const boundChecks = checks.map(({ id, provider }) => ({
         id,
-        provider: plugin.create(options) as CheckProvider,
+        provider: provider as CheckProvider,
       }));
 
       const experienceFor = (session: Session) => ({
@@ -157,7 +136,6 @@ export function createUjgModelBinding(
         session,
         ...(strategy ? { strategy } : {}),
         inputs,
-        ...(effects ? { effects } : {}),
         ...(continuation ? { continuation } : {}),
       });
 
@@ -265,14 +243,8 @@ export function createUjgModelBinding(
   };
 }
 
-export function createUjgModelPlugin(
-  effects?: Readonly<Record<Id, EffectVerifier>>,
-): ModelPlugin<Model> {
-  return {
-    kind: "model",
-    modelContract: ujgModelContract,
-    create: () => createUjgModelBinding(effects),
-  };
-}
-
-export const ujgModelPlugin: ModelPlugin<Model> = createUjgModelPlugin();
+export default {
+  role: "model",
+  modelContract: ujgModelContract,
+  create: createUjgModelBinding,
+} satisfies ModelComponent<Model>;

@@ -3,7 +3,7 @@
 // Never reads live focus or execution failures: derives intended steps solely from FocusStructure + ExpectedStart.
 import type {
   CanonicalMaterialiser,
-  CanonicalMaterialiserPlugin,
+  CanonicalMaterialiserComponent,
   CanonicalOutcome,
   InteractionIntent,
   Locator,
@@ -333,20 +333,16 @@ export const navigationTreeMaterialiser: CanonicalMaterialiser<PlaywrightReadPla
     },
   });
 
-export const navigationTreeMaterialiserPlugin: CanonicalMaterialiserPlugin<PlaywrightPlatform> =
-  {
-    kind: "materialiser",
-    role: "canonical",
-    platformContract: playwrightContract,
-    requiredInputModes: ["keyboard"],
-    create(options) {
-      const unknown = Object.keys(options);
-      if (unknown.length)
-        throw new Error(
-          `Canonical materialiser focus/navigation-tree: unknown options ${unknown.join(", ")}`,
-        );
-      return navigationTreeMaterialiser;
-    },
-  };
-
-export default navigationTreeMaterialiserPlugin;
+export default {
+  role: "canonical-materialiser",
+  platformContract: playwrightContract,
+  requiredInputModes: ["keyboard"],
+  create(options) {
+    const unknown = Object.keys(options);
+    if (unknown.length)
+      throw new Error(
+        `Canonical materialiser focus/navigation-tree: unknown options ${unknown.join(", ")}`,
+      );
+    return navigationTreeMaterialiser;
+  },
+} satisfies CanonicalMaterialiserComponent<PlaywrightPlatform>;

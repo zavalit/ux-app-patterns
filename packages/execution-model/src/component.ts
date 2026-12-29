@@ -1,0 +1,112 @@
+// How an implementation becomes available to a suite. What it then does is stated by the capability it creates.
+import type { Contract, Id } from "./core.ts";
+import type { ModelBinding } from "./binding.ts";
+import type {
+  CanonicalMaterialiser,
+  Client,
+  Executor,
+  FallbackMaterialiser,
+  InteractionStrategy,
+  PlatformCapabilities,
+} from "./executor.ts";
+
+export type Settings = Readonly<Record<string, unknown>>;
+
+/** What a module named by `use:` exports by default. `role` says where a suite may use it. */
+export type Component<Role extends string, Input, Output> = Readonly<{
+  role: Role;
+  create: (input: Input) => Output;
+}>;
+
+type ForModel<M> = Readonly<{ modelContract: Contract<M> }>;
+
+type ForPlatform<P> = Readonly<{
+  platformContract: Contract<P>;
+  requiredInputModes?: readonly Id[];
+}>;
+
+type ReadOf<P> = P extends PlatformCapabilities<infer R, unknown> ? R : unknown;
+type RecoveryOf<P> =
+  P extends PlatformCapabilities<unknown, infer E> ? E : unknown;
+
+export type ClientComponent = Component<"client", Settings, Client>;
+
+export type ModelComponent<M = unknown> = Component<
+  "model",
+  Settings,
+  ModelBinding
+> &
+  ForModel<M>;
+
+export type ResolverCreateInput<M = unknown> = Readonly<{
+  model: M;
+  options: Settings;
+  select: Id;
+}>;
+
+export type ResolverComponent<M = unknown> = Component<
+  "resolver",
+  ResolverCreateInput<M>,
+  unknown
+> &
+  ForModel<M>;
+
+export type CheckProviderComponent<M = unknown> = Component<
+  "check-provider",
+  Settings,
+  unknown
+> &
+  ForModel<M> &
+  Readonly<{ checkKind: string }>;
+
+export type ObserverComponent<P = unknown> = Component<
+  "observer",
+  Settings,
+  unknown
+> &
+  ForPlatform<P> &
+  Readonly<{ checkKind: string }>;
+
+/** The intended route. */
+export type CanonicalMaterialiserComponent<P = unknown> = Component<
+  "canonical-materialiser",
+  Settings,
+  CanonicalMaterialiser<ReadOf<P>>
+> &
+  ForPlatform<P>;
+
+/** The route that works for now. */
+export type FallbackMaterialiserComponent<P = unknown> = Component<
+  "fallback-materialiser",
+  Settings,
+  FallbackMaterialiser<RecoveryOf<P>>
+> &
+  ForPlatform<P>;
+
+/** An observer of the executor's own platform, for the checks of this id. */
+export type BoundExecutorCheck = Readonly<{
+  id: string;
+  checkKind: string;
+  observer: unknown;
+}>;
+
+export type ExecutorCreateInput = Readonly<{
+  inputMode: Id;
+  options: Settings;
+  client: Client;
+  checks: readonly BoundExecutorCheck[];
+}>;
+
+export type ExecutorComponent<P = unknown> = Component<
+  "executor",
+  ExecutorCreateInput,
+  Executor<ReadOf<P>, RecoveryOf<P>>
+> &
+  Readonly<{
+    platformContract: Contract<P>;
+    supportedInputModes: readonly Id[];
+    /** Built-in strategy for input modes that have a route of their own without external materialisers. */
+    defaultStrategy?: (
+      inputMode: Id,
+    ) => InteractionStrategy<ReadOf<P>, RecoveryOf<P>> | undefined;
+  }>;

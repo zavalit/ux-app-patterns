@@ -75,7 +75,7 @@ No CI does this yet, and the commands above have not been tried on Windows.
 
 ## Test suite
 
-[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: [tests/mesh/registry.ts](../../tests/mesh/registry.ts) only maps component names to packages. A resolver finds the way through the Graph:
+[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: every `use:` names a module of a package in the `devDependencies` of [package.json](package.json). A resolver finds the way through the Graph:
 
 | Entries                                     | Resolver             | Where the way comes from |
 | ------------------------------------------- | -------------------- | ------------------------ |

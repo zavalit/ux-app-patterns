@@ -15,7 +15,6 @@ export type CliOptions = Readonly<{
   executors: readonly string[];
   inputModes: readonly string[];
   cases: readonly string[];
-  plugins: readonly string[];
 }>;
 
 export const USAGE = `Usage: mesh <suite.yaml> [options]
@@ -39,7 +38,6 @@ Options:
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
   --artifacts <dir>       Root directory for per-invocation diagnostic artifacts (default: .mesh/runs)
   --base-url <url>        Endpoint of the running application (sets BASE_URL for the suite)
-  --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
   -h, --help              Show this help message`;
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
@@ -61,7 +59,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       executor: { type: "string", multiple: true, default: [] },
       "input-mode": { type: "string", multiple: true, default: [] },
       case: { type: "string", multiple: true, default: [] },
-      plugins: { type: "string", multiple: true, default: [] },
     },
   });
 
@@ -78,7 +75,6 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       executors: [],
       inputModes: [],
       cases: [],
-      plugins: [],
     };
   }
 
@@ -105,6 +101,5 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     executors: values.executor,
     inputModes: values["input-mode"],
     cases: values.case,
-    plugins: values.plugins,
   };
 }

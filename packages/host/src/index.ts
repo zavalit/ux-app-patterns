@@ -6,7 +6,6 @@ export {
   type ExecutionScopeId,
   type LoadedSuite,
   type LoadSuiteOptions,
-  type Registry,
   type Run,
   type RunDescriptor,
   type RunId,

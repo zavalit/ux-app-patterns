@@ -2,7 +2,7 @@
 // The path says that a step returns, the page says where the user is, and `keys.ts` says which key does it.
 import type {
   CanonicalMaterialiser,
-  CanonicalMaterialiserPlugin,
+  CanonicalMaterialiserComponent,
   CanonicalOutcome,
   Locator,
 } from "@ux-app-patterns/execution-model";
@@ -67,20 +67,16 @@ export const shortcuts: CanonicalMaterialiser<PlaywrightReadPlatform> =
     },
   });
 
-export const shortcutsPlugin: CanonicalMaterialiserPlugin<PlaywrightPlatform> =
-  {
-    kind: "materialiser",
-    role: "canonical",
-    platformContract: playwrightContract,
-    requiredInputModes: ["keyboard"],
-    create(options) {
-      const unknown = Object.keys(options);
-      if (unknown.length)
-        throw new Error(
-          `Materialiser focus/shortcuts: unknown options ${unknown.join(", ")}`,
-        );
-      return shortcuts;
-    },
-  };
-
-export default shortcutsPlugin;
+export default {
+  role: "canonical-materialiser",
+  platformContract: playwrightContract,
+  requiredInputModes: ["keyboard"],
+  create(options) {
+    const unknown = Object.keys(options);
+    if (unknown.length)
+      throw new Error(
+        `Materialiser focus/shortcuts: unknown options ${unknown.join(", ")}`,
+      );
+    return shortcuts;
+  },
+} satisfies CanonicalMaterialiserComponent<PlaywrightPlatform>;
