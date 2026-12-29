@@ -25,9 +25,11 @@ function tsFilesOf(dir: string): string[] {
   return result;
 }
 
-test("the url client opens the configured address and refuses anything else", () => {
-  const urlOf = (options: Record<string, unknown>) =>
-    urlClient.create(options).urlOf();
+test("the url client opens the configured or the provided address and refuses anything else", () => {
+  const urlOf = (
+    options: Record<string, unknown>,
+    inputs: Record<string, unknown> = {},
+  ) => urlClient.create({ options, inputs }).urlOf();
   assert.equal(urlOf({ url: "http://localhost:1" }), "http://localhost:1/");
   assert.equal(
     urlOf({ url: "http://localhost:1", path: "variant/" }),
@@ -39,12 +41,45 @@ test("the url client opens the configured address and refuses anything else", ()
     () => urlOf({ url: "http://localhost:1", variant: "x" }),
     /unknown options variant/,
   );
+
+  assert.equal(
+    urlOf({ path: "variant/" }, { application: { url: "http://localhost:2" } }),
+    "http://localhost:2/variant/",
+  );
+  for (const application of [
+    undefined,
+    null,
+    "http://localhost:2",
+    ["http://localhost:2"],
+    {},
+    { url: "" },
+    { url: 2 },
+    { url: "localhost" },
+  ])
+    assert.throws(
+      () => urlOf({}, { application }),
+      /the input application must be a mapping with a valid url/,
+    );
+  assert.throws(
+    () => urlOf({}, { app: { url: "http://localhost:2" } }),
+    /unknown inputs app/,
+  );
+  assert.throws(
+    () =>
+      urlOf(
+        { url: "http://localhost:1" },
+        { application: { url: "http://localhost:2" } },
+      ),
+    /not both/,
+  );
 });
 
 test("the url client takes one value for each transition, a text or a resource", () => {
   const valuesOf = (transitionValues: unknown) =>
-    urlClient.create({ url: "http://localhost:1", transitionValues })
-      .transitionValues;
+    urlClient.create({
+      options: { url: "http://localhost:1", transitionValues },
+      inputs: {},
+    }).transitionValues;
   assert.deepEqual(
     valuesOf({ "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" }),
     { "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" },

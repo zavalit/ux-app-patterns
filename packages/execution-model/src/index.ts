@@ -66,8 +66,16 @@ export type {
   RelationshipMaterialisation,
   TakenStep,
 } from "./materialisation.ts";
+export {
+  finite,
+  type Inputs,
+  type Preparation,
+  type PreparationOutcome,
+  type PreparationRequest,
+} from "./preparation.ts";
 export type {
   BoundCheck,
+  BoundJourney,
   ExecutionOutcome,
   ExecutionStep,
   JourneyRunOptions,
@@ -81,12 +89,14 @@ export type {
   CanonicalMaterialiserComponent,
   CheckProviderComponent,
   ClientComponent,
+  ClientCreateInput,
   Component,
   ExecutorComponent,
   ExecutorCreateInput,
   FallbackMaterialiserComponent,
   ModelComponent,
   ObserverComponent,
+  PreparationComponent,
   ResolverComponent,
   ResolverCreateInput,
   Settings,

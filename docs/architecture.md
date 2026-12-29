@@ -98,8 +98,8 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| host | execution-model, runner, yaml | Component loading and composition, preflight, execution scopes, independent run operations, evidence publication and discovery |
-| cli | execution-model, host | Command interface, configuration, direct composition of the requested run operations, presentation |
+| host | execution-model, runner, yaml | Component loading and composition, preflight, nesting of preparations, execution scopes, independent run operations, evidence publication and discovery |
+| cli | execution-model, host | Command interface, configuration, direct composition of the requested run operations within what the suite prepares, presentation |
 
 Neither host nor CLI depends directly on model-ujg,
 executor-playwright, focus, or application-specific implementations.
@@ -115,6 +115,9 @@ There is no registry and no list of known components.
   refuses a component that does not state what it is compatible with.
 - The model binding is created once per suite and a client once per
   executor declaration. Everything else is created per journey.
+- A preparation and a client may declare inputs, each referring to an
+  earlier preparation. A client without inputs is created when the
+  suite is loaded, one with inputs once they are provided.
 - Domain contracts receive what a component creates, never the
   component itself. Only a resolver is created by the model binding,
   because it needs the loaded model.
@@ -161,6 +164,8 @@ tests/mesh contains dependency-boundary verification.
 | SessionResult | Semantic result and executor lifecycle information |
 | Evidence | Independently produced execution data |
 | Report | Derived interpretation of collected data |
+| Preparation | Operation that provides a value to what depends on it |
+| PreparationOutcome | How the lifetime of one preparation went |
 
 Condition remains inside model-ujg. Use normative
 ObservableCondition.collection rather than heuristic locator scans.
@@ -182,6 +187,10 @@ describes what happened during a particular execution.
 A prepared journey operates within an existing Session.
 
 The host composes the prepared journey with the executor's lifecycle.
+
+The model alone determines which cases a journey has. What a client
+enters is bound to a prepared journey afterwards, and refused before a
+session opens if the model cannot enter it.
 
 The model owns semantic realization. The strategy owns canonical
 derivation and recovery knowledge. The executor interprets physical
@@ -329,7 +338,9 @@ Validate applicable:
 - Check kinds.
 - Materialisation compatibility.
 
-Perform preflight before opening a session.
+Perform preflight before opening a session, and before performing any
+preparation. What depends on a provided value is validated as soon as
+the value is there, still before a session opens.
 
 Never silently omit a requirement or substitute an unrelated
 component to compensate for a configuration error.
@@ -351,7 +362,8 @@ capabilities.
 
 The endpoint that a client binds to is such a capability. Mesh neither
 starts, reconfigures nor stops what serves it, and an unavailable
-endpoint is an ordinary execution failure.
+endpoint is an ordinary execution failure. A suite that names a
+preparation leaves all of that to the preparation.
 
 Distinguish:
 
@@ -368,10 +380,37 @@ when cleanup or persistence fails.
 Semantic verification, operational completion, and evidence
 availability are distinct aspects of execution.
 
+### Preparations
+
+`prepare` lists operations that a suite performs before its journeys,
+in the declared order. There is no other order, and no dependency
+graph.
+
+A preparation provides its value for as long as the computation that
+depends on it runs: the later preparations and the journeys. One that
+only produces a value has nothing to release. The host does not tell
+the two apart.
+
+- The component owns its resource. It awaits its dependents within its
+  own lifetime and releases through the native mechanism of its tool.
+  The host holds no handles and collects no release callbacks.
+- The component returns its own outcome: it provided nothing, or it
+  provided a value and states what went wrong while releasing it.
+- A failure of the dependents is a value to the component, never an
+  error that it awaits, and never changes its outcome.
+- A component that throws instead of returning an outcome failed
+  unexpectedly. The host does not infer in which part, and does not
+  repair a component that ends before its dependents.
+- A component receives only the inputs it declares. They arrive
+  unchecked, and the component validates each of them.
+
+Nothing is performed to load or to list a suite.
+
 ## 8. Infrastructure and Service Composition
 
-This section defines constraints for future service capabilities,
-not a framework that must be implemented in advance.
+This section defines constraints for service capabilities, not a
+framework that must be implemented in advance. Such a capability is a
+preparation; generic packages know none of them.
 
 Compose responsibilities rather than infrastructure technologies.
 
@@ -490,7 +529,9 @@ operation fails.
 
 Recording an interruption must not hide the error that caused it.
 
-Do not automatically persist secrets or unrelated component settings.
+Do not automatically persist secrets, component settings, or what
+components are given and provide. A component publishes the data it
+selects, under a contract of its own.
 
 ### Consumers
 

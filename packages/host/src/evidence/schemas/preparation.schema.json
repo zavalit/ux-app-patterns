@@ -1,0 +1,36 @@
+{
+  "$id": "mesh/preparation/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PersistedPreparationIdentity",
+  "definitions": {
+    "PersistedPreparationIdentity": {
+      "type": "object",
+      "properties": {
+        "contract": { "type": "string", "const": "mesh/preparation/v1" },
+        "version": { "type": "number", "const": 1 },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "scope": { "$ref": "#/definitions/ExecutionScopeId" },
+        "preparation": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "use": { "type": "string", "minLength": 1 }
+          },
+          "required": ["id", "use"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contract",
+        "version",
+        "suiteExecution",
+        "scope",
+        "preparation"
+      ],
+      "additionalProperties": false,
+      "description": "Which preparation a scope is for, published when it is planned."
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 }
+  }
+}

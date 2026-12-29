@@ -43,19 +43,48 @@ function transitionValuesOf(
   );
 }
 
-const known = ["url", "path", "transitionValues"];
+function refuseUnknown(
+  what: string,
+  given: Readonly<Record<string, unknown>>,
+  known: readonly string[],
+): void {
+  const unknown = Object.keys(given).filter((name) => !known.includes(name));
+  if (unknown.length)
+    throw new Error(`url client: unknown ${what} ${unknown.join(", ")}`);
+}
 
-/** Opens `url`, or `path` relative to it. `transitionValues` say what is entered when a transition is taken. */
+/** Whatever a preparation provides as the application arrives unchecked. */
+function applicationUrl(application: unknown): string {
+  if (
+    !isMapping(application) ||
+    typeof application.url !== "string" ||
+    !URL.canParse(application.url)
+  )
+    throw new Error(
+      "url client: the input application must be a mapping with a valid url",
+    );
+  return application.url;
+}
+
+/**
+ * Opens an address, or `path` relative to it. The option `url` states the address, or the input
+ * `application` provides it. `transitionValues` say what is entered when a transition is taken.
+ */
 export default {
   role: "client",
-  create(options) {
-    const unknown = Object.keys(options).filter(
-      (name) => !known.includes(name),
-    );
-    if (unknown.length)
-      throw new Error(`url client: unknown options ${unknown.join(", ")}`);
-    const url = textOption(options, "url");
-    if (url === undefined) throw new Error("url client: url is required");
+  create({ options, inputs }) {
+    refuseUnknown("options", options, ["url", "path", "transitionValues"]);
+    refuseUnknown("inputs", inputs, ["application"]);
+    const provided = Object.hasOwn(inputs, "application");
+    if (provided && options.url !== undefined)
+      throw new Error(
+        "url client: takes the option url or the input application, not both",
+      );
+    const url = provided
+      ? applicationUrl(inputs.application)
+      : textOption(options, "url");
+    if (url === undefined)
+      throw new Error("url client: url is required, or the input application");
     const address = new URL(textOption(options, "path") ?? "", url).href;
     return {
       urlOf: () => address,

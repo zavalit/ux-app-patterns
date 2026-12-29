@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test from "node:test";
@@ -14,6 +21,8 @@ import {
   LIVE_EXECUTION_OUTCOME_CONTRACT,
   loadSuite,
   MATERIALISE_OUTCOME_CONTRACT,
+  PREPARATION_CONTRACT,
+  PREPARATION_OUTCOME_CONTRACT,
   readEvidenceCollection,
   readPersistedOutcome,
   REPLAY_OUTCOME_CONTRACT,
@@ -40,14 +49,23 @@ type StubNames = Partial<
   Record<"model" | "resolver" | "executor" | "client", string>
 >;
 
+/** What a suite prepares, and what its client has besides `use`. Written as JSON, which is YAML too. */
+type StubPreparation = Readonly<{
+  prepare?: readonly Readonly<Record<string, unknown>>[];
+  clientSettings?: Readonly<Record<string, unknown>>;
+}>;
+
 function stubSuiteFile({
   model = stub("model"),
   resolver = stub("resolver"),
   executor = stub("executor"),
   client = stub("client"),
-}: StubNames = {}): string {
+  prepare = [],
+  clientSettings = {},
+}: StubNames & StubPreparation = {}): string {
   return `
 kind: suite
+prepare: ${JSON.stringify(prepare)}
 model: { use: ${JSON.stringify(model)} }
 tests:
   t:
@@ -61,7 +79,7 @@ executors:
   web:
     use: ${JSON.stringify(executor)}
     inputMode: default
-    client: { use: ${JSON.stringify(client)} }
+    client: ${JSON.stringify({ use: client, ...clientSettings })}
 `;
 }
 
@@ -70,6 +88,24 @@ function stubSuite(
 ): Pick<LoadedSuite, "executionId" | "rootDir"> {
   return { executionId: "test-exec", rootDir };
 }
+
+/** Performs runs that are complete already, so there is nothing to prepare or to bind. */
+const performStubRuns = (
+  runs: readonly Run[],
+  {
+    suite,
+    ...options
+  }: Readonly<{
+    suite: ReturnType<typeof stubSuite>;
+    materialise: boolean;
+    replay: boolean;
+    outDir: string;
+  }>,
+) =>
+  performRuns(runs, {
+    ...options,
+    suite: { ...suite, preparations: [], bindRuns: () => runs },
+  });
 
 function stubScope(
   rootDir: string,
@@ -277,14 +313,14 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
   const originalLog = console.log;
   console.log = () => {};
   try {
-    await performRuns(
+    await performStubRuns(
       [run("undeclared", undefined, false), run("regular", "passed")],
       { ...options, suite: stubSuite(exec1Root) },
     );
     performed.length = 0;
     activeRoot = exec2Root;
     await assert.rejects(
-      performRuns(
+      performStubRuns(
         [
           {
             ...run("crash"),
@@ -420,7 +456,7 @@ test("a live run says when the canonical route failed and the fallback stepped i
     }),
   });
   try {
-    await performRuns(
+    await performStubRuns(
       [
         {
           id: "t--j",
@@ -515,7 +551,7 @@ test("replay evidence preserves path, failedStep, outcomes, and artifacts, also 
     for (const item of runs)
       writeFileSync(join(directory, artifactFileName(item)), "{}");
     await assert.rejects(
-      performRuns(runs, {
+      performStubRuns(runs, {
         materialise: false,
         replay: true,
         outDir: directory,
@@ -611,7 +647,7 @@ test("materialisation write failure preserves collected steps, artifacts, and li
   console.log = () => {};
   try {
     await assert.rejects(
-      performRuns(
+      performStubRuns(
         [
           {
             id: "t--j",
@@ -781,7 +817,7 @@ test("materialise and replay skips what was not written, and an interruption kee
   console.log = () => {};
   try {
     await assert.rejects(
-      performRuns(runs, {
+      performStubRuns(runs, {
         materialise: true,
         replay: true,
         outDir: join(directory, "documents"),
@@ -868,14 +904,15 @@ test("explicit artifactsDir still isolates invocations and unique runs underneat
     const invocations: string[] = [];
     for (let count = 0; count < 2; count++) {
       const suite = await loadSuite(suiteFile, { artifactsDir: artifactsRoot });
-      const { artifacts } = await suite.runs[0]!.execute();
+      const [run] = suite.bindRuns(suite.runs, new Map());
+      const { artifacts } = await run!.execute();
       assert.equal(artifacts.length, 1);
       const [invocation, runId, phase, ...file] = relative(
         artifactsRoot,
         artifacts[0]!.path,
       ).split("/");
       assert.equal(invocation, suite.executionId);
-      assert.equal(runId, suite.runs[0]!.id);
+      assert.equal(runId, run!.id);
       assert.equal(phase, "execute");
       assert.deepEqual(file, ["playwright-trace.zip"]);
       invocations.push(invocation!);
@@ -928,6 +965,278 @@ test("a suite is refused when a name leads to no module, to no component, to one
       { resolver },
       /Journey j: resolver .*resolver\.mjs states no contract id/,
     );
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+/** Runs a stub suite with `prepare`, and says what happened in which order, what was printed and what was published. */
+async function runPrepared(
+  directory: string,
+  { prepare = [], clientSettings = {} }: StubPreparation,
+  args: readonly string[] = [],
+) {
+  const log = join(directory, "log.txt");
+  const runsDir = join(directory, "runs");
+  for (const path of [log, runsDir])
+    rmSync(path, { recursive: true, force: true });
+  writeFileSync(
+    join(directory, "mesh.yaml"),
+    stubSuiteFile({
+      prepare: prepare.map((item) => {
+        const { id, inputs, ...options } = item;
+        return {
+          id,
+          use: stub("preparation"),
+          options: { name: id, log, ...options },
+          ...(inputs !== undefined && { inputs }),
+        };
+      }),
+      clientSettings: { options: { log }, ...clientSettings },
+    }),
+  );
+  const printed: string[] = [];
+  const originalLog = console.log;
+  console.log = (line: string) => printed.push(line);
+  let error: string | undefined;
+  try {
+    await runCli(["mesh.yaml", "--artifacts", runsDir, ...args], directory);
+  } catch (cause) {
+    error = (cause as Error).message;
+  } finally {
+    console.log = originalLog;
+  }
+  const [execution] = existsSync(runsDir) ? readdirSync(runsDir) : [];
+  return {
+    error,
+    printed,
+    events: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [],
+    executionDir: execution && join(runsDir, execution),
+  };
+}
+
+/** The lifecycle, and for each scope its availability and how what it is for ended. */
+function publishedIn(executionDir: string | undefined) {
+  const { execution, scopes } = readEvidenceCollection(executionDir!);
+  return {
+    lifecycle: execution.lifecycle,
+    scopes: scopes.map((scope) => {
+      assert.deepEqual(scope.unpublished, []);
+      const product = scope.products.find(({ contract }) =>
+        /-outcome\//.test(contract),
+      );
+      const outcome = product && readPersistedOutcome(scope, product);
+      return [
+        scope.id.replace(/--default--\w+/, ""),
+        scope.availability,
+        outcome?.contract === PREPARATION_OUTCOME_CONTRACT
+          ? outcome.outcome
+          : outcome?.session.kind,
+      ];
+    }),
+  };
+}
+
+const provided = { kind: "provided", releaseErrors: [] };
+const application = { application: { from: "application" } };
+
+test("a value is available while what depends on it runs, and only to what declares it", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  try {
+    const { error, events, executionDir } = await runPrepared(directory, {
+      prepare: [
+        { id: "source", provides: { revision: "r1", token: "t0p-secret" } },
+        { id: "unrelated", provides: "not for everyone" },
+        {
+          id: "application",
+          inputs: { from: { from: "source" } },
+          provides: { url: "http://application.test/" },
+        },
+      ],
+      clientSettings: { inputs: application },
+    });
+    assert.equal(error, undefined);
+    assert.deepEqual(events, [
+      "source given {}",
+      "unrelated given {}",
+      'application given {"from":{"revision":"r1","token":"t0p-secret"}}',
+      "opened http://application.test/",
+      "application released",
+      "unrelated released",
+      "source released",
+    ]);
+    assert.deepEqual(publishedIn(executionDir), {
+      lifecycle: "finished",
+      scopes: [
+        ["prepare/application", "complete", provided],
+        ["prepare/source", "complete", provided],
+        ["prepare/unrelated", "complete", provided],
+        ["t--j--web/execute", "complete", "completed"],
+      ],
+    });
+    // The evidence names each preparation, but holds nothing that one was given or has provided.
+    const files = readdirSync(executionDir!, { recursive: true })
+      .map((name) => join(executionDir!, String(name)))
+      .filter((path) => path.endsWith(".json"))
+      .map((path) => readFileSync(path, "utf8"));
+    assert.equal(
+      files.filter((text) =>
+        text.includes(`"contract": "${PREPARATION_CONTRACT}"`),
+      ).length,
+      3,
+    );
+    for (const text of files)
+      assert.doesNotMatch(
+        text,
+        /t0p-secret|r1"|not for everyone|application\.test/,
+      );
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("a preparation answers only for itself, not for one that follows or for the client", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const prepared = (application: object) => ({
+    prepare: [{ id: "source" }, { id: "application", ...application }],
+    clientSettings: {
+      inputs: { application: { from: "application" } },
+    },
+  });
+  const url = "http://application.test/";
+  try {
+    const refused = await runPrepared(
+      directory,
+      prepared({ fails: "providing" }),
+    );
+    assert.equal(
+      refused.error,
+      "Preparations failed:\n  application provided nothing: no capacity",
+    );
+    assert.deepEqual(refused.events, [
+      "source given {}",
+      "application given {}",
+      "source released",
+    ]);
+    assert.deepEqual(publishedIn(refused.executionDir), {
+      lifecycle: "interrupted",
+      scopes: [
+        [
+          "prepare/application",
+          "complete",
+          {
+            kind: "not-provided",
+            error: { name: "Error", message: "no capacity" },
+          },
+        ],
+        ["prepare/source", "complete", provided],
+      ],
+    });
+
+    const thrown = await runPrepared(
+      directory,
+      prepared({ fails: "unexpectedly" }),
+    );
+    assert.equal(
+      thrown.error,
+      "Preparations failed:\n  application ended unexpectedly: lost connection",
+    );
+    assert.deepEqual(publishedIn(thrown.executionDir), {
+      lifecycle: "interrupted",
+      scopes: [
+        ["prepare/application", "interrupted", undefined],
+        ["prepare/source", "complete", provided],
+      ],
+    });
+
+    const unusable = await runPrepared(directory, prepared({ provides: {} }));
+    assert.equal(unusable.error, "the application has no url");
+    assert.deepEqual(unusable.events, [
+      "source given {}",
+      "application given {}",
+      "application released",
+      "source released",
+    ]);
+    assert.deepEqual(publishedIn(unusable.executionDir), {
+      lifecycle: "interrupted",
+      scopes: [
+        ["prepare/application", "complete", provided],
+        ["prepare/source", "complete", provided],
+      ],
+    });
+
+    const unreleased = await runPrepared(
+      directory,
+      prepared({ provides: { url }, fails: "releasing" }),
+    );
+    assert.equal(
+      unreleased.error,
+      "Preparations failed:\n  application was not released: still there",
+    );
+    assert.deepEqual(publishedIn(unreleased.executionDir), {
+      lifecycle: "finished",
+      scopes: [
+        [
+          "prepare/application",
+          "complete",
+          {
+            kind: "provided",
+            releaseErrors: [{ name: "Error", message: "still there" }],
+          },
+        ],
+        ["prepare/source", "complete", provided],
+        ["t--j--web/execute", "complete", "completed"],
+      ],
+    });
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("nothing is prepared to list the runs, or when a reference leads nowhere", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const refusals: readonly (readonly [StubPreparation, RegExp])[] = [
+    [
+      { clientSettings: { inputs: application } },
+      /client\.inputs\.application refers to application, which no earlier preparation provides/,
+    ],
+    [
+      {
+        prepare: [
+          { id: "early", inputs: { x: { from: "late" } } },
+          { id: "late" },
+        ],
+      },
+      /prepare\[0\]\.inputs\.x refers to late, which no earlier/,
+    ],
+    [
+      { prepare: [{ id: "self", inputs: { x: { from: "self" } } }] },
+      /prepare\[0\]\.inputs\.x refers to self, which no earlier/,
+    ],
+    [{ prepare: [{ id: "a" }, { id: "A" }] }, /Duplicate preparation A/],
+    [{ prepare: [{ id: "../a" }] }, /Preparation id \.\.\/a may only contain/],
+  ];
+  try {
+    const { error, printed, events, executionDir } = await runPrepared(
+      directory,
+      {
+        prepare: [{ id: "application" }],
+        clientSettings: { inputs: application },
+      },
+      ["--list"],
+    );
+    assert.deepEqual(
+      [error, printed, events, executionDir],
+      [undefined, ["t / j (web · default)"], [], undefined],
+    );
+    for (const [prepared, message] of refusals) {
+      const { error, events, executionDir } = await runPrepared(
+        directory,
+        prepared,
+      );
+      assert.match(error ?? "", message);
+      assert.deepEqual([events, executionDir], [[], undefined]);
+    }
   } finally {
     rmSync(directory, { recursive: true });
   }

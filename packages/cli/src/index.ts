@@ -19,10 +19,13 @@ import {
   planRun,
   replayRun,
   skipScope,
+  withPreparations,
   writtenMaterialisationPath,
-  type EvidenceSuiteTarget,
+  type LoadedSuite,
   type MaterialiseResult,
+  type PreparationError,
   type Run,
+  type RunIdentity,
   type SessionAttempt,
 } from "@ux-app-patterns/host";
 import { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
@@ -42,12 +45,12 @@ export function artifactFileName(
 }
 
 export function filterRuns(
-  runs: readonly Run[],
+  runs: readonly RunIdentity[],
   options: Pick<
     CliOptions,
     "tests" | "journeys" | "executors" | "inputModes" | "cases"
   >,
-): readonly Run[] {
+): readonly RunIdentity[] {
   return runs.filter((run) => {
     if (options.tests.length && !options.tests.includes(run.test)) return false;
     if (options.journeys.length && !options.journeys.includes(run.journey))
@@ -69,7 +72,7 @@ export function filterRuns(
   });
 }
 
-function formatRunHeader(run: Run): string {
+function formatRunHeader(run: RunIdentity): string {
   const suffix = run.caseId ? ` [${run.caseId}]` : "";
   return `${run.test} / ${run.journey} (${run.executor} · ${run.inputMode})${suffix}`;
 }
@@ -79,7 +82,10 @@ function formatCheck(check: CheckResult): string {
 }
 
 type PerformOptions = Readonly<{
-  suite: EvidenceSuiteTarget;
+  suite: Pick<
+    LoadedSuite,
+    "executionId" | "rootDir" | "preparations" | "bindRuns"
+  >;
   materialise: boolean;
   replay: boolean;
   outDir: string;
@@ -390,9 +396,29 @@ const listed = (title: string, lines: readonly string[]): readonly string[] =>
     ? [`${title}:\n${lines.map((line) => `  ${line}`).join("\n")}`]
     : [];
 
-/** Performs the requested operations for every run and rejects if any of them had a problem. */
+function formatPreparationError({
+  id,
+  kind,
+  error: { message },
+}: PreparationError): string {
+  switch (kind) {
+    case "not-provided":
+      return `${id} provided nothing: ${message}`;
+    case "release":
+      return `${id} was not released: ${message}`;
+    case "unexpected":
+      return `${id} ended unexpectedly: ${message}`;
+    default:
+      return assertNever(kind, "Unexpected preparation error");
+  }
+}
+
+/**
+ * Performs the requested operations for every run, while what the suite prepares is available.
+ * Rejects if a run or a preparation had a problem.
+ */
 export async function performRuns(
-  runs: readonly Run[],
+  runs: readonly RunIdentity[],
   { suite, materialise, replay, outDir }: PerformOptions,
 ): Promise<void> {
   const perform = materialise
@@ -404,22 +430,44 @@ export async function performRuns(
       : performLive;
 
   beginExecution(suite);
-  const { outputs, failure } = await perform(runs, outDir);
+  if (suite.preparations.length)
+    console.log(
+      `Preparing ${suite.preparations.map(({ id }) => id).join(", ")}`,
+    );
+  const { dependents, preparationErrors, evidenceErrors } =
+    await withPreparations(suite, async (provided) =>
+      perform(suite.bindRuns(runs, provided), outDir),
+    );
+  const { outputs, failure } =
+    dependents.kind === "returned"
+      ? dependents.result
+      : {
+          outputs: [],
+          failure: dependents.kind === "failed" ? dependents.error : undefined,
+        };
   const unfinished = finishExecution(
     suite,
-    failure ? "interrupted" : "finished",
+    dependents.kind === "returned" && !failure ? "finished" : "interrupted",
   );
   console.log(`\nEvidence: ${suite.rootDir}`);
 
   const problems = outputs.flatMap(({ problem }) => problem ?? []);
-  const errors = [...outputs.flatMap((output) => output.errors), ...unfinished];
+  const errors = [
+    ...outputs.flatMap((output) => output.errors),
+    ...evidenceErrors,
+    ...unfinished,
+  ];
   const report = [
     ...listed(`\n${problems.length} of ${runs.length} runs failed`, problems),
     ...(failure ? [failure.message] : []),
+    ...listed(
+      "Preparations failed",
+      preparationErrors.map(formatPreparationError),
+    ),
     ...listed("Evidence persistence failed", errors),
   ];
-  if (report.length)
-    throw new Error(report.join("\n"), failure && { cause: failure });
+  const cause = failure ?? preparationErrors[0]?.error;
+  if (report.length) throw new Error(report.join("\n"), cause && { cause });
 }
 
 export async function runCli(

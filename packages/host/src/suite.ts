@@ -16,6 +16,7 @@ import type {
   FallbackMaterialiser,
   FallbackMaterialiserComponent,
   Id,
+  Inputs,
   InteractionStrategy,
   JourneyRunOptions,
   Materialisation,
@@ -23,6 +24,8 @@ import type {
   MaterialiseOutcome,
   ModelComponent,
   ObserverComponent,
+  Preparation,
+  PreparationComponent,
   ResolverComponent,
   SessionResult,
   Settings,
@@ -65,6 +68,21 @@ function requireInputMode(
       `${what} requires inputMode ${required.join(" or ")}, got ${inputMode}`,
     );
 }
+
+/** Which preparation provides each input of a component, by the name of the input. */
+export type References = Readonly<Record<string, string>>;
+
+/** What preparations have provided so far, by their id. */
+export type Provided = ReadonlyMap<string, unknown>;
+
+/** The inputs a component declares, and nothing else that was provided. */
+export const inputsFrom = (
+  references: References,
+  provided: Provided,
+): Inputs =>
+  Object.fromEntries(
+    Object.entries(references).map(([name, id]) => [name, provided.get(id)]),
+  );
 
 /** Reads one YAML mapping. Every key must be consumed so misspelled keys fail closed. */
 class Section {
@@ -126,6 +144,23 @@ class Section {
     };
   }
 
+  /** Reads `inputs: { name: { from: id } }`, where `earlier` are the ids it may refer to. */
+  references(earlier: readonly string[]): References {
+    return Object.fromEntries(
+      this.section("inputs")
+        .sections()
+        .map(([name, input]) => {
+          const from = input.text("from");
+          input.end();
+          if (!earlier.includes(from))
+            throw new Error(
+              `${this.label}.inputs.${name} refers to ${from}, which no earlier preparation provides`,
+            );
+          return [name, from];
+        }),
+    );
+  }
+
   end(): void {
     const [unknown] = this.rest.keys();
     if (unknown !== undefined)
@@ -154,11 +189,11 @@ const interpolate = (text: string) =>
     },
   );
 
-/** Only the client is created here. The executor and its observers are created for each journey. */
+/** Loaded and checked. The executor and its observers are created for each journey, the client once. */
 type ConfiguredExecutor = Loaded<ExecutorComponent> &
   Readonly<{
     inputMode: Id;
-    client: Client;
+    client: Loaded<ClientComponent> & Readonly<{ inputs: References }>;
     observers: Readonly<Record<string, Loaded<ObserverComponent>>>;
   }>;
 
@@ -188,9 +223,12 @@ export type RunDescriptor = Readonly<{
   checks: readonly string[];
 }>;
 
-export type Run = RunDescriptor &
+/** What the suite and its model alone say about a run. */
+export type RunIdentity = RunDescriptor & Readonly<{ id: RunId }>;
+
+/** A run whose client is known, so that it can be performed. */
+export type Run = RunIdentity &
   Readonly<{
-    id: RunId;
     suiteExecution: SuiteExecutionId;
     allocateScope(
       phase: ExecutionPhase,
@@ -208,10 +246,32 @@ export type Run = RunDescriptor &
     ): Promise<SessionResult<MaterialisationOutcome>>;
   }>;
 
+/** One entry of `prepare`, not yet performed. */
+export type ConfiguredPreparation = Readonly<{
+  id: string;
+  use: string;
+  inputs: References;
+  prepare: Preparation;
+}>;
+
 export type LoadedSuite = Readonly<{
   executionId: SuiteExecutionId;
   rootDir: string;
-  runs: readonly Run[];
+  /** In the order in which they are performed. */
+  preparations: readonly ConfiguredPreparation[];
+  runs: readonly RunIdentity[];
+  /** Gives the selected runs their clients. Throws when a client or the model refuses a value. */
+  bindRuns(
+    selected: readonly RunIdentity[],
+    provided: Provided,
+  ): readonly Run[];
+}>;
+
+/** The runs of one journey, which share an executor. */
+type ConfiguredJourney = Readonly<{
+  executor: string;
+  runs: readonly RunIdentity[];
+  bind(client: Client): readonly Run[];
 }>;
 
 export type LoadSuiteOptions = Readonly<{
@@ -236,10 +296,36 @@ function runSlugOf(
   return parts.map(sanitizePathSegment).join("--");
 }
 
+async function configurePreparations(
+  sections: readonly Section[],
+  suiteFile: string,
+): Promise<readonly ConfiguredPreparation[]> {
+  const preparations: ConfiguredPreparation[] = [];
+  for (const section of sections) {
+    const id = section.text("id");
+    // It names a directory, which not every file system tells apart by case.
+    if (!/^\w[\w.-]*$/.test(id))
+      throw new Error(
+        `Preparation id ${id} may only contain letters, digits, "_", "-" and ".", and not start with "-" or "."`,
+      );
+    const earlier = preparations.map((preparation) => preparation.id);
+    if (earlier.some((other) => other.toLowerCase() === id.toLowerCase()))
+      throw new Error(`Duplicate preparation ${id}`);
+    const inputs = section.references(earlier);
+    const ref = section.component();
+    section.end();
+    const { use, options, component } =
+      await loadComponent<PreparationComponent>(suiteFile, ref, "preparation");
+    preparations.push({ id, use, inputs, prepare: component.create(options) });
+  }
+  return preparations;
+}
+
 async function configureExecutor(
   name: string,
   section: Section,
   suiteFile: string,
+  preparationIds: readonly string[],
 ): Promise<ConfiguredExecutor> {
   const executor = await loadComponent<ExecutorComponent>(
     suiteFile,
@@ -259,6 +345,7 @@ async function configureExecutor(
 
   const clientSection = section.section("client");
   const clientRef = clientSection.component();
+  const inputs = clientSection.references(preparationIds);
   clientSection.end();
   const client = await loadComponent<ClientComponent>(
     suiteFile,
@@ -294,7 +381,7 @@ async function configureExecutor(
   return {
     ...executor,
     inputMode,
-    client: client.component.create(client.options),
+    client: { ...client, inputs },
     observers,
   };
 }
@@ -366,7 +453,10 @@ export function composeStrategy<R, E>(
   };
 }
 
-/** Everything `file` configures, composed and preflight-checked before opening any session. */
+/**
+ * Everything `file` configures, composed and preflight-checked. Performs none of it: only what
+ * waits for a preparation is left for `bindRuns`.
+ */
 export async function loadSuite(
   file: string,
   options?: LoadSuiteOptions,
@@ -398,11 +488,22 @@ export async function loadSuite(
   requireStated(`Model ${model.use}`, "contract id", modelContract?.id);
   const modelBinding = model.component.create(model.options);
 
+  const preparations = await configurePreparations(
+    suite.list("prepare"),
+    suiteFile,
+  );
+  const preparationIds = preparations.map(({ id }) => id);
+
   const executors: Record<string, ConfiguredExecutor> = {};
   for (const [name, item] of suite.section("executors").sections())
-    executors[name] = await configureExecutor(name, item, suiteFile);
+    executors[name] = await configureExecutor(
+      name,
+      item,
+      suiteFile,
+      preparationIds,
+    );
 
-  const runs: Run[] = [];
+  const configuredJourneys: ConfiguredJourney[] = [];
   for (const [test, testSection] of suite.section("tests").sections()) {
     const journeys = testSection.list("journeys");
     if (!journeys.length)
@@ -535,16 +636,13 @@ export async function loadSuite(
 
       journeySection.end();
 
-      const executor = configuredExecutor.component.create({
-        inputMode: configuredExecutor.inputMode,
-        options: configuredExecutor.options,
-        client: configuredExecutor.client,
-        checks: checks.map(({ id, observer: { component, options } }) => ({
+      const boundChecks = checks.map(
+        ({ id, observer: { component, options } }) => ({
           id,
           checkKind: component.checkKind,
           observer: component.create(options),
-        })),
-      });
+        }),
+      );
 
       const strategy =
         canonical.length || fallback
@@ -568,7 +666,6 @@ export async function loadSuite(
           `Journey ${journeyId}: inputMode ${configuredExecutor.inputMode} has no route of its own, so it needs a canonical materialiser`,
         );
 
-      const { transitionValues } = configuredExecutor.client;
       const prepared = modelBinding.prepare({
         source,
         select,
@@ -584,10 +681,9 @@ export async function loadSuite(
         })),
         strategy,
         continuation: authorizeContinuation,
-        ...(transitionValues && { transitionValues }),
       });
 
-      for (const item of prepared) {
+      const identified = prepared.map((item) => {
         const meta = {
           test,
           journey: journeyId,
@@ -595,75 +691,147 @@ export async function loadSuite(
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
         };
-        const runId = allocateRunId(meta);
-        const runRoot = resolvePath(invocationRoot, runId);
-        const phaseCounts = new Map<ExecutionPhase, number>();
-        const allocateScope = (
-          phase: ExecutionPhase,
-          override?: ArtifactDirectory,
-        ): ExecutionScope => {
-          const count = (phaseCounts.get(phase) ?? 0) + 1;
-          phaseCounts.set(phase, count);
-          const dirName = count === 1 ? phase : `${phase}-${count}`;
-          const directory: ArtifactDirectory = override ?? {
-            path: resolvePath(runRoot, dirName),
-          };
-          return Object.freeze({
-            id: `${runId}/${dirName}`,
-            suiteExecution: executionId,
-            runId,
-            phase,
-            directory: Object.freeze({ path: directory.path }),
-          });
-        };
-        const resolveRunOptions = (
-          phase: ExecutionPhase,
-          override?: JourneyRunOptions,
-        ): JourneyRunOptions =>
-          override?.artifacts
-            ? override
-            : { artifacts: allocateScope(phase).directory };
-        runs.push({
-          id: runId,
-          suiteExecution: executionId,
+        const run: RunIdentity = {
+          id: allocateRunId(meta),
           ...meta,
           checks: checks.map(({ id }) => id),
-          allocateScope,
-          execute: (runOptions) =>
-            executor.withSession(
-              item.entry,
-              (session) => item.execute(session),
-              {
-                ...(item.trackTargets
-                  ? { trackTargets: item.trackTargets }
-                  : {}),
-                ...resolveRunOptions("execute", runOptions),
-              },
-            ),
-          materialise: (runOptions) =>
-            executor.withSession(
-              item.entry,
-              (session) => item.materialise(session),
-              resolveRunOptions("materialise", runOptions),
-            ),
-          verify: (materialisation, runOptions) => {
-            if (materialisation.entry !== item.entry)
-              throw new Error("Materialisation has a different entry");
-            return executeMaterialisation(
-              executor,
-              materialisation,
-              resolveRunOptions("replay", runOptions),
-            );
-          },
+        };
+        return { item, run };
+      });
+
+      const bind = (client: Client): readonly Run[] => {
+        const executor = configuredExecutor.component.create({
+          inputMode: configuredExecutor.inputMode,
+          options: configuredExecutor.options,
+          client,
+          checks: boundChecks,
         });
-      }
+        return identified.map(({ item, run }) => {
+          const bound = item.bind(client.transitionValues ?? {});
+          const runId = run.id;
+          const runRoot = resolvePath(invocationRoot, runId);
+          const phaseCounts = new Map<ExecutionPhase, number>();
+          const allocateScope = (
+            phase: ExecutionPhase,
+            override?: ArtifactDirectory,
+          ): ExecutionScope => {
+            const count = (phaseCounts.get(phase) ?? 0) + 1;
+            phaseCounts.set(phase, count);
+            const dirName = count === 1 ? phase : `${phase}-${count}`;
+            const directory: ArtifactDirectory = override ?? {
+              path: resolvePath(runRoot, dirName),
+            };
+            return Object.freeze({
+              id: `${runId}/${dirName}`,
+              suiteExecution: executionId,
+              runId,
+              phase,
+              directory: Object.freeze({ path: directory.path }),
+            });
+          };
+          const resolveRunOptions = (
+            phase: ExecutionPhase,
+            override?: JourneyRunOptions,
+          ): JourneyRunOptions =>
+            override?.artifacts
+              ? override
+              : { artifacts: allocateScope(phase).directory };
+          return {
+            ...run,
+            suiteExecution: executionId,
+            allocateScope,
+            execute: (runOptions) =>
+              executor.withSession(
+                item.entry,
+                (session) => bound.execute(session),
+                {
+                  ...(item.trackTargets
+                    ? { trackTargets: item.trackTargets }
+                    : {}),
+                  ...resolveRunOptions("execute", runOptions),
+                },
+              ),
+            materialise: (runOptions) =>
+              executor.withSession(
+                item.entry,
+                (session) => bound.materialise(session),
+                resolveRunOptions("materialise", runOptions),
+              ),
+            verify: (materialisation, runOptions) => {
+              if (materialisation.entry !== item.entry)
+                throw new Error("Materialisation has a different entry");
+              return executeMaterialisation(
+                executor,
+                materialisation,
+                resolveRunOptions("replay", runOptions),
+              );
+            },
+          };
+        });
+      };
+      configuredJourneys.push({
+        executor: executorName,
+        runs: identified.map(({ run }) => run),
+        bind,
+      });
     }
     testSection.end();
   }
   suite.end();
+
+  /** Creates one client for each of `names` and binds what `journeys` they have. */
+  const bindTo = (
+    names: readonly string[],
+    journeys: readonly ConfiguredJourney[],
+    provided: Provided,
+  ): readonly Run[] => {
+    const clients = new Map(
+      names.map((name) => {
+        const { component, options, inputs } = executors[name]!.client;
+        return [
+          name,
+          component.create({ options, inputs: inputsFrom(inputs, provided) }),
+        ];
+      }),
+    );
+    return journeys.flatMap(({ executor, bind }) => {
+      const client = clients.get(executor);
+      return client ? bind(client) : [];
+    });
+  };
+  const waiting = Object.keys(executors).filter(
+    (name) => Object.keys(executors[name]!.client.inputs).length,
+  );
+  // What waits for no preparation is refused here, before anything is performed.
+  const ready = bindTo(
+    Object.keys(executors).filter((name) => !waiting.includes(name)),
+    configuredJourneys,
+    new Map(),
+  );
+
   return {
     executionId,
     rootDir: invocationRoot,
-    runs,
+    preparations,
+    runs: configuredJourneys.flatMap(({ runs }) => runs),
+    bindRuns(selected, provided) {
+      const ids = new Set(selected.map(({ id }) => id));
+      const journeys = configuredJourneys.filter(({ runs }) =>
+        runs.some(({ id }) => ids.has(id)),
+      );
+      const late = bindTo(
+        waiting.filter((name) =>
+          journeys.some(({ executor }) => executor === name),
+        ),
+        journeys,
+        provided,
+      );
+      const bound = new Map([...ready, ...late].map((run) => [run.id, run]));
+      return selected.map(({ id }) => {
+        const run = bound.get(id);
+        if (!run) throw new Error(`Run ${id} is not one of this suite`);
+        return run;
+      });
+    },
   };
 }

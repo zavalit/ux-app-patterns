@@ -116,10 +116,8 @@ function createUjgModelBinding(): ModelBinding {
       checks,
       strategy,
       continuation,
-      transitionValues = {},
     }) {
       const model = loadModel(source);
-      const inputs = inputsOf(model, transitionValues);
       const entry = defaultEntryOf(model, select);
       const resolver = createResolver(model) as UjgResolverOutput;
       const cases: readonly { caseId?: string; create(): Resolver }[] =
@@ -131,14 +129,6 @@ function createUjgModelBinding(): ModelBinding {
         provider: provider as CheckProvider,
       }));
 
-      const experienceFor = (session: Session) => ({
-        model,
-        session,
-        ...(strategy ? { strategy } : {}),
-        inputs,
-        ...(continuation ? { continuation } : {}),
-      });
-
       return cases.map(({ caseId, create }): PreparedJourney => {
         // Validate resolver creation upfront during preflight.
         create();
@@ -148,94 +138,115 @@ function createUjgModelBinding(): ModelBinding {
           ...(boundChecks.length
             ? { trackTargets: { kind: "all" as const } }
             : {}),
-          execute: async (session): Promise<ExecutionOutcome> => {
-            const steps: ExecutionStep[] = [];
-            let currentStep: Step | undefined;
-            try {
-              const experience = experienceFor(session);
-              const { frame } = await open(experience, select);
-              const realizedSteps: Step[] = [];
-              const checkCounts = new Map<string, number>();
-              const stream = resolve(experience, create(), frame);
-              for (;;) {
-                const next = await stream.next();
-                if (next.done)
-                  return { kind: "completed", steps, summary: next.value };
-                const step = next.value;
-                currentStep = step;
-                realizedSteps.push(step);
-                const stepResults: CheckResult[] = [];
-                for (const { id, provider } of boundChecks) {
-                  const proposed = provider.checks(realizedSteps, model);
-                  for (const proposal of proposed) {
-                    if (proposal.atStep !== step.stepIndex) continue;
-                    const declared = nextDeclaredCheck(
-                      checkCounts,
-                      id,
-                      proposal,
-                    );
-                    if (!session.verifyCheck)
-                      throw new Error(
-                        `No observer available to verify check ${declared.id} (${declared.kind})`,
-                      );
-                    stepResults.push(await session.verifyCheck(declared));
+          bind: (transitionValues) => {
+            const inputs = inputsOf(model, transitionValues);
+            const experienceFor = (session: Session) => ({
+              model,
+              session,
+              ...(strategy ? { strategy } : {}),
+              inputs,
+              ...(continuation ? { continuation } : {}),
+            });
+            return {
+              execute: async (session): Promise<ExecutionOutcome> => {
+                const steps: ExecutionStep[] = [];
+                let currentStep: Step | undefined;
+                try {
+                  const experience = experienceFor(session);
+                  const { frame } = await open(experience, select);
+                  const realizedSteps: Step[] = [];
+                  const checkCounts = new Map<string, number>();
+                  const stream = resolve(experience, create(), frame);
+                  for (;;) {
+                    const next = await stream.next();
+                    if (next.done)
+                      return { kind: "completed", steps, summary: next.value };
+                    const step = next.value;
+                    currentStep = step;
+                    realizedSteps.push(step);
+                    const stepResults: CheckResult[] = [];
+                    for (const { id, provider } of boundChecks) {
+                      const proposed = provider.checks(realizedSteps, model);
+                      for (const proposal of proposed) {
+                        if (proposal.atStep !== step.stepIndex) continue;
+                        const declared = nextDeclaredCheck(
+                          checkCounts,
+                          id,
+                          proposal,
+                        );
+                        if (!session.verifyCheck)
+                          throw new Error(
+                            `No observer available to verify check ${declared.id} (${declared.kind})`,
+                          );
+                        stepResults.push(await session.verifyCheck(declared));
+                      }
+                    }
+                    steps.push(asExecutionStep(step, stepResults));
+                    currentStep = undefined;
                   }
+                } catch (cause) {
+                  const failedStep = failedStepOf(cause, currentStep);
+                  return {
+                    kind: "failed",
+                    steps,
+                    ...(failedStep ? { failedStep } : {}),
+                    error: asError(cause),
+                  };
                 }
-                steps.push(asExecutionStep(step, stepResults));
-                currentStep = undefined;
-              }
-            } catch (cause) {
-              const failedStep = failedStepOf(cause, currentStep);
-              return {
-                kind: "failed",
-                steps,
-                ...(failedStep ? { failedStep } : {}),
-                error: asError(cause),
-              };
-            }
-          },
-          materialise: async (session): Promise<MaterialiseOutcome> => {
-            const steps: ExecutionStep[] = [];
-            try {
-              const experience = experienceFor(session);
-              const { frame, expectations: opening } = await open(
-                experience,
-                select,
-              );
-              const realizedSteps: Step[] = [];
-              for await (const step of resolve(experience, create(), frame)) {
-                realizedSteps.push(step);
-                steps.push(asExecutionStep(step));
-              }
-              const declaredChecks: DeclaredCheck[] = [];
-              const checkCounts = new Map<string, number>();
-              for (const { id, provider } of boundChecks) {
-                for (const proposal of provider.checks(realizedSteps, model)) {
-                  declaredChecks.push(
-                    nextDeclaredCheck(checkCounts, id, proposal),
+              },
+              materialise: async (session): Promise<MaterialiseOutcome> => {
+                const steps: ExecutionStep[] = [];
+                try {
+                  const experience = experienceFor(session);
+                  const { frame, expectations: opening } = await open(
+                    experience,
+                    select,
                   );
+                  const realizedSteps: Step[] = [];
+                  for await (const step of resolve(
+                    experience,
+                    create(),
+                    frame,
+                  )) {
+                    realizedSteps.push(step);
+                    steps.push(asExecutionStep(step));
+                  }
+                  const declaredChecks: DeclaredCheck[] = [];
+                  const checkCounts = new Map<string, number>();
+                  for (const { id, provider } of boundChecks) {
+                    for (const proposal of provider.checks(
+                      realizedSteps,
+                      model,
+                    )) {
+                      declaredChecks.push(
+                        nextDeclaredCheck(checkCounts, id, proposal),
+                      );
+                    }
+                  }
+                  const materialisation: Materialisation = {
+                    version: 4,
+                    entry,
+                    inputMode: session.inputMode,
+                    opening,
+                    relationships: realizedSteps.map(
+                      (step) => step.materialisation,
+                    ),
+                    ...(declaredChecks.length
+                      ? { checks: declaredChecks }
+                      : {}),
+                  };
+                  return { kind: "completed", steps, materialisation };
+                } catch (cause) {
+                  const failedStep = failedStepOf(cause);
+                  return {
+                    kind: "failed",
+                    steps,
+                    ...(failedStep ? { failedStep } : {}),
+                    error: asError(cause),
+                  };
                 }
-              }
-              const materialisation: Materialisation = {
-                version: 4,
-                entry,
-                inputMode: session.inputMode,
-                opening,
-                relationships: realizedSteps.map(
-                  (step) => step.materialisation,
-                ),
-                ...(declaredChecks.length ? { checks: declaredChecks } : {}),
-              };
-              return { kind: "completed", steps, materialisation };
-            } catch (cause) {
-              const failedStep = failedStepOf(cause);
-              return {
-                kind: "failed",
-                steps,
-                ...(failedStep ? { failedStep } : {}),
-                error: asError(cause),
-              };
-            }
+              },
+            };
           },
         };
       });

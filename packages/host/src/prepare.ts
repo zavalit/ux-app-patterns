@@ -1,0 +1,152 @@
+// Performs what a suite prepares. Every component owns its lifetime; this nests one in the other,
+// in the declared order, and publishes how each of them went.
+import { resolve as resolvePath } from "node:path";
+import { assertNever } from "@ux-app-patterns/execution-model";
+import { asError, errorMessage } from "./errors.ts";
+import {
+  planScope,
+  preparationContract,
+  preparationOutcomeContract,
+  publishJson,
+  toPreparationIdentity,
+  toPreparationOutcome,
+  withEvidence,
+  type EvidenceScope,
+  type EvidenceSuiteTarget,
+} from "./evidence/index.ts";
+import {
+  inputsFrom,
+  type ConfiguredPreparation,
+  type LoadedSuite,
+  type Provided,
+} from "./suite.ts";
+
+/** What became of the computation that depends on the preparations. */
+export type Dependents<R> =
+  | Readonly<{ kind: "returned"; result: R }>
+  | Readonly<{ kind: "failed"; error: Error }>
+  /** A preparation returned no result of theirs. Its own error says why. */
+  | Readonly<{ kind: "no-result" }>;
+
+/** An error of one preparation itself, never of what depends on it. */
+export type PreparationError = Readonly<{
+  id: string;
+  /** `unexpected`: it threw instead of returning an outcome, so it is not known in which part it failed. */
+  kind: "not-provided" | "release" | "unexpected";
+  error: Error;
+}>;
+
+export type Composition<R> = Readonly<{
+  dependents: Dependents<R>;
+  preparationErrors: readonly PreparationError[];
+  evidenceErrors: readonly string[];
+}>;
+
+type PlannedPreparation = ConfiguredPreparation &
+  Readonly<{ scope: EvidenceScope }>;
+
+function planPreparation(
+  { executionId, rootDir }: EvidenceSuiteTarget,
+  preparation: ConfiguredPreparation,
+): PlannedPreparation {
+  const scope = planScope({
+    id: `prepare/${preparation.id}`,
+    suiteExecution: executionId,
+    directory: { path: resolvePath(rootDir, "prepare", preparation.id) },
+  });
+  publishJson(scope, {
+    fileName: "preparation.json",
+    data: toPreparationIdentity(scope, preparation),
+    contract: preparationContract,
+  });
+  return { ...preparation, scope };
+}
+
+/** A composition in which nothing else went wrong so far. */
+const endedWith = <R>(dependents: Dependents<R>): Composition<R> => ({
+  dependents,
+  preparationErrors: [],
+  evidenceErrors: [],
+});
+
+async function performDependents<R>(
+  work: () => Promise<R>,
+): Promise<Composition<R>> {
+  try {
+    return endedWith({ kind: "returned", result: await work() });
+  } catch (cause) {
+    return endedWith({ kind: "failed", error: asError(cause) });
+  }
+}
+
+/** Never rejects, so what a preparation awaits cannot be mistaken for an error of its own. */
+async function compose<R>(
+  [next, ...later]: readonly PlannedPreparation[],
+  provided: Provided,
+  dependents: (provided: Provided) => Promise<R>,
+): Promise<Composition<R>> {
+  if (!next) return performDependents(() => dependents(provided));
+  const { id, inputs, prepare, scope } = next;
+  try {
+    const { output, errors } = await withEvidence(
+      scope,
+      () =>
+        prepare(
+          {
+            inputs: inputsFrom(inputs, provided),
+            artifacts: scope.directory,
+          },
+          (value) =>
+            compose(later, new Map([...provided, [id, value]]), dependents),
+        ),
+      (outcome) => ({
+        fileName: "outcome.json",
+        data: toPreparationOutcome(scope, next, outcome),
+        contract: preparationOutcomeContract,
+      }),
+    );
+    switch (output.kind) {
+      case "not-provided":
+        return {
+          ...endedWith({ kind: "no-result" }),
+          preparationErrors: [{ id, kind: output.kind, error: output.error }],
+          evidenceErrors: errors,
+        };
+      case "provided":
+        return {
+          dependents: output.result.dependents,
+          preparationErrors: [
+            ...output.result.preparationErrors,
+            ...output.releaseErrors.map(
+              (error) => ({ id, kind: "release", error }) as const,
+            ),
+          ],
+          evidenceErrors: [...output.result.evidenceErrors, ...errors],
+        };
+      default:
+        return assertNever(output, "Unexpected preparation outcome");
+    }
+  } catch (cause) {
+    return {
+      ...endedWith({ kind: "no-result" }),
+      preparationErrors: [{ id, kind: "unexpected", error: asError(cause) }],
+    };
+  }
+}
+
+/** Performs `dependents` while everything that `suite` prepares is available. Never rejects. */
+export async function withPreparations<R>(
+  suite: EvidenceSuiteTarget & Pick<LoadedSuite, "preparations">,
+  dependents: (provided: Provided) => Promise<R>,
+): Promise<Composition<R>> {
+  let planned: readonly PlannedPreparation[];
+  try {
+    planned = suite.preparations.map((item) => planPreparation(suite, item));
+  } catch (cause) {
+    return {
+      ...endedWith({ kind: "no-result" }),
+      evidenceErrors: [`preparation scopes: ${errorMessage(cause)}`],
+    };
+  }
+  return compose(planned, new Map(), dependents);
+}

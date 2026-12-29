@@ -51,6 +51,19 @@ const targets = [
     id: "mesh/replay-outcome/v1",
     output: "packages/host/src/evidence/schemas/replay-outcome.schema.json",
   },
+  {
+    source: "packages/host/src/evidence/outcomes.ts",
+    type: "PersistedPreparationIdentity",
+    id: "mesh/preparation/v1",
+    output: "packages/host/src/evidence/schemas/preparation.schema.json",
+  },
+  {
+    source: "packages/host/src/evidence/outcomes.ts",
+    type: "PersistedPreparationOutcome",
+    id: "mesh/preparation-outcome/v1",
+    output:
+      "packages/host/src/evidence/schemas/preparation-outcome.schema.json",
+  },
 ];
 
 for (const target of targets) {

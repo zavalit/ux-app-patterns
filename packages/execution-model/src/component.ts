@@ -9,6 +9,7 @@ import type {
   InteractionStrategy,
   PlatformCapabilities,
 } from "./executor.ts";
+import type { Inputs, Preparation } from "./preparation.ts";
 
 export type Settings = Readonly<Record<string, unknown>>;
 
@@ -29,7 +30,19 @@ type ReadOf<P> = P extends PlatformCapabilities<infer R, unknown> ? R : unknown;
 type RecoveryOf<P> =
   P extends PlatformCapabilities<unknown, infer E> ? E : unknown;
 
-export type ClientComponent = Component<"client", Settings, Client>;
+export type ClientCreateInput = Readonly<{
+  options: Settings;
+  inputs: Inputs;
+}>;
+
+export type ClientComponent = Component<"client", ClientCreateInput, Client>;
+
+/** `create` validates the options and performs nothing; what it returns is performed during an execution. */
+export type PreparationComponent<Value = unknown> = Component<
+  "preparation",
+  Settings,
+  Preparation<Value>
+>;
 
 export type ModelComponent<M = unknown> = Component<
   "model",

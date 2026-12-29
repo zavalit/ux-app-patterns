@@ -7,6 +7,12 @@ Every execution publishes its evidence as files that describe themselves. There 
 ```
 <execution directory>/
   execution.json
+  prepare/<preparation>/
+    scope.json
+    preparation.json
+    preparation.json.schema.json
+    outcome.json
+    outcome.json.schema.json
   <run>/<phase>/
     scope.json
     run.json
@@ -34,6 +40,7 @@ Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollectio
 
 - Data is validated, then written, then its metadata is written. **A file without usable metadata is unpublished** and must not be taken for evidence. `readEvidenceCollection` lists such files with the reason.
 - A producer publishes its own data and metadata, and returns a reference to an artifact only after both were written.
+- What components are given and what they provide to each other is not persisted. A preparation publishes the data it selects, such as the source revision it built, into its own scope and under its own contract. Its error messages are persisted, so they must not contain secrets.
 - Published data and metadata are never replaced: each file is written under a temporary name and appears complete under its final one. Only the two records, `execution.json` and `scope.json`, change.
 - Execution and scope directories are created exclusively; existing ones are refused. A scope is used once: its work is refused before it starts unless the scope is still `planned`. This guards against reuse, not against concurrent processes.
 - Discovery checks that a schema is valid, not that the data matches it. Decoding a product against its schema is up to the consumer; `readPersistedOutcome` does it for Mesh outcomes and checks that they belong to their scope and execution.
@@ -42,25 +49,27 @@ Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollectio
 
 `execution.json` (`mesh/execution/v1`) holds the execution identity and its `lifecycle`. It lists neither scopes nor data.
 
-| `lifecycle`   | Meaning                                                                        |
-| :------------ | :----------------------------------------------------------------------------- |
-| `running`     | Requested operations are still being performed, or the process died.           |
-| `finished`    | Every requested operation was performed, whether or not the journey succeeded. |
-| `interrupted` | An unexpected error stopped the execution. Later scopes stay `planned`.        |
+| `lifecycle`   | Meaning                                                                                                    |
+| :------------ | :--------------------------------------------------------------------------------------------------------- |
+| `running`     | Requested operations are still being performed, or the process died.                                       |
+| `finished`    | Every requested operation was performed, whether or not the journey succeeded.                             |
+| `interrupted` | A preparation provided nothing, or an unexpected error stopped the execution. Later scopes stay `planned`. |
 
 ## Scope availability
 
 `scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. It contains no journey-specific information. That is in `run.json` (`mesh/run/v1`: phase, test, journey, case, executor, input mode and declared checks), published when the scope is planned, so it is also there for scopes that were skipped or never reached.
 
-| `availability` | Meaning                                                                                                    |
-| :------------- | :--------------------------------------------------------------------------------------------------------- |
-| `planned`      | Allocated, not started. All scopes are planned before the first one starts.                                |
-| `in-progress`  | Its work started and has not ended, or the process died.                                                   |
-| `complete`     | Its work returned, its producers have stopped, and its outcome and every scope record change were written. |
-| `interrupted`  | Its work ended unexpectedly, or its outcome or a scope record change could not be written.                 |
-| `skipped`      | Its work was not going to run, such as a replay without a written document.                                |
+The scope of a preparation has `preparation.json` (`mesh/preparation/v1`: its id and the component it uses) instead. It has neither a run nor a phase. Its work lasts until the preparation has released what it provided, so it encloses the scopes of everything that depends on it.
 
-`complete` is about evidence, not about success: a failed journey with a published outcome is `complete`. It also does not promise an optional native artifact. If a producer could not publish one, the scope has no such product, the outcome names the failure in `lifecycleErrors`, and a leftover file shows up as unpublished.
+| `availability` | Meaning                                                                                                                                        |
+| :------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `planned`      | Allocated, not started. The scopes of all preparations are planned before the first one starts, those of all runs once everything is prepared. |
+| `in-progress`  | Its work started and has not ended, or the process died.                                                                                       |
+| `complete`     | Its work returned, its producers have stopped, and its outcome and every scope record change were written.                                     |
+| `interrupted`  | Its work ended unexpectedly, or its outcome or a scope record change could not be written.                                                     |
+| `skipped`      | Its work was not going to run, such as a replay without a written document.                                                                    |
+
+`complete` is about evidence, not about success: a failed journey with a published outcome is `complete`, and so is a preparation that provided nothing. If a preparation provided nothing, the runs have no scopes. It also does not promise an optional native artifact. If a producer could not publish one, the scope has no such product, the outcome names the failure in `lifecycleErrors`, and a leftover file shows up as unpublished.
 
 ## Contracts
 
@@ -75,6 +84,8 @@ Schemas are generated from their TypeScript types by `pnpm schemas:generate`, ve
 | `mesh/execution-outcome/v1`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` | Live outcome: steps, `failedStep`, `error`, `session` state, `lifecycleErrors`, run identity.                 |
 | `mesh/materialise-outcome/v1` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` | Materialisation outcome, with the `write` result of the reusable document when the materialisation completed. |
 | `mesh/replay-outcome/v1`      | `PersistedReplayOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialisationOutcome`  | Replay outcome, with the `materialisationPath` it replayed.                                                   |
+| `mesh/preparation/v1`         | `PersistedPreparationIdentity` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts))                          | `preparation.json`: which preparation the scope is for.                                                       |
+| `mesh/preparation-outcome/v1` | `PersistedPreparationOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `PreparationOutcome` | `not-provided` with its error, or `provided` with its release errors. Says nothing about what depended on it. |
 
 | Native format      | Media type        | Producer                                 | Written by                                                      |
 | :----------------- | :---------------- | :--------------------------------------- | :-------------------------------------------------------------- |

@@ -61,6 +61,21 @@ These commands start `preview` themselves and stop it afterwards. They take no f
 
 **Stop `dev` before using them.** It has the same port as `preview`, 4321. If the port is taken, Astro moves `preview` to the next one without failing, and the suite tests whatever is on 4321.
 
+### Let Mesh build and serve the app
+
+```sh
+pnpm mesh:file-manager:provisioned
+```
+
+[mesh.provisioned.yaml](mesh.provisioned.yaml) runs `unselected-file` with the same client as `mesh.yaml`, but gets the address from two preparations of its own:
+
+| Preparation   | Component                            | What it does                                                                     |
+| ------------- | ------------------------------------ | -------------------------------------------------------------------------------- |
+| `site`        | [prepare/build.ts](prepare/build.ts) | Runs `pnpm build` and publishes the Git revision it built as `source.json`       |
+| `application` | [prepare/serve.ts](prepare/serve.ts) | Serves that build with Vite on a free port, and stops when the journeys are done |
+
+It needs no server and no free port 4321. It does replace `dist`, so do not run it twice at the same time, or while a `preview` of the same build is being tested.
+
 ### Run it on Linux and Windows too
 
 A run on macOS alone is not enough. The suite also has to run on Linux and on Windows, because the open list of a native select differs: on macOS it is a system menu that gets no keys from Playwright, so choosing an option in the open list by keyboard can only be tested on the other two.
@@ -75,7 +90,7 @@ No CI does this yet, and the commands above have not been tried on Windows.
 
 ## Test suite
 
-[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: every `use:` names a module of a package in the `devDependencies` of [package.json](package.json). A resolver finds the way through the Graph:
+[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: every `use:` names a module of a package in the `devDependencies` of [package.json](package.json). Only [mesh.provisioned.yaml](mesh.provisioned.yaml) also names modules of this app, and those prepare the application without taking part in the journeys. A resolver finds the way through the Graph:
 
 | Entries                                     | Resolver             | Where the way comes from |
 | ------------------------------------------- | -------------------- | ------------------------ |

@@ -5,10 +5,12 @@ import type {
   ExecutionOutcome,
   MaterialisationOutcome,
   MaterialiseOutcome,
+  PreparationOutcome,
   SerializedError,
 } from "@ux-app-patterns/execution-model";
 import type { MaterialiseResult, SessionAttempt } from "../execute.ts";
 import type {
+  ConfiguredPreparation,
   ExecutionPhase,
   ExecutionScope,
   ExecutionScopeId,
@@ -18,8 +20,11 @@ import type {
   SuiteExecutionId,
 } from "../suite.ts";
 import { defineJsonContract, readJson, type ScopeRecord } from "./contracts.ts";
+import type { EvidenceScope } from "./persistence.ts";
 import liveSchema from "./schemas/execution-outcome.schema.json" with { type: "json" };
 import materialiseSchema from "./schemas/materialise-outcome.schema.json" with { type: "json" };
+import preparationOutcomeSchema from "./schemas/preparation-outcome.schema.json" with { type: "json" };
+import preparationSchema from "./schemas/preparation.schema.json" with { type: "json" };
 import runSchema from "./schemas/run.schema.json" with { type: "json" };
 import replaySchema from "./schemas/replay-outcome.schema.json" with { type: "json" };
 
@@ -29,6 +34,9 @@ export const LIVE_EXECUTION_OUTCOME_CONTRACT =
 export const MATERIALISE_OUTCOME_CONTRACT =
   "mesh/materialise-outcome/v1" as const;
 export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v1" as const;
+export const PREPARATION_CONTRACT = "mesh/preparation/v1" as const;
+export const PREPARATION_OUTCOME_CONTRACT =
+  "mesh/preparation-outcome/v1" as const;
 
 type SerializedFailed<T extends { kind: "failed"; error: Error }> = Omit<
   T,
@@ -106,10 +114,42 @@ export type PersistedReplayOutcome = OutcomeEnvelope<
     materialisationPath?: string;
   }>;
 
+type PersistedPreparation = Readonly<{
+  /** @minLength 1 */
+  id: string;
+  /** @minLength 1 */
+  use: string;
+}>;
+
+/** Which preparation a scope is for, published when it is planned. */
+export type PersistedPreparationIdentity = Readonly<{
+  contract: typeof PREPARATION_CONTRACT;
+  version: 1;
+  suiteExecution: SuiteExecutionId;
+  scope: ExecutionScopeId;
+  preparation: PersistedPreparation;
+}>;
+
+/** How the lifetime of one preparation went. Contains neither its values nor how its dependents fared. */
+export type PersistedPreparationOutcome = Readonly<{
+  contract: typeof PREPARATION_OUTCOME_CONTRACT;
+  version: 1;
+  suiteExecution: SuiteExecutionId;
+  scope: ExecutionScopeId;
+  preparation: PersistedPreparation;
+  outcome:
+    | Readonly<{ kind: "not-provided"; error: SerializedError }>
+    | Readonly<{
+        kind: "provided";
+        releaseErrors: readonly SerializedError[];
+      }>;
+}>;
+
 export type PersistedOutcome =
   | PersistedLiveExecutionOutcome
   | PersistedMaterialiseOutcome
-  | PersistedReplayOutcome;
+  | PersistedReplayOutcome
+  | PersistedPreparationOutcome;
 
 export const runContract = defineJsonContract<PersistedRunIdentity>(
   RUN_CONTRACT,
@@ -133,6 +173,18 @@ export const replayOutcomeContract = defineJsonContract<PersistedReplayOutcome>(
   replaySchema,
 );
 
+export const preparationContract =
+  defineJsonContract<PersistedPreparationIdentity>(
+    PREPARATION_CONTRACT,
+    preparationSchema,
+  );
+
+export const preparationOutcomeContract =
+  defineJsonContract<PersistedPreparationOutcome>(
+    PREPARATION_OUTCOME_CONTRACT,
+    preparationOutcomeSchema,
+  );
+
 export function decodePersistedOutcome(raw: unknown): PersistedOutcome {
   if (
     typeof raw !== "object" ||
@@ -148,6 +200,8 @@ export function decodePersistedOutcome(raw: unknown): PersistedOutcome {
       return materialiseOutcomeContract.decode(raw);
     case REPLAY_OUTCOME_CONTRACT:
       return replayOutcomeContract.decode(raw);
+    case PREPARATION_OUTCOME_CONTRACT:
+      return preparationOutcomeContract.decode(raw);
     default:
       throw new Error(
         `Unsupported Mesh outcome contract: ${String(raw.contract)}`,
@@ -279,6 +333,36 @@ export function toReplayOutcome(
     ...(materialisationPath !== undefined && { materialisationPath }),
   };
 }
+
+export const toPreparationIdentity = (
+  scope: EvidenceScope,
+  { id, use }: ConfiguredPreparation,
+): PersistedPreparationIdentity => ({
+  contract: PREPARATION_CONTRACT,
+  version: 1,
+  suiteExecution: scope.suiteExecution,
+  scope: scope.id,
+  preparation: { id, use },
+});
+
+export const toPreparationOutcome = (
+  scope: EvidenceScope,
+  { id, use }: ConfiguredPreparation,
+  outcome: PreparationOutcome<unknown>,
+): PersistedPreparationOutcome => ({
+  contract: PREPARATION_OUTCOME_CONTRACT,
+  version: 1,
+  suiteExecution: scope.suiteExecution,
+  scope: scope.id,
+  preparation: { id, use },
+  outcome:
+    outcome.kind === "not-provided"
+      ? { kind: "not-provided", error: serializeError(outcome.error) }
+      : {
+          kind: "provided",
+          releaseErrors: outcome.releaseErrors.map(serializeError),
+        },
+});
 
 /** Decodes a published Mesh outcome and checks that it belongs to `scope`. */
 export function readPersistedOutcome(

@@ -11,8 +11,14 @@ export default {
     prepare: ({ select }) => [
       {
         entry: select,
-        execute: async () => ({ kind: "completed", steps: [], summary: "ok" }),
-        materialise: () => Promise.reject(new Error("unused")),
+        bind: () => ({
+          execute: async () => ({
+            kind: "completed",
+            steps: [],
+            summary: "ok",
+          }),
+          materialise: () => Promise.reject(new Error("unused")),
+        }),
       },
     ],
   }),

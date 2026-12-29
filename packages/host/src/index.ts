@@ -1,14 +1,18 @@
 export {
   composeStrategy,
   loadSuite,
+  type ConfiguredPreparation,
   type ExecutionPhase,
   type ExecutionScope,
   type ExecutionScopeId,
   type LoadedSuite,
   type LoadSuiteOptions,
+  type Provided,
+  type References,
   type Run,
   type RunDescriptor,
   type RunId,
+  type RunIdentity,
   type SuiteExecutionId,
 } from "./suite.ts";
 export {
@@ -23,6 +27,12 @@ export {
   type SessionAttempt,
 } from "./execute.ts";
 export {
+  withPreparations,
+  type Composition,
+  type Dependents,
+  type PreparationError,
+} from "./prepare.ts";
+export {
   beginExecution,
   decodePersistedOutcome,
   EVIDENCE_SCOPE_CONTRACT,
@@ -30,6 +40,8 @@ export {
   finishExecution,
   LIVE_EXECUTION_OUTCOME_CONTRACT,
   MATERIALISE_OUTCOME_CONTRACT,
+  PREPARATION_CONTRACT,
+  PREPARATION_OUTCOME_CONTRACT,
   readEvidenceCollection,
   readPersistedOutcome,
   REPLAY_OUTCOME_CONTRACT,
@@ -43,6 +55,8 @@ export {
   type PersistedLiveExecutionOutcome,
   type PersistedMaterialiseOutcome,
   type PersistedOutcome,
+  type PersistedPreparationIdentity,
+  type PersistedPreparationOutcome,
   type PersistedReplayOutcome,
   type PersistedRunIdentity,
   type ScopeAvailability,

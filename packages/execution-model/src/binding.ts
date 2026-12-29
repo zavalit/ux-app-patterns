@@ -37,8 +37,6 @@ export type PrepareJourneyRequest = Readonly<{
   checks: readonly BoundCheck[];
   strategy?: InteractionStrategy;
   continuation?: ContinuationGate;
-  /** What the client enters, by transition. */
-  transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }>;
 
 export type JourneyRunOptions = Readonly<{
@@ -73,13 +71,20 @@ export type MaterialiseOutcome =
       error: Error;
     }>;
 
+/** A journey whose input is known, so that it can be performed in a session. */
+export type BoundJourney = Readonly<{
+  execute(session: Session): Promise<ExecutionOutcome>;
+  materialise(session: Session): Promise<MaterialiseOutcome>;
+}>;
+
+/** What the model alone determines of a journey, whatever client it is later performed with. */
 export type PreparedJourney = Readonly<{
   caseId?: string;
   entry: Id;
   /** Out-of-band target tracking needed during live execution. */
   trackTargets?: TargetTracking;
-  execute(session: Session): Promise<ExecutionOutcome>;
-  materialise(session: Session): Promise<MaterialiseOutcome>;
+  /** Refuses values that the model cannot enter. `transitionValues` say what the client enters, by transition. */
+  bind(transitionValues: Readonly<Record<Id, TransitionValue>>): BoundJourney;
 }>;
 
 export interface ModelBinding {

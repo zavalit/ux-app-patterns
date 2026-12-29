@@ -9,25 +9,28 @@ export default {
   role: "executor",
   platformContract: contract("test-platform/v1"),
   supportedInputModes: ["default"],
-  create: ({ inputMode }) => ({
+  create: ({ inputMode, client }) => ({
     inputMode,
-    withSession: async (_entry, work, options) => ({
-      kind: "completed",
-      result: await work({
-        inputMode,
-        timeoutMs: 10,
-        read: async () => undefined,
-        perform: async () => ({ kind: "succeeded", performed: [] }),
-      }),
-      artifacts: options?.artifacts
-        ? [
-            {
-              contract: "playwright/trace",
-              path: writeStubTrace(options.artifacts.path),
-            },
-          ]
-        : [],
-    }),
+    withSession: async (entry, work, options) => {
+      client.urlOf(entry);
+      return {
+        kind: "completed",
+        result: await work({
+          inputMode,
+          timeoutMs: 10,
+          read: async () => undefined,
+          perform: async () => ({ kind: "succeeded", performed: [] }),
+        }),
+        artifacts: options?.artifacts
+          ? [
+              {
+                contract: "playwright/trace",
+                path: writeStubTrace(options.artifacts.path),
+              },
+            ]
+          : [],
+      };
+    },
   }),
   defaultStrategy: () => ({ derive: async () => ({ steps: [] }) }),
 } satisfies ExecutorComponent;

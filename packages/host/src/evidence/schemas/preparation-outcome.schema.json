@@ -1,0 +1,75 @@
+{
+  "$id": "mesh/preparation-outcome/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PersistedPreparationOutcome",
+  "definitions": {
+    "PersistedPreparationOutcome": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "type": "string",
+          "const": "mesh/preparation-outcome/v1"
+        },
+        "version": { "type": "number", "const": 1 },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "scope": { "$ref": "#/definitions/ExecutionScopeId" },
+        "preparation": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "use": { "type": "string", "minLength": 1 }
+          },
+          "required": ["id", "use"],
+          "additionalProperties": false
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "not-provided" },
+                "error": { "$ref": "#/definitions/SerializedError" }
+              },
+              "required": ["kind", "error"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "provided" },
+                "releaseErrors": {
+                  "type": "array",
+                  "items": { "$ref": "#/definitions/SerializedError" }
+                }
+              },
+              "required": ["kind", "releaseErrors"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "version",
+        "suiteExecution",
+        "scope",
+        "preparation",
+        "outcome"
+      ],
+      "additionalProperties": false,
+      "description": "How the lifetime of one preparation went. Contains neither its values nor how its dependents fared."
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 },
+    "SerializedError": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" }
+      },
+      "required": ["name", "message"],
+      "additionalProperties": false,
+      "description": "Serialized form of a runtime Error value in persisted execution data."
+    }
+  }
+}
