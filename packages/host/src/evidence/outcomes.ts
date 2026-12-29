@@ -1,7 +1,7 @@
 // Versioned persisted outcome contracts derived from execution-model's domain outcomes,
 // binding each contract identifier to its generated Draft-07 JSON Schema validator.
-import { Ajv, type ValidateFunction } from "ajv";
 import type {
+  ArtifactRef,
   ExecutionOutcome,
   MaterialisationOutcome,
   MaterialiseOutcome,
@@ -16,8 +16,8 @@ import type {
   RunId,
   SuiteExecutionId,
 } from "../suite.ts";
-import type { EvidenceReference } from "./collection.ts";
-import { readEvidenceJson, type JsonContract } from "./persistence.ts";
+import { readJson } from "./collection.ts";
+import { defineJsonContract } from "./contracts.ts";
 import liveSchema from "./schemas/execution-outcome.schema.json" with { type: "json" };
 import materialiseSchema from "./schemas/materialise-outcome.schema.json" with { type: "json" };
 import replaySchema from "./schemas/replay-outcome.schema.json" with { type: "json" };
@@ -98,20 +98,6 @@ export type PersistedOutcome =
   | PersistedLiveExecutionOutcome
   | PersistedMaterialiseOutcome
   | PersistedReplayOutcome;
-
-const ajv = new Ajv({ allErrors: true });
-
-function defineJsonContract<T>(id: string, schema: object): JsonContract<T> {
-  const validate: ValidateFunction<T> = ajv.compile<T>(schema);
-  return Object.freeze({
-    id,
-    decode(raw: unknown): T {
-      if (!validate(raw))
-        throw new Error(`Invalid ${id}: ${ajv.errorsText(validate.errors)}`);
-      return raw;
-    },
-  });
-}
 
 export const liveOutcomeContract =
   defineJsonContract<PersistedLiveExecutionOutcome>(
@@ -265,18 +251,19 @@ export function toReplayOutcome(
   };
 }
 
+/** Decodes a published Mesh outcome and checks that it belongs to `scope`. */
 export function readPersistedOutcome(
-  rootDir: string,
-  entry: EvidenceReference,
+  scope: Readonly<{ id: ExecutionScopeId }>,
+  product: ArtifactRef,
 ): PersistedOutcome {
-  const outcome = decodePersistedOutcome(readEvidenceJson(rootDir, entry));
-  if (outcome.contract !== entry.contract)
+  const outcome = decodePersistedOutcome(readJson(product.path));
+  if (outcome.contract !== product.contract)
     throw new Error(
-      `Outcome contract mismatch for ${entry.path}: manifest declares ${entry.contract}, file contains ${outcome.contract}`,
+      `Outcome contract mismatch for ${product.path}: metadata declares ${product.contract}, file contains ${outcome.contract}`,
     );
-  if (outcome.scope !== entry.scope)
+  if (outcome.scope !== scope.id)
     throw new Error(
-      `Outcome scope mismatch for ${entry.path}: manifest declares ${entry.scope}, file contains ${outcome.scope}`,
+      `Outcome scope mismatch for ${product.path}: it lies in ${scope.id}, file contains ${outcome.scope}`,
     );
   return outcome;
 }

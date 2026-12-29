@@ -1,19 +1,23 @@
 // Black-box Web executor backed by Playwright: never injects scripts or globals into the page.
 // Owns browser session lifecycle, physical step execution, and handle-free platform capabilities only.
+import { writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import playwrightPackage from "@playwright/test/package.json" with { type: "json" };
-import type {
-  ArtifactRef,
-  CheckResult,
-  Client,
-  DeclaredCheck,
-  Executor,
-  ExecutorPlugin,
-  Id,
-  Locator,
-  Session,
-  SessionOptions,
-  SessionResult,
+import {
+  DATA_FORMAT_CONTRACT,
+  FORMAT_METADATA_SUFFIX,
+  type ArtifactRef,
+  type CheckResult,
+  type Client,
+  type DataFormat,
+  type DeclaredCheck,
+  type Executor,
+  type ExecutorPlugin,
+  type Id,
+  type Locator,
+  type Session,
+  type SessionOptions,
+  type SessionResult,
 } from "@ux-app-patterns/execution-model";
 import { ActivationTracker } from "./activation.ts";
 import { observeAttempt } from "./attempt.ts";
@@ -75,6 +79,17 @@ function driverFor(inputMode: Id): InputModeDriver {
     );
   return drivers[inputMode as PlaywrightInputMode];
 }
+
+const traceFormat = {
+  contract: DATA_FORMAT_CONTRACT,
+  version: 1,
+  format: playwrightTraceContract,
+  mediaType: "application/zip",
+  producer: {
+    name: playwrightPackage.name,
+    version: playwrightPackage.version,
+  },
+} as const satisfies DataFormat;
 
 const asError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause), { cause });
@@ -160,14 +175,16 @@ export const playwrightExecutor = (
             label: "trace export",
             run: async () => {
               await browserContext.tracing.stop({ path: tracePath });
+              await writeFile(
+                `${tracePath}${FORMAT_METADATA_SUFFIX}`,
+                JSON.stringify(traceFormat, null, 2) + "\n",
+                { flag: "wx" },
+              );
               artifacts.push({
                 path: tracePath,
-                contract: playwrightTraceContract,
-                mediaType: "application/zip",
-                producer: {
-                  name: playwrightPackage.name,
-                  version: playwrightPackage.version,
-                },
+                contract: traceFormat.format,
+                mediaType: traceFormat.mediaType,
+                producer: traceFormat.producer,
               });
             },
           });

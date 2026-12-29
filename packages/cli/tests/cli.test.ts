@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   contract,
+  DATA_FORMAT_CONTRACT,
+  FORMAT_METADATA_SUFFIX,
   type CheckResult,
   type ExecutionStep,
+  type MaterialiseOutcome,
 } from "@ux-app-patterns/execution-model";
 import {
   findingsOf,
@@ -23,7 +20,6 @@ import {
   readEvidenceCollection,
   readPersistedOutcome,
   REPLAY_OUTCOME_CONTRACT,
-  resolveEvidencePath,
   type ExecutionPhase,
   type ExecutionScope,
   type LoadedSuite,
@@ -40,12 +36,8 @@ import {
 
 function stubSuite(
   rootDir: string,
-): Pick<LoadedSuite, "executionId" | "rootDir" | "manifestPath"> {
-  return {
-    executionId: "test-exec",
-    rootDir,
-    manifestPath: join(rootDir, "manifest.json"),
-  };
+): Pick<LoadedSuite, "executionId" | "rootDir"> {
+  return { executionId: "test-exec", rootDir };
 }
 
 function stubScope(
@@ -66,6 +58,14 @@ function writeStubTrace(scopeDir: string): string {
   mkdirSync(scopeDir, { recursive: true });
   const file = join(scopeDir, "playwright-trace.zip");
   writeFileSync(file, "stub-trace");
+  writeFileSync(
+    `${file}${FORMAT_METADATA_SUFFIX}`,
+    JSON.stringify({
+      contract: DATA_FORMAT_CONTRACT,
+      version: 1,
+      format: "playwright/trace",
+    }),
+  );
   return file;
 }
 
@@ -309,27 +309,17 @@ test("performRuns rejects after all runs when a run crashes, a check has a findi
         !/regular/.test(error.message),
     );
     assert.equal(performed.length, 3);
-    const { rootDir, collection } = readEvidenceCollection(exec2Root);
-    assert.equal(collection.availability, "complete");
-    const outcomeEntries = collection.entries.filter(
-      (entry) => entry.contract === LIVE_EXECUTION_OUTCOME_CONTRACT,
-    );
-    const decoded = outcomeEntries.map((entry) => {
-      const outcome = readPersistedOutcome(rootDir, entry);
+    const { execution, scopes } = readEvidenceCollection(exec2Root);
+    assert.equal(execution.lifecycle, "finished");
+    const decoded = scopes.map((scope) => {
+      assert.equal(scope.availability, "complete");
+      assert.deepEqual(scope.unpublished, []);
+      const outcome = readPersistedOutcome(scope, scope.products[0]!);
       assert.equal(outcome.contract, LIVE_EXECUTION_OUTCOME_CONTRACT);
       assert.equal(outcome.session.kind, "completed");
-      const tracePaths = collection.entries
-        .filter(
-          (other) =>
-            other.scope === entry.scope &&
-            other.contract === "playwright/trace",
-        )
-        .map((other) => {
-          assert.ok(
-            statSync(resolveEvidencePath(rootDir, other.path)).isFile(),
-          );
-          return other.path;
-        });
+      const tracePaths = scope.products
+        .filter((product) => product.contract === "playwright/trace")
+        .map((product) => relative(exec2Root, product.path));
       const result = outcome.session.outcome;
       const checks = result.steps.flatMap(({ checks = [] }) => checks);
       return [
@@ -515,14 +505,17 @@ test("replay evidence preserves path, failedStep, outcomes, and artifacts, also 
       }),
       /1 of 2 runs/,
     );
-    const { rootDir, collection } = readEvidenceCollection(execRoot);
-    assert.equal(collection.availability, "complete");
-    const replayEntries = collection.entries.filter(
-      (entry) => entry.contract === REPLAY_OUTCOME_CONTRACT,
+    const { execution, scopes } = readEvidenceCollection(execRoot);
+    assert.equal(execution.lifecycle, "finished");
+    assert.deepEqual(
+      scopes.map(({ id, availability }) => [id, availability]),
+      [
+        ["fails--j/replay", "complete"],
+        ["passes--j/replay", "complete"],
+      ],
     );
-    assert.equal(replayEntries.length, 2);
-    const [passes, fails] = replayEntries.map((entry) => {
-      const outcome = readPersistedOutcome(rootDir, entry);
+    const [fails, passes] = scopes.map((scope) => {
+      const outcome = readPersistedOutcome(scope, scope.products[0]!);
       assert.equal(outcome.contract, REPLAY_OUTCOME_CONTRACT);
       return outcome;
     });
@@ -560,12 +553,13 @@ test("replay evidence preserves path, failedStep, outcomes, and artifacts, also 
         error: { name: "Error", message: "stuck" },
       },
     });
-    const traces = collection.entries
-      .filter((entry) => entry.contract === "playwright/trace")
-      .map((entry) => entry.path);
+    const traces = scopes
+      .flatMap(({ products }) => products)
+      .filter((product) => product.contract === "playwright/trace")
+      .map((product) => relative(execRoot, product.path));
     assert.deepEqual(traces, [
-      "passes--j/replay/playwright-trace.zip",
       "fails--j/replay/playwright-trace.zip",
+      "passes--j/replay/playwright-trace.zip",
     ]);
   } finally {
     console.log = originalLog;
@@ -678,13 +672,9 @@ test("materialisation write failure preserves collected steps, artifacts, and li
       ),
       /1 of 1 runs/,
     );
-    const { rootDir, collection } = readEvidenceCollection(execRoot);
-    assert.equal(collection.availability, "complete");
-    const outcomeEntry = collection.entries.find(
-      (entry) => entry.contract === MATERIALISE_OUTCOME_CONTRACT,
-    );
-    assert.ok(outcomeEntry);
-    const outcome = readPersistedOutcome(rootDir, outcomeEntry);
+    const [scope] = readEvidenceCollection(execRoot).scopes;
+    assert.equal(scope?.availability, "complete");
+    const outcome = readPersistedOutcome(scope, scope.products[0]!);
     assert.equal(outcome.contract, MATERIALISE_OUTCOME_CONTRACT);
     assert.equal(outcome.session.kind, "completed");
     assert.equal(outcome.session.outcome.kind, "completed");
@@ -695,15 +685,172 @@ test("materialisation write failure preserves collected steps, artifacts, and li
       "browser close: already closed",
     ]);
     assert.deepEqual(
-      collection.entries
-        .filter((entry) => entry.contract === "playwright/trace")
-        .map((entry) => ({ path: entry.path, contract: entry.contract })),
+      scope.products
+        .filter((product) => product.contract === "playwright/trace")
+        .map((product) => ({
+          path: relative(execRoot, product.path),
+          contract: product.contract,
+        })),
       [
         {
           path: "t--j/materialise/playwright-trace.zip",
           contract: "playwright/trace",
         },
       ],
+    );
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("materialise and replay skips what was not written, and an interruption keeps earlier evidence", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  const execRoot = join(directory, "exec");
+  const allocated: string[] = [];
+  const used: string[] = [];
+  const availabilities = () =>
+    Object.fromEntries(
+      readEvidenceCollection(execRoot).scopes.map((scope) => [
+        scope.id,
+        scope.availability,
+      ]),
+    );
+
+  const run = (name: string, materialise: Run["materialise"]): Run => ({
+    id: `${name}--j`,
+    suiteExecution: "test-exec",
+    test: name,
+    journey: "j",
+    executor: "e",
+    inputMode: "keyboard",
+    checks: [],
+    allocateScope: (phase) => {
+      const scope = stubScope(execRoot, `${name}--j`, phase);
+      allocated.push(scope.directory.path);
+      return scope;
+    },
+    execute: () => Promise.reject(new Error("unused")),
+    materialise: (runOptions) => {
+      used.push(runOptions!.artifacts!.path);
+      return materialise(runOptions);
+    },
+    verify: async (_materialisation, runOptions) => {
+      used.push(runOptions!.artifacts!.path);
+      return {
+        kind: "completed",
+        result: {
+          kind: "completed",
+          steps: [],
+          result: {
+            unverified: [],
+            assumed: [],
+            checks: [],
+            canonicalFailures: [],
+          },
+        },
+        artifacts: [],
+      };
+    },
+  });
+  let atStart: Readonly<Record<string, string>> = {};
+  const runs = [
+    run("replays", async () => {
+      atStart = availabilities();
+      return {
+        kind: "completed",
+        result: {
+          kind: "completed",
+          steps: [],
+          materialisation: {
+            version: 4,
+            entry: "urn:entry",
+            inputMode: "keyboard",
+            opening: [],
+            relationships: [],
+          },
+        },
+        artifacts: [],
+      };
+    }),
+    run("unwritten", async () => ({
+      kind: "completed",
+      result: { kind: "failed", steps: [], error: new Error("no way through") },
+      artifacts: [],
+    })),
+    // The session itself resolves; it breaks only once the host reads its result.
+    run("interrupted", async () => ({
+      kind: "completed",
+      get result(): MaterialiseOutcome {
+        throw new Error("connection lost");
+      },
+      artifacts: [],
+    })),
+  ];
+
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await assert.rejects(
+      performRuns(runs, {
+        materialise: true,
+        replay: true,
+        outDir: join(directory, "documents"),
+        suite: stubSuite(execRoot),
+      }),
+      (error: Error) =>
+        /1 of 3 runs failed:\n {2}unwritten[^\n]*no way through\nconnection lost$/.test(
+          error.message,
+        ),
+    );
+    assert.deepEqual(atStart, {
+      "replays--j/materialise": "in-progress",
+      "replays--j/replay": "planned",
+      "unwritten--j/materialise": "planned",
+      "unwritten--j/replay": "planned",
+      "interrupted--j/materialise": "planned",
+      "interrupted--j/replay": "planned",
+    });
+    // Every scope is allocated once, and the operations consume exactly those.
+    assert.equal(allocated.length, 6);
+    assert.equal(new Set(allocated).size, 6);
+    assert.deepEqual(
+      used,
+      [
+        "replays--j/materialise",
+        "replays--j/replay",
+        "unwritten--j/materialise",
+        "interrupted--j/materialise",
+      ].map((id) => join(execRoot, id)),
+    );
+
+    const { execution, scopes } = readEvidenceCollection(execRoot);
+    assert.equal(execution.lifecycle, "interrupted");
+    assert.deepEqual(availabilities(), {
+      "replays--j/materialise": "complete",
+      "replays--j/replay": "complete",
+      "unwritten--j/materialise": "complete",
+      "unwritten--j/replay": "skipped",
+      "interrupted--j/materialise": "interrupted",
+      "interrupted--j/replay": "planned",
+    });
+    // What earlier runs published is untouched and still decodes.
+    assert.deepEqual(
+      scopes.flatMap((scope) =>
+        scope.products.map((product) => {
+          const outcome = readPersistedOutcome(scope, product);
+          return [outcome.scope, outcome.contract];
+        }),
+      ),
+      [
+        ["replays--j/materialise", MATERIALISE_OUTCOME_CONTRACT],
+        ["replays--j/replay", REPLAY_OUTCOME_CONTRACT],
+        ["unwritten--j/materialise", MATERIALISE_OUTCOME_CONTRACT],
+      ],
+    );
+    assert.deepEqual(
+      scopes.flatMap(({ unpublished }) => unpublished),
+      [],
     );
   } finally {
     console.log = originalLog;

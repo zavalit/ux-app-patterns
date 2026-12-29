@@ -205,7 +205,6 @@ export type Run = RunDescriptor &
 export type LoadedSuite = Readonly<{
   executionId: SuiteExecutionId;
   rootDir: string;
-  manifestPath: string;
   runs: readonly Run[];
 }>;
 
@@ -359,7 +358,6 @@ export function loadSuite(
     : resolvePath(process.cwd(), ".mesh", "runs");
   const executionId: SuiteExecutionId = newInvocationId();
   const invocationRoot = resolvePath(baseArtifactsDir, executionId);
-  const manifestPath = resolvePath(invocationRoot, "manifest.json");
   const allocateRunId = (
     run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
   ): RunId => `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`;
@@ -632,7 +630,6 @@ export function loadSuite(
   return {
     executionId,
     rootDir: invocationRoot,
-    manifestPath,
     runs,
   };
 }

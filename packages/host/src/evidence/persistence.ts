@@ -1,66 +1,58 @@
-// Stateless, contract-agnostic persistence and generic scope aggregation boundary.
-// Uses Ajv with the generated manifest JSON Schema; knows nothing about journeys or outcomes.
+// Write side of the evidence convention: every record and data product is published on its own,
+// inside the directory of its execution or scope. Nothing here knows what the work means.
 import { randomUUID } from "node:crypto";
 import {
   linkSync,
   mkdirSync,
-  readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { basename, dirname, resolve as resolvePath } from "node:path";
+import { asError, errorMessage } from "../errors.ts";
+import type { ExecutionScope, LoadedSuite } from "../suite.ts";
 import {
-  basename,
-  dirname,
-  isAbsolute,
-  relative,
-  resolve as resolvePath,
-  sep,
-} from "node:path";
-import { Ajv } from "ajv";
-import type {
-  ArtifactRef,
-  DataContractId,
-  DataProducer,
-} from "@ux-app-patterns/execution-model";
-import type { ExecutionScopeId } from "../suite.ts";
-import {
-  addEvidence,
-  assertManifestInvariants,
-  assertPortableRelativePath,
-  EVIDENCE_MANIFEST_CONTRACT,
-  transitionScope,
-  type EvidenceCollection,
-  type EvidenceReference,
-} from "./collection.ts";
-import manifestSchema from "./schemas/manifest.schema.json" with { type: "json" };
+  EVIDENCE_SCOPE_CONTRACT,
+  EXECUTION_CONTRACT,
+  EXECUTION_FILE,
+  executionContract,
+  SCHEMA_METADATA_SUFFIX,
+  SCOPE_FILE,
+  scopeContract,
+  type ExecutionLifecycle,
+  type JsonContract,
+  type ScopeAvailability,
+} from "./contracts.ts";
 
-const ajv = new Ajv({ allErrors: true });
-const validateManifest = ajv.compile<EvidenceCollection>(manifestSchema);
+export type EvidenceSuiteTarget = Pick<LoadedSuite, "executionId" | "rootDir">;
 
-export const hostProducer: DataProducer = (() => {
-  const raw = JSON.parse(
-    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-  ) as { name?: unknown; version?: unknown };
-  const name =
-    typeof raw.name === "string" && raw.name.trim()
-      ? raw.name
-      : "@ux-app-patterns/host";
-  const version =
-    typeof raw.version === "string" && raw.version.trim()
-      ? raw.version
-      : undefined;
-  return Object.freeze({
-    name,
-    ...(version !== undefined && { version }),
-  });
-})();
+/** The part of an execution scope that evidence depends on. */
+export type EvidenceScope = Pick<
+  ExecutionScope,
+  "id" | "suiteExecution" | "directory"
+>;
 
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
+export type StructuredEvidence<D> = Readonly<{
+  fileName: string;
+  data: D;
+  contract: JsonContract<D>;
+}>;
 
-function writeAtomicText(filePath: string, content: string): void {
+const jsonText = (value: unknown): string =>
+  JSON.stringify(value, null, 2) + "\n";
+
+function validText<T>(contract: JsonContract<T>, data: T): string {
+  const text = jsonText(data);
+  contract.decode(JSON.parse(text));
+  return text;
+}
+
+/** Writes a temporary sibling first, so `filePath` only ever appears with its full content. */
+function writeAtomicText(
+  filePath: string,
+  content: string,
+  place: (from: string, to: string) => void = renameSync,
+): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
   const tempPath = resolvePath(
@@ -69,89 +61,7 @@ function writeAtomicText(filePath: string, content: string): void {
   );
   try {
     writeFileSync(tempPath, content, { encoding: "utf8", flag: "wx" });
-    renameSync(tempPath, filePath);
-  } catch (cause) {
-    try {
-      unlinkSync(tempPath);
-    } catch (cleanupError) {
-      void cleanupError;
-    }
-    throw cause;
-  }
-}
-
-export function writeAtomicJson(filePath: string, value: unknown): void {
-  writeAtomicText(filePath, JSON.stringify(value, null, 2) + "\n");
-}
-
-function serializeManifest(collection: EvidenceCollection): string {
-  const serialized = JSON.stringify(collection, null, 2) + "\n";
-  decodeManifest(JSON.parse(serialized));
-  return serialized;
-}
-
-export function relativizeEvidencePath(
-  rootDir: string,
-  scopeDir: string,
-  artifactPath: string,
-): string {
-  const resolvedRoot = resolvePath(rootDir);
-  const resolvedArtifact = isAbsolute(artifactPath)
-    ? resolvePath(artifactPath)
-    : resolvePath(scopeDir, artifactPath);
-  const rel = relative(resolvedRoot, resolvedArtifact);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel))
-    throw new Error(
-      `Artifact path ${artifactPath} escapes suite execution root ${resolvedRoot}`,
-    );
-  const posix = sep === "/" ? rel : rel.split(sep).join("/");
-  return assertPortableRelativePath(posix, "artifact path");
-}
-
-export function resolveEvidencePath(
-  rootDir: string,
-  portablePath: string,
-): string {
-  const valid = assertPortableRelativePath(portablePath, "evidence path");
-  const resolvedRoot = resolvePath(rootDir);
-  const resolvedTarget = resolvePath(resolvedRoot, ...valid.split("/"));
-  const rootPrefix = resolvedRoot.endsWith(sep)
-    ? resolvedRoot
-    : `${resolvedRoot}${sep}`;
-  if (!resolvedTarget.startsWith(rootPrefix))
-    throw new Error(
-      `Evidence path ${portablePath} escapes suite execution root ${resolvedRoot}`,
-    );
-  return resolvedTarget;
-}
-
-/** Atomically creates an initial manifest, failing closed via EEXIST if one already exists. */
-export function createManifest(
-  manifestPath: string,
-  collection: EvidenceCollection,
-): void {
-  const serialized = serializeManifest(collection);
-  const dir = dirname(manifestPath);
-  mkdirSync(dir, { recursive: true });
-  const tempPath = resolvePath(
-    dir,
-    `.${basename(manifestPath)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`,
-  );
-  try {
-    writeFileSync(tempPath, serialized, { encoding: "utf8", flag: "wx" });
-    linkSync(tempPath, manifestPath);
-  } catch (cause) {
-    if (
-      typeof cause === "object" &&
-      cause !== null &&
-      "code" in cause &&
-      cause.code === "EEXIST"
-    )
-      throw new Error(
-        `Evidence manifest already exists at ${manifestPath}; refusing to overwrite an existing execution`,
-        { cause },
-      );
-    throw cause;
+    place(tempPath, filePath);
   } finally {
     try {
       unlinkSync(tempPath);
@@ -161,143 +71,125 @@ export function createManifest(
   }
 }
 
-export function writeManifest(
-  manifestPath: string,
-  collection: EvidenceCollection,
+export function writeAtomicJson(filePath: string, value: unknown): void {
+  writeAtomicText(filePath, jsonText(value));
+}
+
+/** Fails if `filePath` exists: linking never replaces, unlike renaming. */
+const createText = (filePath: string, content: string): void =>
+  writeAtomicText(filePath, content, linkSync);
+
+const errorsOf = (what: string, write: () => void): readonly string[] => {
+  try {
+    write();
+    return [];
+  } catch (cause) {
+    return [`${what}: ${errorMessage(cause)}`];
+  }
+};
+
+const executionFile = ({ rootDir }: EvidenceSuiteTarget): string =>
+  resolvePath(rootDir, EXECUTION_FILE);
+
+const executionText = (
+  { executionId }: EvidenceSuiteTarget,
+  lifecycle: ExecutionLifecycle,
+): string =>
+  validText(executionContract, {
+    contract: EXECUTION_CONTRACT,
+    version: 1,
+    suiteExecution: executionId,
+    lifecycle,
+  });
+
+/** Establishes the execution directory; refuses one that already holds an execution. */
+export function beginExecution(suite: EvidenceSuiteTarget): void {
+  createText(executionFile(suite), executionText(suite, "running"));
+}
+
+export const finishExecution = (
+  suite: EvidenceSuiteTarget,
+  lifecycle: Exclude<ExecutionLifecycle, "running">,
+): readonly string[] =>
+  errorsOf(`execution record (${lifecycle})`, () =>
+    writeAtomicText(executionFile(suite), executionText(suite, lifecycle)),
+  );
+
+const scopeFile = ({ directory }: EvidenceScope): string =>
+  resolvePath(directory.path, SCOPE_FILE);
+
+const scopeText = (
+  { id, suiteExecution }: EvidenceScope,
+  availability: ScopeAvailability,
+): string =>
+  validText(scopeContract, {
+    contract: EVIDENCE_SCOPE_CONTRACT,
+    version: 1,
+    id,
+    suiteExecution,
+    availability,
+  });
+
+const markScope = (
+  scope: EvidenceScope,
+  availability: ScopeAvailability,
+): readonly string[] =>
+  errorsOf(`scope record (${scope.id}, ${availability})`, () =>
+    writeAtomicText(scopeFile(scope), scopeText(scope, availability)),
+  );
+
+/** Establishes the scope before its work starts; refuses a directory that already is one. */
+export function planScope<S extends EvidenceScope>(scope: S): S {
+  createText(scopeFile(scope), scopeText(scope, "planned"));
+  return scope;
+}
+
+/** Records that the work of a planned scope is not going to run. */
+export const skipScope = (scope: EvidenceScope): readonly string[] =>
+  markScope(scope, "skipped");
+
+/** Writes the metadata last: a data file counts as published once its metadata exists. */
+function publishJson<D>(
+  { directory }: EvidenceScope,
+  { fileName, data, contract }: StructuredEvidence<D>,
 ): void {
-  writeAtomicText(manifestPath, serializeManifest(collection));
+  const dataPath = resolvePath(directory.path, fileName);
+  writeAtomicText(dataPath, validText(contract, data));
+  writeAtomicJson(`${dataPath}${SCHEMA_METADATA_SUFFIX}`, contract.schema);
 }
 
-/** Binds a structured data contract's identifier to its schema validator. */
-export type JsonContract<T> = Readonly<{
-  readonly id: DataContractId;
-  decode(raw: unknown): T;
-}>;
-
-/** Validates and atomically writes one structured data product, returning its ArtifactRef. */
-export function writeEvidenceJson<T>(
-  rootDir: string,
-  scopeDir: string,
-  fileName: string,
-  data: T,
-  contract: JsonContract<T>,
-  producer?: DataProducer,
-): ArtifactRef {
-  const filePath = resolvePath(scopeDir, fileName);
-  relativizeEvidencePath(rootDir, scopeDir, filePath);
-  const serialized = JSON.stringify(data, null, 2) + "\n";
-  contract.decode(JSON.parse(serialized));
-  writeAtomicText(filePath, serialized);
-  return {
-    path: filePath,
-    contract: contract.id,
-    mediaType: "application/json",
-    ...(producer !== undefined && { producer }),
-  };
-}
-
-export type ScopeAggregationResult = Readonly<{
-  collection: EvidenceCollection;
-  errors: readonly string[];
-}>;
+/** The original error, unchanged unless recording the interruption failed as well. */
+const interruption = (cause: unknown, errors: readonly string[]): Error =>
+  errors.length
+    ? new Error([errorMessage(cause), ...errors].join("\n"), { cause })
+    : asError(cause);
 
 /**
- * Contract-agnostic aggregation of a scope's produced ArtifactRefs into an immutable
- * EvidenceCollection, persisted atomically to manifest.json.
+ * Performs the work of one scope and publishes its outcome. Evidence that cannot be published
+ * is returned as `errors` next to the output, and the scope is then not `complete`.
  */
-export function recordScopeArtifacts(
-  collection: EvidenceCollection,
-  rootDir: string,
-  manifestPath: string,
-  scopeId: ExecutionScopeId,
-  scopeDir: string,
-  artifacts: readonly ArtifactRef[],
-  priorErrors: readonly string[] = [],
-): ScopeAggregationResult {
-  let next = collection;
-  const errors = [...priorErrors];
-
-  for (const artifact of artifacts) {
-    try {
-      const portablePath = relativizeEvidencePath(
-        rootDir,
-        scopeDir,
-        artifact.path,
-      );
-      const resolvedFile = resolveEvidencePath(rootDir, portablePath);
-      let isFile = false;
-      try {
-        isFile = statSync(resolvedFile).isFile();
-      } catch (cause) {
-        throw new Error(
-          `Artifact does not exist at ${portablePath}: ${errorMessage(cause)}`,
-          { cause },
-        );
-      }
-      if (!isFile)
-        throw new Error(`Artifact at ${portablePath} is not a regular file`);
-      next = addEvidence(next, {
-        scope: scopeId,
-        path: portablePath,
-        contract: artifact.contract,
-        ...(artifact.mediaType !== undefined && {
-          mediaType: artifact.mediaType,
-        }),
-        ...(artifact.producer !== undefined && {
-          producer: artifact.producer,
-        }),
-        availability: "complete",
-      });
-    } catch (cause) {
-      errors.push(
-        `artifact registration (${scopeId}, ${artifact.path}): ${errorMessage(cause)}`,
-      );
-    }
-  }
-
-  next = transitionScope(
-    next,
-    scopeId,
-    errors.length ? "interrupted" : "complete",
-  );
+export async function withEvidence<O, D>(
+  scope: EvidenceScope,
+  work: () => Promise<O>,
+  productOf: (output: O) => StructuredEvidence<D>,
+): Promise<Readonly<{ output: O; errors: readonly string[] }>> {
+  const started = markScope(scope, "in-progress");
   try {
-    writeManifest(manifestPath, next);
+    const output = await work();
+    const errors = [
+      ...started,
+      ...errorsOf(`evidence persistence (${scope.id})`, () =>
+        publishJson(scope, productOf(output)),
+      ),
+    ];
+    return {
+      output,
+      errors: [
+        ...errors,
+        ...markScope(scope, errors.length ? "interrupted" : "complete"),
+      ],
+    };
   } catch (cause) {
-    errors.push(`manifest write (${scopeId}): ${errorMessage(cause)}`);
+    throw interruption(cause, [...started, ...markScope(scope, "interrupted")]);
   }
-  return { collection: next, errors };
-}
-
-export function decodeManifest(raw: unknown): EvidenceCollection {
-  if (!validateManifest(raw))
-    throw new Error(
-      `Invalid ${EVIDENCE_MANIFEST_CONTRACT}: ${ajv.errorsText(validateManifest.errors)}`,
-    );
-  return assertManifestInvariants(raw);
-}
-
-export type LoadedEvidenceCollection = Readonly<{
-  rootDir: string;
-  manifestPath: string;
-  collection: EvidenceCollection;
-}>;
-
-export function readEvidenceCollection(
-  manifestOrDirPath: string,
-): LoadedEvidenceCollection {
-  const resolved = resolvePath(manifestOrDirPath);
-  const manifestPath = statSync(resolved).isDirectory()
-    ? resolvePath(resolved, "manifest.json")
-    : resolved;
-  const rootDir = dirname(manifestPath);
-  const parsed = JSON.parse(readFileSync(manifestPath, "utf8")) as unknown;
-  return { rootDir, manifestPath, collection: decodeManifest(parsed) };
-}
-
-export function readEvidenceJson(
-  rootDir: string,
-  entry: EvidenceReference,
-): unknown {
-  const filePath = resolveEvidencePath(rootDir, entry.path);
-  return JSON.parse(readFileSync(filePath, "utf8")) as unknown;
 }

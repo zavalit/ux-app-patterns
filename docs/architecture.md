@@ -98,8 +98,8 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| host | execution-model, runner, yaml | Plugin composition, preflight, execution scopes, lifecycle coordination, evidence aggregation |
-| cli | execution-model, host, sirv-cli | Command interface, configuration, presentation |
+| host | execution-model, runner, yaml | Plugin composition, preflight, execution scopes, independent run operations, evidence publication and discovery |
+| cli | execution-model, host, sirv-cli | Command interface, configuration, direct composition of the requested run operations, presentation |
 
 Neither host nor CLI depends directly on model-ujg,
 executor-playwright, focus, or application-specific implementations.
@@ -383,14 +383,18 @@ and release where required by concrete service compositions.
 
 Do not introduce a general-purpose workflow engine.
 
-## 9. Evidence Aggregation
+## 9. Evidence
 
-Evidence aggregation organizes independently produced data.
-It is not observation, verification, execution, or interpretation.
+Evidence is independently published, self-describing data.
+Publishing it is not observation, verification, execution, or
+interpretation.
+
+The filesystem is the authoritative representation. The convention
+is specified in [evidence-contracts.md](evidence-contracts.md).
 
 ### Data Contract Invariant
 
-Every aggregated data product must declare a reliable data contract.
+Every published data product must declare a reliable data contract.
 
 Structured data requires a defined, versioned, independently
 decodable serialized representation.
@@ -401,32 +405,28 @@ compatibility information for selecting a suitable reader.
 An arbitrary classification string is not a data contract.
 A TypeScript type alone is not a persisted schema.
 
-### EvidenceCollection
+### Publication and Discovery
 
-The intended evidence aggregation abstraction is a collection of
-independently produced data references correlated through execution
-identity and scope.
+Each producer publishes into the scope it was given and coordinates
+with no other producer. There is no central index to register with,
+update or finalize.
 
-The manifest is its serialized representation and the integration
-boundary for consumers.
+- An execution record states identity and lifecycle. It references
+  neither scopes nor data.
+- A scope record states identity and availability. It contains no
+  journey-specific information.
+- Metadata next to a data product states its contract or format, and
+  is written after the data. Data without metadata is unpublished.
 
-It describes:
-
-- Suite execution and run identities.
-- Related execution scopes.
-- Available data products.
-- Data contracts and native formats.
-- Portable artifact references.
-- Relevant availability and completion information.
-
-The collection does not own the contents or semantics of every
-referenced data product.
+EvidenceCollection is a value derived by reading an execution
+directory. Execution never depends on it.
 
 ### Contribution Patterns
 
 Native artifacts:
-Producers write into allocated scoped destinations and return
-contract-aware artifact references.
+Producers write into allocated scoped destinations, publish format
+metadata next to the artifact, and return contract-aware references
+to what they published. A failed publication is a lifecycle error.
 
 Domain values:
 Operations return meaningful outcomes that can be serialized at
@@ -448,16 +448,18 @@ event stream.
 | Responsibility | Owner |
 |---|---|
 | Execution identity and scope allocation | Host |
-| Native data acquisition and writing | Producer |
+| Native data and its format metadata | Producer |
 | Semantic execution values | Owning domain |
-| Serialization and persistence | Evidence persistence boundary |
+| Serialization and publication of Mesh outcomes | Evidence persistence boundary |
 | Correlation and discovery | EvidenceCollection |
 | Interpretation | Consumer |
 
 Maintain one owner of identity and directory allocation.
 
-Do not erase previously collected evidence because a later
+Do not erase previously published evidence because a later
 operation fails.
+
+Recording an interruption must not hide the error that caused it.
 
 Do not automatically persist secrets or unrelated plugin settings.
 

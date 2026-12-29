@@ -1,22 +1,76 @@
 # Mesh Evidence Data Contracts
 
-Every data product participating in Mesh evidence aggregation declares a versioned schema or identifiable native artifact format. All JSON documents are UTF-8 encoded, and every `path` in `manifest.json` is a portable POSIX relative path rooted at the suite execution directory.
+Every execution publishes its evidence as files that describe themselves. There is no manifest: the directory is the record. All JSON is UTF-8 encoded.
 
-## Generated JSON Schemas (Draft-07)
+## Layout
 
-Structured schemas are generated directly from their authoritative TypeScript domain types via `pnpm schemas:generate` (verified by `pnpm schemas:check`) and enforced with `ajv` both before publication and on read:
+```
+<execution directory>/
+  execution.json
+  <run>/<phase>/
+    scope.json
+    outcome.json
+    outcome.json.schema.json
+    playwright-trace.zip
+    playwright-trace.zip.format.json
+```
 
-| Contract ID                   | Authoritative Type                                                                                                                                                                           | Generated Schema                                                                                         | Purpose                                                                                                                                                                                                                                                                                               |
-| :---------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mesh/evidence-manifest/v1`   | `EvidenceCollection` ([collection.ts](../packages/host/src/evidence/collection.ts))                                                                                                          | [manifest.schema.json](../packages/host/src/evidence/schemas/manifest.schema.json)                       | Journey-agnostic `EvidenceCollection` (`manifest.json`): execution identity, planned/finalized `scopes` (`planned`, `in-progress`, `complete`, `interrupted`, `skipped`), collection `availability`, and portable `entries` (`scope`, `path`, `contract`, `mediaType?`, `producer?`, `availability`). |
-| `mesh/execution-outcome/v1`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` ([binding.ts](../packages/execution-model/src/binding.ts))                | [execution-outcome.schema.json](../packages/host/src/evidence/schemas/execution-outcome.schema.json)     | Live execution outcome preserving full `ExecutionOutcome` (`ExecutionStep`s, `failedStep`, `error`), operational `session` state (`completed`, `failed`, `not-started`), `lifecycleErrors?`, and run identity.                                                                                        |
-| `mesh/materialise-outcome/v1` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` ([binding.ts](../packages/execution-model/src/binding.ts))                | [materialise-outcome.schema.json](../packages/host/src/evidence/schemas/materialise-outcome.schema.json) | Materialisation outcome preserving full `ExecutionStep` history, explicit document write outcome (`write: { kind: "written", path } \| { kind: "failed", error }`) on completed materialisation, `failedStep`, `error`, `lifecycleErrors?`, and run identity.                                         |
-| `mesh/replay-outcome/v1`      | `PersistedReplayOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialisationOutcome` ([materialisation.ts](../packages/execution-model/src/materialisation.ts)) | [replay-outcome.schema.json](../packages/host/src/evidence/schemas/replay-outcome.schema.json)           | Replay outcome preserving full `MaterialisationOutcome` (`TakenStep`s, `MaterialisationResult`, `failedStep`, `error`), optional `materialisationPath`, operational `session` state, `lifecycleErrors?`, and run identity.                                                                            |
+Directory names carry no meaning. To discover evidence:
 
-## Native Artifact Contracts
+1. Read `execution.json` in the execution directory.
+2. Every directory below it that contains `scope.json` is a scope.
+3. In a scope, a data product is a file with exactly one metadata file. The metadata file has the **full name of the data file** plus a suffix, so it always names one file:
 
-Native artifacts are owned by their producer and registered without Mesh interpreting their contents (existence as a regular file is verified before marking `availability: "complete"`):
+| Suffix         | Describes       | Content                                                                                        |
+| :------------- | :-------------- | :--------------------------------------------------------------------------------------------- |
+| `.schema.json` | Structured data | The JSON Schema (Draft-07) of the data. Its `$id` is the contract.                             |
+| `.format.json` | Native artifact | `mesh/data-format/v1`: the `format`, and where known its `mediaType` and `producer` (version). |
 
-| Contract ID        | Media type        | Producer                                                           | Format                                                                               |
-| :----------------- | :---------------- | :----------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `playwright/trace` | `application/zip` | `{ "name": "@playwright/test", "version": "<installed version>" }` | Native Playwright trace archive produced by `BrowserContext.tracing.stop({ path })`. |
+Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollection` ([collection.ts](../packages/host/src/evidence/collection.ts)) implements the same steps.
+
+## Publication
+
+- Data is validated, then written, then its metadata is written. **A file without usable metadata is unpublished** and must not be taken for evidence. `readEvidenceCollection` lists such files with the reason.
+- A producer publishes its own data and metadata, and returns a reference to an artifact only after both were written.
+- Nothing published is changed afterwards. Execution and scope directories are created exclusively; existing ones are refused.
+
+## Execution lifecycle
+
+`execution.json` (`mesh/execution/v1`) holds the execution identity and its `lifecycle`. It lists neither scopes nor data.
+
+| `lifecycle`   | Meaning                                                                        |
+| :------------ | :----------------------------------------------------------------------------- |
+| `running`     | Requested operations are still being performed, or the process died.           |
+| `finished`    | Every requested operation was performed, whether or not the journey succeeded. |
+| `interrupted` | An unexpected error stopped the execution. Later scopes stay `planned`.        |
+
+## Scope availability
+
+`scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. Journey-specific information (run, checks, phase-specific results) is in the outcome.
+
+| `availability` | Meaning                                                                                                    |
+| :------------- | :--------------------------------------------------------------------------------------------------------- |
+| `planned`      | Allocated, not started. All scopes are planned before the first one starts.                                |
+| `in-progress`  | Its work started and has not ended, or the process died.                                                   |
+| `complete`     | Its work returned, its producers have stopped, and its outcome and every scope record change were written. |
+| `interrupted`  | Its work ended unexpectedly, or its outcome or a scope record change could not be written.                 |
+| `skipped`      | Its work was not going to run, such as a replay without a written document.                                |
+
+`complete` is about evidence, not about success: a failed journey with a published outcome is `complete`. It also does not promise an optional native artifact. If a producer could not publish one, the scope has no such product, the outcome names the failure in `lifecycleErrors`, and a leftover file shows up as unpublished.
+
+## Contracts
+
+Schemas are generated from their TypeScript types by `pnpm schemas:generate`, verified by `pnpm schemas:check`, and enforced with `ajv` before publication and on read.
+
+| Contract ID                   | Authoritative type                                                                                                 | Purpose                                                                                                       |
+| :---------------------------- | :----------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| `mesh/execution/v1`           | `ExecutionRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                     | `execution.json`                                                                                              |
+| `mesh/evidence-scope/v1`      | `ScopeRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                         | `scope.json`                                                                                                  |
+| `mesh/data-format/v1`         | `DataFormat` ([executor.ts](../packages/execution-model/src/executor.ts))                                          | `*.format.json`                                                                                               |
+| `mesh/execution-outcome/v1`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` | Live outcome: steps, `failedStep`, `error`, `session` state, `lifecycleErrors`, run identity.                 |
+| `mesh/materialise-outcome/v1` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` | Materialisation outcome, with the `write` result of the reusable document when the materialisation completed. |
+| `mesh/replay-outcome/v1`      | `PersistedReplayOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialisationOutcome`  | Replay outcome, with the `materialisationPath` it replayed.                                                   |
+
+| Native format      | Media type        | Producer                                 | Written by                                                      |
+| :----------------- | :---------------- | :--------------------------------------- | :-------------------------------------------------------------- |
+| `playwright/trace` | `application/zip` | `@playwright/test` and installed version | `executor-playwright`, after `tracing.stop({ path })` succeeded |

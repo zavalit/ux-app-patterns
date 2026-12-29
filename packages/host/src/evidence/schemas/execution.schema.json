@@ -1,0 +1,24 @@
+{
+  "$id": "mesh/execution/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/ExecutionRecord",
+  "definitions": {
+    "ExecutionRecord": {
+      "type": "object",
+      "properties": {
+        "contract": { "type": "string", "const": "mesh/execution/v1" },
+        "version": { "type": "number", "const": 1 },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "lifecycle": { "$ref": "#/definitions/ExecutionLifecycle" }
+      },
+      "required": ["contract", "version", "suiteExecution", "lifecycle"],
+      "additionalProperties": false
+    },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ExecutionLifecycle": {
+      "type": "string",
+      "enum": ["running", "finished", "interrupted"],
+      "description": "`running` until every requested operation was performed or an unexpected error stopped them."
+    }
+  }
+}

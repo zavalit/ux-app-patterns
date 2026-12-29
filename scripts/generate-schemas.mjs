@@ -9,10 +9,22 @@ const checkOnly = process.argv.includes("--check");
 
 const targets = [
   {
-    source: "packages/host/src/evidence/collection.ts",
-    type: "EvidenceCollection",
-    id: "mesh/evidence-manifest/v1",
-    output: "packages/host/src/evidence/schemas/manifest.schema.json",
+    source: "packages/host/src/evidence/contracts.ts",
+    type: "ExecutionRecord",
+    id: "mesh/execution/v1",
+    output: "packages/host/src/evidence/schemas/execution.schema.json",
+  },
+  {
+    source: "packages/host/src/evidence/contracts.ts",
+    type: "ScopeRecord",
+    id: "mesh/evidence-scope/v1",
+    output: "packages/host/src/evidence/schemas/scope.schema.json",
+  },
+  {
+    source: "packages/execution-model/src/executor.ts",
+    type: "DataFormat",
+    id: "mesh/data-format/v1",
+    output: "packages/host/src/evidence/schemas/data-format.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",

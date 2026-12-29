@@ -1,0 +1,35 @@
+{
+  "$id": "mesh/data-format/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/DataFormat",
+  "definitions": {
+    "DataFormat": {
+      "type": "object",
+      "properties": {
+        "contract": { "type": "string", "const": "mesh/data-format/v1" },
+        "version": { "type": "number", "const": 1 },
+        "format": { "$ref": "#/definitions/DataContractId" },
+        "mediaType": { "type": "string", "minLength": 1 },
+        "producer": { "$ref": "#/definitions/DataProducer" }
+      },
+      "required": ["contract", "version", "format"],
+      "additionalProperties": false,
+      "description": "Metadata a producer writes next to a native artifact once the artifact itself is complete."
+    },
+    "DataContractId": {
+      "type": "string",
+      "description": "Identifier of a defined, versioned data schema or identifiable native artifact format.",
+      "minLength": 1
+    },
+    "DataProducer": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      },
+      "required": ["name"],
+      "additionalProperties": false,
+      "description": "Identifies the producer and version that generated a data product, enabling compatible reader selection."
+    }
+  }
+}

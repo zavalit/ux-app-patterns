@@ -108,7 +108,7 @@ The executed path is the evidence: each State on it was recognized by its Surfac
 
 ### Which keyboard route was taken
 
-A run prints when the canonical route failed and the fallback stepped in. Every execution automatically records its manifest and per-scope semantic outcomes (including executed or replayed steps, canonical failures, check results, and optional traces) under `.mesh/runs/<executionId>/`. The suite does not state which route is expected.
+A run prints when the canonical route failed and the fallback stepped in. Every execution automatically publishes one outcome per scope (including executed or replayed steps, canonical failures and check results) and optional traces under `.mesh/runs/<executionId>/`, each next to its schema or format. The suite does not state which route is expected.
 
 ### Open: `tests/` is in the wrong place
 

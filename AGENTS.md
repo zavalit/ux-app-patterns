@@ -29,7 +29,7 @@ framework. Functional domain modeling is mandatory.
 
 - Compose responsibilities, not infrastructure platforms. No universal Runtime or container API.
 - Preserve explicit resource ownership and release semantics.
-- Aggregate independent data products through EvidenceCollection and its manifest.
+- Publish independent data products with adjacent schema or format metadata; correlate them through execution and scope identity, without a central manifest.
 - Every aggregated data product must declare a reliable schema or native format contract.
 - Preserve partial outcomes and evidence on execution or cleanup failure.
 - Keep reusable materialisation, execution evidence and derived reports distinct.

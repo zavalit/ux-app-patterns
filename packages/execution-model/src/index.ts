@@ -24,6 +24,7 @@ export {
   type View,
 } from "./observation.ts";
 export type { CheckResult, DeclaredCheck } from "./checks.ts";
+export { DATA_FORMAT_CONTRACT, FORMAT_METADATA_SUFFIX } from "./executor.ts";
 export type {
   ArtifactDirectory,
   ArtifactRef,
@@ -35,6 +36,7 @@ export type {
   ContinuationAuthorization,
   ContinuationGate,
   DataContractId,
+  DataFormat,
   DataProducer,
   DerivationResult,
   Executor,

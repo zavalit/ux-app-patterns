@@ -36,6 +36,14 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/** Node built-ins these packages may use; every other one is a violation. */
+const nodeBuiltinsAllowed: Readonly<Record<string, readonly string[]>> = {
+  "execution-model": [],
+  runner: [],
+  // Publishes format metadata next to the traces it writes.
+  "executor-playwright": ["node:fs/promises"],
+};
+
 /** Framework-agnostic dev inspector: manifest never sees DOM; overlay never sees UJG; neither sees Astro. */
 const inspectorSubpathAllowed: Readonly<Record<string, readonly string[]>> = {
   manifest: ["@ux-app-patterns/execution-model", "@ux-app-patterns/model-ujg"],
@@ -288,11 +296,7 @@ test("packages form a strict acyclic dependency DAG", () => {
           if (!resolved.startsWith(srcDir + path.sep))
             violations.push(`${relative} escapes src via ${specifier}`);
         } else if (specifier.startsWith("node:")) {
-          if (
-            pkg === "execution-model" ||
-            pkg === "runner" ||
-            pkg === "executor-playwright"
-          )
+          if (nodeBuiltinsAllowed[pkg]?.includes(specifier) === false)
             violations.push(`${relative} uses node built-in ${specifier}`);
         } else if (!allowed.has(specifier)) {
           violations.push(`${relative} imports disallowed ${specifier}`);
@@ -477,7 +481,7 @@ test("execution-model never introduces platform UX focus queries or UJG ontology
   assert.deepEqual(violations, []);
 });
 
-test("model-ujg, runner, and focus remain independent of evidence collection and manifest persistence", () => {
+test("model-ujg, runner, and focus remain independent of evidence publication and discovery", () => {
   const violations: string[] = [];
   for (const pkg of ["model-ujg", "runner", "focus"]) {
     const srcDir = path.join(packagesDir, pkg, "src");
@@ -486,12 +490,12 @@ test("model-ujg, runner, and focus remain independent of evidence collection and
       const relative = path.relative(packagesDir, file);
       const source = readFileSync(file, "utf8");
       if (
-        /\b(?:EvidenceCollection|writeManifest|readEvidenceCollection|manifest\.json)\b/.test(
+        /\b(?:EvidenceCollection|readEvidenceCollection|withEvidence|planScope|beginExecution|scope\.json|execution\.json)\b/.test(
           source,
         )
       )
         violations.push(
-          `${relative} references evidence aggregation internals`,
+          `${relative} references evidence publication internals`,
         );
     }
   }

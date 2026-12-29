@@ -1,188 +1,132 @@
-// Pure, contract-agnostic, journey-agnostic EvidenceCollection domain values and transformations.
-import type {
-  DataContractId,
-  DataProducer,
-} from "@ux-app-patterns/execution-model";
-import type { ExecutionScopeId, SuiteExecutionId } from "../suite.ts";
+// Read side of the evidence convention: derives what an execution published from its directory.
+// No part of an execution depends on it.
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, resolve as resolvePath } from "node:path";
+import type { ArtifactRef } from "@ux-app-patterns/execution-model";
+import { errorMessage } from "../errors.ts";
+import {
+  dataFormatContract,
+  EXECUTION_FILE,
+  executionContract,
+  FORMAT_METADATA_SUFFIX,
+  SCHEMA_METADATA_SUFFIX,
+  SCOPE_FILE,
+  scopeContract,
+  type ExecutionRecord,
+  type ScopeRecord,
+} from "./contracts.ts";
 
-export const EVIDENCE_MANIFEST_CONTRACT = "mesh/evidence-manifest/v1" as const;
+/** A file that must not be taken for evidence: its data or its metadata is missing or unusable. */
+export type UnpublishedFile = Readonly<{ path: string; reason: string }>;
 
-export type EvidenceAvailability = "in-progress" | "complete" | "interrupted";
-
-export type ScopeAvailability =
-  "planned" | "in-progress" | "complete" | "interrupted" | "skipped";
-
-export type EvidenceScope = Readonly<{
-  id: ExecutionScopeId;
-  availability: ScopeAvailability;
-}>;
-
-export type EvidenceReference = Readonly<{
-  scope: ExecutionScopeId;
-  /**
-   * Portable POSIX relative path rooted at the suite execution directory.
-   * @minLength 1
-   */
-  path: string;
-  contract: DataContractId;
-  /** @minLength 1 */
-  mediaType?: string;
-  producer?: DataProducer;
-  availability: EvidenceAvailability;
-}>;
+export type CollectedScope = ScopeRecord &
+  Readonly<{
+    products: readonly ArtifactRef[];
+    unpublished: readonly UnpublishedFile[];
+  }>;
 
 export type EvidenceCollection = Readonly<{
-  version: 1;
-  contract: typeof EVIDENCE_MANIFEST_CONTRACT;
-  suiteExecution: SuiteExecutionId;
-  availability: EvidenceAvailability;
-  scopes: readonly EvidenceScope[];
-  entries: readonly EvidenceReference[];
+  execution: ExecutionRecord;
+  scopes: readonly CollectedScope[];
 }>;
 
-export function assertPortableRelativePath(
-  value: string,
-  label = "path",
-): string {
+export const readJson = (filePath: string): unknown =>
+  JSON.parse(readFileSync(filePath, "utf8"));
+
+function readSchema(filePath: string): Omit<ArtifactRef, "path"> {
+  const schema = readJson(filePath);
   if (
-    !value.trim() ||
-    value.startsWith("/") ||
-    value.includes("\\") ||
-    value.includes("\0") ||
-    /^[a-zA-Z]:/.test(value)
+    typeof schema !== "object" ||
+    schema === null ||
+    !("$id" in schema) ||
+    typeof schema.$id !== "string" ||
+    !schema.$id
   )
-    throw new Error(
-      `${label} must be a portable POSIX relative path, got: ${value}`,
-    );
-  for (const segment of value.split("/")) {
-    if (!segment || segment === "." || segment === "..")
-      throw new Error(
-        `${label} must not contain empty, '.' or '..' segments, got: ${value}`,
-      );
-  }
-  return value;
+    throw new Error("schema has no $id");
+  return { contract: schema.$id, mediaType: "application/json" };
 }
 
-export function emptyCollection(
-  suiteExecution: SuiteExecutionId,
-  plannedScopes: readonly ExecutionScopeId[] = [],
-): EvidenceCollection {
-  if (!suiteExecution.trim())
-    throw new Error("suiteExecution must be a non-empty string");
-  const seen = new Set<string>();
-  const scopes: EvidenceScope[] = plannedScopes.map((id) => {
-    if (!id.trim()) throw new Error("Planned scope id must be non-empty");
-    if (seen.has(id)) throw new Error(`Duplicate planned scope: ${id}`);
-    seen.add(id);
-    return Object.freeze({ id, availability: "planned" });
-  });
-  return Object.freeze({
-    version: 1,
-    contract: EVIDENCE_MANIFEST_CONTRACT,
-    suiteExecution,
-    availability: "in-progress",
-    scopes: Object.freeze(scopes),
-    entries: Object.freeze([]),
-  });
-}
-
-export function transitionScope(
-  collection: EvidenceCollection,
-  scopeId: ExecutionScopeId,
-  availability: ScopeAvailability,
-): EvidenceCollection {
-  if (!scopeId.trim()) throw new Error("scopeId must be a non-empty string");
-  const next = Object.freeze({ id: scopeId, availability });
-  const index = collection.scopes.findIndex((scope) => scope.id === scopeId);
-  const scopes =
-    index === -1
-      ? [...collection.scopes, next]
-      : collection.scopes.map((scope, i) => (i === index ? next : scope));
-  return Object.freeze({
-    ...collection,
-    scopes: Object.freeze(scopes),
-  });
-}
-
-export function addEvidence(
-  collection: EvidenceCollection,
-  reference: EvidenceReference,
-): EvidenceCollection {
-  if (!reference.contract.trim())
-    throw new Error("Evidence contract must be a non-empty string");
-  assertPortableRelativePath(reference.path, "entry.path");
-  if (!collection.scopes.some((scope) => scope.id === reference.scope))
-    throw new Error(
-      `Cannot register evidence for undeclared execution scope: ${reference.scope}`,
-    );
-  const frozen = Object.freeze({
-    scope: reference.scope,
-    path: reference.path,
-    contract: reference.contract,
-    ...(reference.mediaType !== undefined && {
-      mediaType: reference.mediaType,
-    }),
-    ...(reference.producer !== undefined && {
-      producer: Object.freeze({ ...reference.producer }),
-    }),
-    availability: reference.availability,
-  });
-  const index = collection.entries.findIndex(
-    (entry) => entry.scope === frozen.scope && entry.path === frozen.path,
+function readFormat(filePath: string): Omit<ArtifactRef, "path"> {
+  const { format, mediaType, producer } = dataFormatContract.decode(
+    readJson(filePath),
   );
-  const entries =
-    index === -1
-      ? [...collection.entries, frozen]
-      : collection.entries.map((entry, i) => (i === index ? frozen : entry));
-  return Object.freeze({
-    ...collection,
-    entries: Object.freeze(entries),
-  });
+  return {
+    contract: format,
+    ...(mediaType !== undefined && { mediaType }),
+    ...(producer !== undefined && { producer }),
+  };
 }
 
-/** Derives final collection availability purely from scope and entry completeness. */
-export function finalizeCollection(
-  collection: EvidenceCollection,
-): EvidenceCollection {
-  const complete =
-    collection.scopes.every(
-      (scope) =>
-        scope.availability === "complete" || scope.availability === "skipped",
-    ) && collection.entries.every((entry) => entry.availability === "complete");
-  return Object.freeze({
-    ...collection,
-    availability: complete ? "complete" : "interrupted",
-  });
+const metadataReaders = [
+  { suffix: SCHEMA_METADATA_SUFFIX, read: readSchema },
+  { suffix: FORMAT_METADATA_SUFFIX, read: readFormat },
+] as const;
+
+/** The data file a metadata file describes, or the file itself when it is not metadata. */
+const dataFileOf = (name: string): string => {
+  const reader = metadataReaders.find(({ suffix }) => name.endsWith(suffix));
+  return reader ? name.slice(0, -reader.suffix.length) : name;
+};
+
+function readProduct(
+  directory: string,
+  files: ReadonlySet<string>,
+  name: string,
+): ArtifactRef | UnpublishedFile {
+  const path = resolvePath(directory, name);
+  const [reader, ambiguous] = metadataReaders.filter(({ suffix }) =>
+    files.has(`${name}${suffix}`),
+  );
+  if (!files.has(name)) return { path, reason: "metadata without data" };
+  if (!reader) return { path, reason: "no metadata" };
+  if (ambiguous) return { path, reason: "more than one metadata file" };
+  try {
+    return { path, ...reader.read(`${path}${reader.suffix}`) };
+  } catch (cause) {
+    return { path, reason: `unusable metadata: ${errorMessage(cause)}` };
+  }
 }
 
-/** Enforces relational manifest invariants beyond structural JSON Schema validation. */
-export function assertManifestInvariants(
-  collection: EvidenceCollection,
+function readScope(
+  directory: string,
+  { suiteExecution }: ExecutionRecord,
+): CollectedScope {
+  const record = scopeContract.decode(
+    readJson(resolvePath(directory, SCOPE_FILE)),
+  );
+  if (record.suiteExecution !== suiteExecution)
+    throw new Error(
+      `Scope ${record.id} belongs to execution ${record.suiteExecution}, not ${suiteExecution}`,
+    );
+  const files = new Set(
+    readdirSync(directory, { withFileTypes: true })
+      .filter((item) => item.isFile() && item.name !== SCOPE_FILE)
+      .map(({ name }) => name),
+  );
+  const found = [...new Set([...files].map(dataFileOf))]
+    .sort()
+    .map((name) => readProduct(directory, files, name));
+  return {
+    ...record,
+    products: found.filter((item) => "contract" in item),
+    unpublished: found.filter((item) => "reason" in item),
+  };
+}
+
+/** Discovers every scope below `executionDir`: a scope is a directory holding a scope record. */
+export function readEvidenceCollection(
+  executionDir: string,
 ): EvidenceCollection {
-  const seenScopes = new Set<string>();
-  for (const scope of collection.scopes) {
-    if (!scope.id.trim())
-      throw new Error("Manifest scope id must be non-empty");
-    if (seenScopes.has(scope.id))
-      throw new Error(`Duplicate scope in manifest.scopes: ${scope.id}`);
-    seenScopes.add(scope.id);
-  }
-  const seenEntries = new Set<string>();
-  for (let i = 0; i < collection.entries.length; i++) {
-    const entry = collection.entries[i]!;
-    if (!entry.contract.trim())
-      throw new Error(`manifest.entries[${i}].contract must be non-empty`);
-    assertPortableRelativePath(entry.path, `manifest.entries[${i}].path`);
-    if (!seenScopes.has(entry.scope))
-      throw new Error(
-        `manifest.entries[${i}] references undeclared scope ${entry.scope}`,
-      );
-    const key = `${entry.scope}\0${entry.path}`;
-    if (seenEntries.has(key))
-      throw new Error(
-        `Duplicate entry in manifest.entries for scope ${entry.scope} and path ${entry.path}`,
-      );
-    seenEntries.add(key);
-  }
-  return collection;
+  const execution = executionContract.decode(
+    readJson(resolvePath(executionDir, EXECUTION_FILE)),
+  );
+  return {
+    execution,
+    scopes: readdirSync(executionDir, { recursive: true, encoding: "utf8" })
+      .filter((path) => basename(path) === SCOPE_FILE)
+      .sort()
+      .map((path) =>
+        readScope(resolvePath(executionDir, dirname(path)), execution),
+      ),
+  };
 }

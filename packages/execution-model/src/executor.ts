@@ -192,7 +192,25 @@ export type ArtifactDirectory = Readonly<{
   path: string;
 }>;
 
-/** Contract-aware reference to one artifact produced during a session. */
+export const DATA_FORMAT_CONTRACT = "mesh/data-format/v1" as const;
+
+/** Appended to the full file name of a native artifact, so metadata names exactly one file. */
+export const FORMAT_METADATA_SUFFIX = ".format.json";
+
+/** Metadata a producer writes next to a native artifact once the artifact itself is complete. */
+export type DataFormat = Readonly<{
+  contract: typeof DATA_FORMAT_CONTRACT;
+  version: 1;
+  format: DataContractId;
+  /** @minLength 1 */
+  mediaType?: string;
+  producer?: DataProducer;
+}>;
+
+/**
+ * Contract-aware reference to one artifact produced during a session. A producer returns it
+ * only after both the artifact and its metadata were written.
+ */
 export type ArtifactRef = Readonly<{
   path: string;
   contract: DataContractId;

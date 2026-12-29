@@ -5,22 +5,28 @@ import {
   assertNever,
   type ArtifactRef,
   type CheckResult,
+  type ExecutionOutcome,
   type ExecutionStep,
   type FailedStep,
+  type MaterialisationOutcome,
   type PerformedAction,
 } from "@ux-app-patterns/execution-model";
 import {
-  executeSuite,
+  beginExecution,
+  executeRun,
   findingsOf,
+  finishExecution,
   loadSuite,
+  materialiseRun,
+  planScope,
+  replayRun,
+  skipScope,
+  writtenMaterialisationPath,
   type EvidenceSuiteTarget,
-  type ExecutionMode,
-  type LiveRunResult,
-  type MaterialiseRunResult,
+  type MaterialiseResult,
   type Registry,
-  type ReplayRunResult,
   type Run,
-  type SuiteRunResult,
+  type SessionAttempt,
 } from "@ux-app-patterns/host";
 import { parseCliArgs, USAGE, type CliOptions } from "./args.ts";
 
@@ -208,10 +214,10 @@ function failRun(
 }
 
 function presentLive(
-  header: string,
-  { run, attempt, evidenceErrors }: LiveRunResult,
+  run: Run,
+  attempt: SessionAttempt<ExecutionOutcome>,
 ): string | undefined {
-  printEvidenceErrors(evidenceErrors);
+  const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
   const { session } = attempt;
@@ -250,10 +256,10 @@ function presentLive(
 }
 
 function presentMaterialise(
-  header: string,
-  { attempt, evidenceErrors }: MaterialiseRunResult,
+  run: Run,
+  attempt: SessionAttempt<MaterialiseResult>,
 ): string | undefined {
-  printEvidenceErrors(evidenceErrors);
+  const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
   const { session } = attempt;
@@ -294,10 +300,10 @@ function presentMaterialise(
 }
 
 function presentReplay(
-  header: string,
-  { run, attempt, evidenceErrors }: ReplayRunResult,
+  run: Run,
+  attempt: SessionAttempt<MaterialisationOutcome>,
 ): string | undefined {
-  printEvidenceErrors(evidenceErrors);
+  const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
   const { session } = attempt;
@@ -333,84 +339,143 @@ function presentReplay(
   }
 }
 
-function presentRun(item: SuiteRunResult): string | undefined {
-  const header = formatRunHeader(item.run);
-  console.log(`\n── ${header}`);
-  switch (item.kind) {
-    case "live":
-      return presentLive(header, item);
-    case "materialise":
-      return presentMaterialise(header, item);
-    case "replay":
-      return presentReplay(header, item);
-    case "materialise-and-replay": {
-      const matProblem = presentMaterialise(header, item.materialise);
-      if (item.replay.kind === "replay")
-        return presentReplay(header, item.replay) ?? matProblem;
-      printEvidenceErrors(item.replay.evidenceErrors);
-      return matProblem;
-    }
-    default:
-      return assertNever(item, "Unexpected suite run result");
+function printRunHeader(run: Run) {
+  console.log(`\n── ${formatRunHeader(run)}`);
+}
+
+const materialisationPathOf = (outDir: string, run: Run): string =>
+  resolve(outDir, artifactFileName(run));
+
+/**
+ * Plans all items, then performs them one after another. An unexpected error stops the
+ * sequence and is returned next to the outputs that came before it.
+ */
+async function inSequence<T, O>(
+  plan: () => readonly T[],
+  perform: (item: T) => Promise<O>,
+): Promise<Readonly<{ outputs: readonly O[]; failure?: Error }>> {
+  const outputs: O[] = [];
+  try {
+    for (const item of plan()) outputs.push(await perform(item));
+    return { outputs };
+  } catch (cause) {
+    const failure = cause instanceof Error ? cause : new Error(String(cause));
+    return { outputs, failure };
   }
 }
 
-function executionModeOf({
-  materialise,
-  replay,
-  outDir,
-}: Pick<PerformOptions, "materialise" | "replay" | "outDir">): ExecutionMode {
-  if (!materialise && !replay) return { kind: "live" };
-  const materialisationPathOf = (run: Run) =>
-    resolve(outDir, artifactFileName(run));
-  if (materialise && replay)
-    return { kind: "materialise-and-replay", materialisationPathOf };
-  return {
-    kind: materialise ? "materialise" : "replay",
-    materialisationPathOf,
-  };
-}
+const performLive = (runs: readonly Run[]) =>
+  inSequence(
+    () =>
+      runs.map((run) => ({
+        run,
+        scope: planScope(run.allocateScope("execute")),
+      })),
+    async ({ run, scope }) => {
+      const { output, errors } = await executeRun(run, scope);
+      printRunHeader(run);
+      printEvidenceErrors(errors);
+      return { problem: presentLive(run, output), errors };
+    },
+  );
 
-/** Performs every run through the host's evidence-aggregating suite execution pipeline. */
+const performMaterialise = (runs: readonly Run[], outDir: string) =>
+  inSequence(
+    () =>
+      runs.map((run) => ({
+        run,
+        path: materialisationPathOf(outDir, run),
+        scope: planScope(run.allocateScope("materialise")),
+      })),
+    async ({ run, path, scope }) => {
+      const { output, errors } = await materialiseRun(run, scope, path);
+      printRunHeader(run);
+      printEvidenceErrors(errors);
+      return { problem: presentMaterialise(run, output), errors };
+    },
+  );
+
+const performReplay = (runs: readonly Run[], outDir: string) =>
+  inSequence(
+    () =>
+      runs.map((run) => ({
+        run,
+        path: materialisationPathOf(outDir, run),
+        scope: planScope(run.allocateScope("replay")),
+      })),
+    async ({ run, path, scope }) => {
+      const { output, errors } = await replayRun(run, scope, path);
+      printRunHeader(run);
+      printEvidenceErrors(errors);
+      return { problem: presentReplay(run, output), errors };
+    },
+  );
+
+/** Replays each document right after writing it; what was not written is not replayed. */
+const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
+  inSequence(
+    () =>
+      runs.map((run) => ({
+        run,
+        path: materialisationPathOf(outDir, run),
+        materialiseScope: planScope(run.allocateScope("materialise")),
+        replayScope: planScope(run.allocateScope("replay")),
+      })),
+    async ({ run, path, materialiseScope, replayScope }) => {
+      const materialised = await materialiseRun(run, materialiseScope, path);
+      const written = writtenMaterialisationPath(materialised.output);
+      const replayed =
+        written === undefined
+          ? { output: undefined, errors: skipScope(replayScope) }
+          : await replayRun(run, replayScope, written);
+      printRunHeader(run);
+      printEvidenceErrors(materialised.errors);
+      const materialiseProblem = presentMaterialise(run, materialised.output);
+      printEvidenceErrors(replayed.errors);
+      const replayProblem =
+        replayed.output && presentReplay(run, replayed.output);
+      return {
+        problem: replayProblem ?? materialiseProblem,
+        errors: [...materialised.errors, ...replayed.errors],
+      };
+    },
+  );
+
+const listed = (title: string, lines: readonly string[]): readonly string[] =>
+  lines.length
+    ? [`${title}:\n${lines.map((line) => `  ${line}`).join("\n")}`]
+    : [];
+
+/** Performs the requested operations for every run and rejects if any of them had a problem. */
 export async function performRuns(
   runs: readonly Run[],
-  options: PerformOptions,
+  { suite, materialise, replay, outDir }: PerformOptions,
 ): Promise<void> {
-  const problems: string[] = [];
-  let yielded = 0;
-  let persistenceError: unknown;
+  const perform = materialise
+    ? replay
+      ? performMaterialiseAndReplay
+      : performMaterialise
+    : replay
+      ? performReplay
+      : performLive;
 
-  try {
-    for await (const item of executeSuite(
-      options.suite,
-      runs,
-      executionModeOf(options),
-    )) {
-      yielded++;
-      const problem = presentRun(item);
-      if (problem) problems.push(problem);
-    }
-  } catch (cause) {
-    persistenceError = cause;
-  } finally {
-    if (yielded > 0 || !persistenceError)
-      console.log(`\nEvidence manifest: ${options.suite.manifestPath}`);
-  }
+  beginExecution(suite);
+  const { outputs, failure } = await perform(runs, outDir);
+  const unfinished = finishExecution(
+    suite,
+    failure ? "interrupted" : "finished",
+  );
+  console.log(`\nEvidence: ${suite.rootDir}`);
 
-  if (problems.length && persistenceError) {
-    const persistMsg =
-      persistenceError instanceof Error
-        ? persistenceError.message
-        : String(persistenceError);
-    throw new Error(
-      `\n${problems.length} of ${runs.length} runs failed:\n${problems.map((problem) => `  ${problem}`).join("\n")}\n${persistMsg}`,
-    );
-  }
-  if (persistenceError) throw persistenceError;
-  if (problems.length)
-    throw new Error(
-      `\n${problems.length} of ${runs.length} runs failed:\n${problems.map((problem) => `  ${problem}`).join("\n")}`,
-    );
+  const problems = outputs.flatMap(({ problem }) => problem ?? []);
+  const errors = [...outputs.flatMap((output) => output.errors), ...unfinished];
+  const report = [
+    ...listed(`\n${problems.length} of ${runs.length} runs failed`, problems),
+    ...(failure ? [failure.message] : []),
+    ...listed("Evidence persistence failed", errors),
+  ];
+  if (report.length)
+    throw new Error(report.join("\n"), failure && { cause: failure });
 }
 
 export async function runCli(

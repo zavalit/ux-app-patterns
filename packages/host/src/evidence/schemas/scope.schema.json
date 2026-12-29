@@ -1,0 +1,32 @@
+{
+  "$id": "mesh/evidence-scope/v1",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/ScopeRecord",
+  "definitions": {
+    "ScopeRecord": {
+      "type": "object",
+      "properties": {
+        "contract": { "type": "string", "const": "mesh/evidence-scope/v1" },
+        "version": { "type": "number", "const": 1 },
+        "id": { "$ref": "#/definitions/ExecutionScopeId" },
+        "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
+        "availability": { "$ref": "#/definitions/ScopeAvailability" }
+      },
+      "required": [
+        "contract",
+        "version",
+        "id",
+        "suiteExecution",
+        "availability"
+      ],
+      "additionalProperties": false
+    },
+    "ExecutionScopeId": { "type": "string", "minLength": 1 },
+    "SuiteExecutionId": { "type": "string", "minLength": 1 },
+    "ScopeAvailability": {
+      "type": "string",
+      "enum": ["planned", "in-progress", "complete", "interrupted", "skipped"],
+      "description": "- `planned`: allocated, not started.\n- `in-progress`: its work started and has not ended, or its process died.\n- `complete`: its work returned, its producers have stopped, and its outcome is published.   Says nothing about whether the journey succeeded.\n- `interrupted`: its work ended unexpectedly, or its evidence could not be published.\n- `skipped`: its work was not going to run."
+    }
+  }
+}
