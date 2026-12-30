@@ -288,7 +288,7 @@ export type RunDescriptor = Readonly<{
 export type RunIdentity = RunDescriptor &
   Readonly<{
     id: RunId;
-    /** This run is only performed if that one did not fail. It is listed earlier. */
+    /** This run is only performed if that one was completed. It is listed earlier. */
     after?: RunId;
   }>;
 

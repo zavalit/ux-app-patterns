@@ -253,9 +253,10 @@ declares its subject, and consecutive Steps at the same Touchpoint are
 one prepared journey.
 
 Each of these prepared journeys is performed only if the one before it
-was experienced to its end and passed its checks, otherwise it is
-skipped and reported as not performed. A failed verification of an
-Artifact does not count here, although it fails the command. This is the only dependency between runs, and a suite cannot declare one.
+was completed, otherwise it is skipped and reported as not performed.
+What checks and verifiers find fails the command, but does not say
+that the journey ended early, so the next one is still performed. This
+is the only dependency between runs, and a suite cannot declare one.
 Nothing passes from one session to the next, except through the
 applications themselves.
 

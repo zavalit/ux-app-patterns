@@ -104,7 +104,7 @@ export type PreparedJourney = Readonly<{
   bind(transitionValues: Readonly<Record<Id, TransitionValue>>): BoundJourney;
 }>;
 
-/** Performed in this order, each only if the one before it did not fail. An Effect that was not found is no failure here. */
+/** Performed in this order, each only if the one before it was completed, whatever was found on the way. */
 export type PreparedSequence = readonly PreparedJourney[];
 
 export interface ModelBinding {

@@ -177,20 +177,13 @@ function printEvidenceErrors(errors: readonly string[]) {
   for (const error of errors) console.log(`   evidence error: ${error}`);
 }
 
-function printVerdict(findings: readonly string[], okMessage: string) {
-  for (const finding of findings) console.log(`✗ ${finding}`);
-  if (!findings.length) console.log(`✓ ${okMessage}`);
-}
+/** What a run amounted to. Findings fail the command, and only `blocked` keeps the next run from being performed. */
+type Verdict = Readonly<{
+  progression: "completed" | "blocked";
+  findings: readonly string[];
+}>;
 
-/** What a run amounted to, for the command and for the runs that need it. */
-type Verdict =
-  | Readonly<{ kind: "succeeded" }>
-  /** Experienced as modeled, but an Effect was not found. What comes next can still be performed. */
-  | Readonly<{ kind: "effect-failed"; problem: string }>
-  | Readonly<{ kind: "failed"; problem: string }>;
-
-function failRun(
-  header: string,
+function blockedBy(
   message: string,
   artifacts: readonly ArtifactRef[] = [],
   lifecycleErrors?: readonly string[],
@@ -199,35 +192,26 @@ function failRun(
   printFailedStep(failedStep);
   printArtifacts(artifacts, lifecycleErrors);
   console.log(`✗ ${message}`);
-  return { kind: "failed", problem: `${header}: ${message}` };
+  return { progression: "blocked", findings: [message] };
 }
 
-/** Of a journey that was performed to its end. */
-function concludeRun(
-  header: string,
+function completedWith(
   findings: readonly string[],
-  effects: readonly EffectResult[],
   okMessage: string,
 ): Verdict {
-  const effectFindings = effectFindingsOf(effects);
-  printVerdict([...findings, ...effectFindings], okMessage);
-  if (findings.length) return { kind: "failed", problem: header };
-  return effectFindings.length
-    ? { kind: "effect-failed", problem: header }
-    : { kind: "succeeded" };
+  for (const finding of findings) console.log(`✗ ${finding}`);
+  if (!findings.length) console.log(`✓ ${okMessage}`);
+  return { progression: "completed", findings };
 }
 
 function presentLive(
   run: Run,
   attempt: SessionAttempt<ExecutionOutcome>,
 ): Verdict {
-  const header = formatRunHeader(run);
-  if (attempt.kind === "rejected")
-    return failRun(header, attempt.error.message);
+  if (attempt.kind === "rejected") return blockedBy(attempt.error.message);
   const { session } = attempt;
   if (session.kind === "failed") {
-    return failRun(
-      header,
+    return blockedBy(
       session.error.message,
       session.artifacts,
       session.lifecycleErrors,
@@ -241,8 +225,7 @@ function presentLive(
   }
   switch (outcome.kind) {
     case "failed":
-      return failRun(
-        header,
+      return blockedBy(
         outcome.error.message,
         session.artifacts,
         session.lifecycleErrors,
@@ -250,12 +233,10 @@ function presentLive(
       );
     case "completed": {
       const checks = outcome.steps.flatMap(({ checks = [] }) => checks);
-      const findings = findingsOf(run, checks);
+      const effects = effectsOf(outcome.steps);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      return concludeRun(
-        header,
-        findings,
-        effectsOf(outcome.steps),
+      return completedWith(
+        [...findingsOf(run, checks), ...effectFindingsOf(effects)],
         outcome.summary,
       );
     }
@@ -265,16 +246,12 @@ function presentLive(
 }
 
 function presentMaterialise(
-  run: Run,
   attempt: SessionAttempt<MaterialiseResult>,
 ): Verdict {
-  const header = formatRunHeader(run);
-  if (attempt.kind === "rejected")
-    return failRun(header, attempt.error.message);
+  if (attempt.kind === "rejected") return blockedBy(attempt.error.message);
   const { session } = attempt;
   if (session.kind === "failed") {
-    return failRun(
-      header,
+    return blockedBy(
       session.error.message,
       session.artifacts,
       session.lifecycleErrors,
@@ -284,8 +261,7 @@ function presentMaterialise(
   for (const step of outcome.steps) printStep(step);
   switch (outcome.kind) {
     case "failed":
-      return failRun(
-        header,
+      return blockedBy(
         outcome.error.message,
         session.artifacts,
         session.lifecycleErrors,
@@ -293,8 +269,7 @@ function presentMaterialise(
       );
     case "completed":
       if (outcome.write.kind === "failed") {
-        return failRun(
-          header,
+        return blockedBy(
           outcome.write.error.message,
           session.artifacts,
           session.lifecycleErrors,
@@ -302,7 +277,7 @@ function presentMaterialise(
       }
       console.log(`Materialised ${outcome.write.path}`);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      return { kind: "succeeded" };
+      return { progression: "completed", findings: [] };
     default:
       return assertNever(outcome, "Unexpected materialise outcome");
   }
@@ -312,13 +287,10 @@ function presentReplay(
   run: Run,
   attempt: SessionAttempt<MaterialisationOutcome>,
 ): Verdict {
-  const header = formatRunHeader(run);
-  if (attempt.kind === "rejected")
-    return failRun(header, attempt.error.message);
+  if (attempt.kind === "rejected") return blockedBy(attempt.error.message);
   const { session } = attempt;
   if (session.kind === "failed") {
-    return failRun(
-      header,
+    return blockedBy(
       session.error.message,
       session.artifacts,
       session.lifecycleErrors,
@@ -329,8 +301,7 @@ function presentReplay(
   effects.forEach(printEffect);
   switch (outcome.kind) {
     case "failed":
-      return failRun(
-        header,
+      return blockedBy(
         outcome.error.message,
         session.artifacts,
         session.lifecycleErrors,
@@ -338,11 +309,13 @@ function presentReplay(
       );
     case "completed": {
       const { checks, ...result } = outcome.result;
-      const findings = findingsOf(run, checks);
       for (const check of checks) console.log(formatCheck(check));
       console.log("Replay completed", result);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      return concludeRun(header, findings, effects, "Replayed");
+      return completedWith(
+        [...findingsOf(run, checks), ...effectFindingsOf(effects)],
+        "Replayed",
+      );
     }
     default:
       return assertNever(outcome, "Unexpected replay outcome");
@@ -359,25 +332,23 @@ const materialisationPathOf = (outDir: string, run: Run): string =>
 /** A run with everything that was planned for it. */
 type Planned = Readonly<{ run: Run; scopes: readonly ExecutionScope[] }>;
 
-type Output =
-  | Readonly<{
-      kind: "performed";
-      verdict: Verdict;
-      errors: readonly string[];
-    }>
-  | Readonly<{ kind: "skipped"; header: string; errors: readonly string[] }>;
+type Output = Readonly<{ run: Run; errors: readonly string[] }> &
+  (
+    | Readonly<{ kind: "performed"; verdict: Verdict }>
+    | Readonly<{ kind: "skipped" }>
+  );
 
 function skipRun({ run, scopes }: Planned): Output {
   printRunHeader(run);
   const errors = scopes.flatMap(skipScope);
   printEvidenceErrors(errors);
-  console.log("- Not performed, because the run before it failed");
-  return { kind: "skipped", header: formatRunHeader(run), errors };
+  console.log("- Not performed, because the run before it was not completed");
+  return { kind: "skipped", run, errors };
 }
 
 /**
  * Plans all items, then performs them one after another. One whose run needs an earlier run that
- * failed is skipped. An unexpected error stops the sequence and is returned next to the
+ * was not completed is skipped. An unexpected error stops the sequence and is returned next to the
  * outputs that came before it.
  */
 async function inSequence<T extends Planned>(
@@ -385,16 +356,19 @@ async function inSequence<T extends Planned>(
   perform: (item: T) => Promise<Output>,
 ): Promise<Readonly<{ outputs: readonly Output[]; failure?: Error }>> {
   const outputs: Output[] = [];
-  const experienced = new Set<RunId>();
+  const completed = new Set<RunId>();
   try {
     for (const item of plan()) {
       const { id, after } = item.run;
       const output =
-        after === undefined || experienced.has(after)
+        after === undefined || completed.has(after)
           ? await perform(item)
           : skipRun(item);
-      if (output.kind === "performed" && output.verdict.kind !== "failed")
-        experienced.add(id);
+      if (
+        output.kind === "performed" &&
+        output.verdict.progression === "completed"
+      )
+        completed.add(id);
       outputs.push(output);
     }
     return { outputs };
@@ -415,7 +389,12 @@ const performLive = (runs: readonly Run[]) =>
       const { output, errors } = await executeRun(run, scope);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { kind: "performed", verdict: presentLive(run, output), errors };
+      return {
+        kind: "performed",
+        run,
+        verdict: presentLive(run, output),
+        errors,
+      };
     },
   );
 
@@ -433,7 +412,8 @@ const performMaterialise = (runs: readonly Run[], outDir: string) =>
       printEvidenceErrors(errors);
       return {
         kind: "performed",
-        verdict: presentMaterialise(run, output),
+        run,
+        verdict: presentMaterialise(output),
         errors,
       };
     },
@@ -451,7 +431,12 @@ const performReplay = (runs: readonly Run[], outDir: string) =>
       const { output, errors } = await replayRun(run, scope, path);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { kind: "performed", verdict: presentReplay(run, output), errors };
+      return {
+        kind: "performed",
+        run,
+        verdict: presentReplay(run, output),
+        errors,
+      };
     },
   );
 
@@ -473,10 +458,11 @@ const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
           : await replayRun(run, replayScope, written);
       printRunHeader(run);
       printEvidenceErrors(materialised.errors);
-      const materialiseVerdict = presentMaterialise(run, materialised.output);
+      const materialiseVerdict = presentMaterialise(materialised.output);
       printEvidenceErrors(replayed.errors);
       return {
         kind: "performed",
+        run,
         // There is something to replay only if materialising succeeded.
         verdict: replayed.output
           ? presentReplay(run, replayed.output)
@@ -550,12 +536,12 @@ export async function performRuns(
   console.log(`\nEvidence: ${suite.rootDir}`);
 
   const problems = outputs.flatMap((output) =>
-    output.kind === "performed" && output.verdict.kind !== "succeeded"
-      ? [output.verdict.problem]
+    output.kind === "performed" && output.verdict.findings.length
+      ? `${formatRunHeader(output.run)}: ${output.verdict.findings.join("; ")}`
       : [],
   );
   const skipped = outputs.flatMap((output) =>
-    output.kind === "skipped" ? output.header : [],
+    output.kind === "skipped" ? formatRunHeader(output.run) : [],
   );
   const errors = [
     ...outputs.flatMap((output) => output.errors),
@@ -564,7 +550,10 @@ export async function performRuns(
   ];
   const report = [
     ...listed(`\n${problems.length} of ${runs.length} runs failed`, problems),
-    ...listed("Not performed, because the run before failed", skipped),
+    ...listed(
+      "Not performed, because the run before was not completed",
+      skipped,
+    ),
     ...(failure ? [failure.message] : []),
     ...listed(
       "Preparations failed",

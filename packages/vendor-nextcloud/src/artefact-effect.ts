@@ -13,8 +13,9 @@ import { accessOf, readerOf, type Reader } from "./access.ts";
 import { publish } from "./publish.ts";
 import { refuseUnknown, textOf } from "./settings.ts";
 import {
+  readDocument,
   receivedShares,
-  statusOfDocument,
+  type DocumentRead,
   type ReceivedShare,
 } from "./shares.ts";
 
@@ -24,8 +25,8 @@ type Observation = Readonly<{
   name: string;
   /** The shares of that name, which can be none. */
   shares: readonly ReceivedShare[];
-  /** How the application answers when the recipient reads the document. Only known where it is accepted. */
-  documentStatus?: number;
+  /** What comes of the recipient reading the document. Only tried where it is accepted. */
+  document?: DocumentRead;
 }>;
 
 /** In this order, so that a share that is accepted meanwhile is not missed. It may then be found twice. */
@@ -58,14 +59,14 @@ async function observe(
     ? {
         name,
         shares,
-        documentStatus: await statusOfDocument(recipient, share),
+        document: await readDocument(recipient, share),
       }
     : { name, shares };
 }
 
 /** Consuming a share is accepting it: the model has no other word for that. `recipient` is only named in messages. */
 function verdictOn(
-  { name, shares, documentStatus }: Observation,
+  { name, shares, document }: Observation,
   relation: ArtifactOccurrence["relation"],
   recipient: string,
 ): ArtifactVerdict {
@@ -81,11 +82,13 @@ function verdictOn(
     return failed(
       `The share of ${name} is still ${share.state} for ${recipient}`,
     );
-  return documentStatus === 200
-    ? { kind: "verified" }
-    : failed(
-        `${recipient} cannot read the shared ${name}: it answers ${documentStatus}`,
-      );
+  if (document?.kind === "answered" && document.status === 200)
+    return { kind: "verified" };
+  const reason =
+    document?.kind === "answered"
+      ? `it answers ${document.status}`
+      : (document?.message ?? "it was not tried");
+  return failed(`${recipient} cannot read the shared ${name}: ${reason}`);
 }
 
 const text = { type: "string", minLength: 1 };
@@ -164,7 +167,7 @@ const schema = {
     documentStatus: {
       type: "integer",
       description:
-        "The HTTP status with which the recipient's application answered a request for the document. Only asked where a single share is accepted and that matters.",
+        "The HTTP status with which the recipient's application answered a request for the document. It is requested where a consumed Artifact has a single share and that is accepted. If the status is missing there, the answer was missing or broke off, and the outcome of the run says why.",
     },
   },
   required: ["contract", "occurrence", "recipient", "name", "shares"],
@@ -175,7 +178,7 @@ const publishObservation = (
   evidence: ArtifactDirectory,
   { id, step, relationship, effect, relation, artifact }: ArtifactOccurrence,
   recipient: Reader,
-  { name, shares, documentStatus }: Observation,
+  { name, shares, document }: Observation,
 ): Promise<void> =>
   publish(evidence, `federated-share.${id}.json`, schema, {
     occurrence: {
@@ -197,7 +200,7 @@ const publishObservation = (
         state,
       }),
     ),
-    ...(documentStatus !== undefined && { documentStatus }),
+    ...(document?.kind === "answered" && { documentStatus: document.status }),
   });
 
 export default {

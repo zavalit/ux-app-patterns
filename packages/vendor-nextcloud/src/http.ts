@@ -36,13 +36,21 @@ export const jsonOf = (response: Response): Promise<unknown> =>
     );
   });
 
+const brokenOff =
+  ({ url, status }: Response) =>
+  (cause: unknown): never => {
+    throw new Error(
+      `${url} answered ${status} and broke off: ${codeOf(cause)}`,
+    );
+  };
+
+/** Receives all of the answer without keeping it, because it can be of any size. */
+export const readToEnd = async (response: Response): Promise<void> =>
+  response.body?.pipeTo(new WritableStream()).catch(brokenOff(response));
+
 /** The status and, where Nextcloud adds a code of its own, that too. Its message is left out. */
 export async function statusOf(response: Response): Promise<string> {
-  const body = await response.text().catch((cause: unknown) => {
-    throw new Error(
-      `${response.url} answered ${response.status} and broke off: ${codeOf(cause)}`,
-    );
-  });
+  const body = await response.text().catch(brokenOff(response));
   const [, code] = /"statuscode":(\d{3,4})\b/.exec(body) ?? [];
   return code === undefined || code === `${response.status}`
     ? `${response.status}`

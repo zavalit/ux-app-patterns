@@ -1,7 +1,7 @@
 // Shares between accounts of different applications, by the sharing interface of Nextcloud. Only reads them.
 import { type Federation, type Reader } from "./access.ts";
 import { baseAddress } from "./applications.ts";
-import { jsonOf, send, statusOf } from "./http.ts";
+import { jsonOf, readToEnd, send, statusOf } from "./http.ts";
 import { mappingOf, textOf } from "./settings.ts";
 
 /** A share as its recipient has it. `remote` and `remoteId` are the application it comes from, and its id there. */
@@ -83,17 +83,29 @@ export async function receivedShares(
   });
 }
 
+/** What came of reading a document. `unanswered`: there was no answer, or not all of it. */
+export type DocumentRead =
+  | Readonly<{ kind: "answered"; status: number }>
+  | Readonly<{ kind: "unanswered"; message: string }>;
+
 /** Reads the document to its end. The recipient's application gets it from the one it comes from. */
-export async function statusOfDocument(
+export async function readDocument(
   recipient: Reader,
   { path }: ReceivedShare,
-): Promise<number> {
+): Promise<DocumentRead> {
   const file = path.split("/").filter(Boolean).map(encodeURIComponent);
-  const response = await recipient.read(
-    ["remote.php/dav/files", encodeURIComponent(recipient.user), ...file].join(
-      "/",
-    ),
-  );
-  await statusOf(response);
-  return response.status;
+  try {
+    const response = await recipient.read(
+      [
+        "remote.php/dav/files",
+        encodeURIComponent(recipient.user),
+        ...file,
+      ].join("/"),
+    );
+    await readToEnd(response);
+    return { kind: "answered", status: response.status };
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return { kind: "unanswered", message };
+  }
 }
