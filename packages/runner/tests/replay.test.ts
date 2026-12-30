@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type {
   ArtifactRef,
+  ArtifactVerifier,
   AttemptOutcome,
   CheckResult,
   DeclaredCheck,
@@ -107,7 +108,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 4,
+      version: 5,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [],
@@ -118,18 +119,18 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 3,
+      version: 4,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
       relationships: [],
     } as unknown as Materialisation),
-    /it has format 3, and this runner needs 4/,
+    /it has format 4, and this runner needs 5/,
   );
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 4,
+      version: 5,
       entry: "urn:entry",
       inputMode: "default",
       opening: [exp("urn:open")],
@@ -140,7 +141,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 4,
+      version: 5,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -162,7 +163,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 4,
+      version: 5,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -189,7 +190,7 @@ test("an incomplete or mismatched saved artifact is refused before opening an ex
 
   await assert.rejects(
     executeMaterialisation(executor, {
-      version: 4,
+      version: 5,
       entry: "urn:entry",
       inputMode: "keyboard",
       opening: [exp("urn:open")],
@@ -233,7 +234,7 @@ test("an interaction or fallback of another inputMode is refused before a sessio
         },
       },
       {
-        version: 4,
+        version: 5,
         entry: "urn:entry",
         inputMode: "keyboard",
         opening: [exp("urn:open")],
@@ -279,7 +280,7 @@ test("an interaction or fallback of another inputMode is refused before a sessio
 test("intermediate move steps omit target and final targeted step fails closed when not unique", async () => {
   const replayed: PhysicalStep[] = [];
   const plan: Materialisation = {
-    version: 4,
+    version: 5,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -319,7 +320,6 @@ test("intermediate move steps omit target and final targeted step fails closed w
   assert.equal(session.kind, "completed");
   assert.equal(session.result.kind, "completed");
   assert.deepEqual(session.result.result, {
-    unverified: [],
     assumed: [],
     checks: [],
     canonicalFailures: [],
@@ -349,7 +349,7 @@ test("a replay returns every relationship that it took, plus failedStep and arti
     after: [exp("urn:after")],
   });
   const plan: Materialisation = {
-    version: 4,
+    version: 5,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -408,7 +408,7 @@ test("a replay returns every relationship that it took, plus failedStep and arti
 
 test("fallback runs only when AttemptOutcome is unchanged and before expectations still hold, keeping canonical failure recorded", async () => {
   const plan: Materialisation = {
-    version: 4,
+    version: 5,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -535,7 +535,7 @@ test("fallback runs only when AttemptOutcome is unchanged and before expectation
 
 test("declared checks execute at atStep and fail closed if no observer is attached", async () => {
   const plan: Materialisation = {
-    version: 4,
+    version: 5,
     entry: "urn:entry",
     inputMode: "keyboard",
     opening: [exp("urn:open")],
@@ -599,4 +599,94 @@ test("declared checks execute at atStep and fail closed if no observer is attach
       status: "passed",
     },
   ]);
+});
+
+test("each Artifact of an Effect keeps its own result, and the replay goes on whatever that is", async () => {
+  const asked: string[] = [];
+  const evidence = { path: "/evidence" };
+  const verifier = (
+    artifact: string,
+    verdict: () => ReturnType<ArtifactVerifier["verify"]>,
+  ): ArtifactVerifier => ({
+    artifact,
+    verify(occurrence, directory) {
+      asked.push(`${occurrence.id} ${occurrence.artifact.name}`);
+      assert.equal(directory, evidence);
+      return verdict();
+    },
+  });
+  const session = await executeMaterialisation(
+    stubExecutor({}),
+    {
+      version: 5,
+      entry: "urn:entry",
+      inputMode: "keyboard",
+      opening: [exp("urn:open")],
+      relationships: [
+        {
+          relationship: "urn:rel:pay",
+          destination: "urn:dest:paid",
+          before: [],
+          after: [exp("urn:dest:paid")],
+          effect: {
+            id: "urn:effect:payment",
+            produced: [
+              { id: "urn:artifact:receipt", name: "Receipt" },
+              { id: "urn:artifact:invoice", name: "Invoice" },
+            ],
+            consumed: [{ id: "urn:artifact:voucher", name: "Voucher" }],
+          },
+        },
+        {
+          relationship: "urn:rel:leave",
+          destination: "urn:dest:left",
+          before: [],
+          after: [exp("urn:dest:left")],
+          effect: { id: "urn:effect:nameless", produced: [], consumed: [] },
+        },
+      ],
+    },
+    {},
+    {
+      evidence,
+      verifiers: [
+        verifier("urn:artifact:voucher", async () => {
+          throw new Error("no answer");
+        }),
+        verifier("urn:artifact:receipt", async () => ({ kind: "verified" })),
+      ],
+    },
+  );
+  assert.ok(session.kind === "completed");
+  assert.equal(session.result.kind, "completed");
+  assert.deepEqual(asked, ["0-produced-1 Receipt", "0-consumed-1 Voucher"]);
+  assert.deepEqual(
+    session.result.steps.map(({ effect }) => effect),
+    [
+      {
+        id: "urn:effect:payment",
+        artifacts: [
+          {
+            occurrence: "0-produced-1",
+            relation: "produced",
+            artifact: "urn:artifact:receipt",
+            verification: { kind: "verified" },
+          },
+          {
+            occurrence: "0-produced-2",
+            relation: "produced",
+            artifact: "urn:artifact:invoice",
+            verification: { kind: "unverified" },
+          },
+          {
+            occurrence: "0-consumed-1",
+            relation: "consumed",
+            artifact: "urn:artifact:voucher",
+            verification: { kind: "failed", message: "no answer" },
+          },
+        ],
+      },
+      { id: "urn:effect:nameless", artifacts: [] },
+    ],
+  );
 });

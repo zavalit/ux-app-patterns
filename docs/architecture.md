@@ -98,7 +98,7 @@ canonical navigation, shortcuts, behavioral checks, and recovery.
 
 | Package | Dependencies | Responsibility |
 |---|---|---|
-| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file or already running, accounts that already exist, accounts, files and federated shares that exist for as long as something depends on them, where a client opens Nextcloud |
+| vendor-nextcloud | execution-model | Nextcloud applications started from a Compose file, accounts and files that exist for as long as something depends on them, verification of federated shares, where a client opens Nextcloud |
 
 A vendor package holds what is true of one application product
 wherever it is tested. It contributes ordinary components, and no
@@ -106,28 +106,27 @@ other package depends on it.
 
 - Whoever provides an application owns how it runs and how it is
   reached. What depends on it receives addresses by logical name.
-- Using something does not imply owning it. For applications and for
-  accounts there is one component that creates and removes them, and
-  one that uses what exists. Both provide the same.
+- Using something does not imply owning it. A component that uses what
+  exists provides the same as one that creates and removes it.
 - It offers what the product itself has, such as accounts, files and
   shares, never the arrangement of one use case. That is composed in
   the suite.
 - What one component makes, others refer to as an input. An account
-  provides its login and its federated ID, a file its owner and name. So
-  a suite states each of them once, and nothing repeats a password.
+  provides its login and its federated ID. So a suite states each of
+  them once, and nothing repeats a password.
 - It knows neither the model nor a journey. Which transition enters a
   login or a federated ID is stated by the journey of the suite.
-- What the settings of an application would decide otherwise, such as
-  the permissions of a share and whether it waits to be accepted, is a
-  requirement that the suite states.
+- What verifies an Artifact only reads, and keeps the login that it
+  reads with to itself. It knows the Artifact by the id that the suite
+  states, and everything else about it from the occurrence.
 - Server settings are native configuration of the deployment. Accounts
   and other state that a journey needs are prepared by declared
   components, never by the deployment. tests/mesh looks for signs of
   the latter in the Compose files and image builds of examples. It
   cannot tell what a health check or an image does.
 - What already exists is refused. State is removed as precisely as the
-  application can identify it: a file by its version, a share by its
-  id, an account only by its name. Accounts are therefore disposable,
+  application can identify it: a file by its version, an account only
+  by its name. Accounts are therefore disposable,
   with names that nobody else uses meanwhile.
 - A change that did not succeed is uncertain, unless the application
   confirms that nothing changed. What may be left is reported.
@@ -154,8 +153,8 @@ suite's project depends on, or a path. The module exports by default
 one Component: its role, what it is compatible with, and create.
 There is no registry and no list of known components.
 
-- The place in the suite determines the required role. The host
-  verifies role and compatibility before any session opens, and
+- The place in the suite determines the required role. `prepare` takes
+  two: `preparation` and `artifact-verifier`. The host verifies role and compatibility before any session opens, and
   refuses a component that does not state what it is compatible with.
 - The model binding is created once per suite, an executor once per
   run, and so is a client that has inputs. Everything else is created
@@ -218,15 +217,21 @@ tests/mesh contains dependency-boundary verification.
 | Report | Derived interpretation of collected data |
 | Preparation | Operation that provides a value to what depends on it |
 | PreparationOutcome | How the lifetime of one preparation went |
+| Artifact | What the model names and its Effects produce or consume |
+| ArtifactOccurrence | One Artifact of one realized Effect |
+| ArtifactVerifier | Establishes whether an Effect did to its Artifact what the model says |
 
 Condition remains inside model-ujg. Use normative
 ObservableCondition.collection rather than heuristic locator scans.
 
 Expectation belongs to execution-model and expresses portable
-opening, before, after, or effect requirements.
+opening, before, or after requirements.
 
 Check is a concern-specific requirement persisted in a
 Materialisation and verified through an Observer.
+
+An Artifact is a concept of the model. ArtifactDirectory and
+ArtifactRef are about files with evidence and have nothing to do with it.
 
 Do not overload Invocation with suite execution identity.
 
@@ -248,8 +253,9 @@ declares its subject, and consecutive Steps at the same Touchpoint are
 one prepared journey.
 
 Each of these prepared journeys is performed only if the one before it
-succeeded, otherwise it is skipped and reported as not performed. This
-is the only dependency between runs, and a suite cannot declare one.
+was experienced to its end and passed its checks, otherwise it is
+skipped and reported as not performed. A failed verification of an
+Artifact does not count here, although it fails the command. This is the only dependency between runs, and a suite cannot declare one.
 Nothing passes from one session to the next, except through the
 applications themselves.
 
@@ -339,6 +345,32 @@ still contains effectful capabilities.
 
 Observers own concern-specific observation and verification.
 They do not own general evidence aggregation.
+
+### Verification of Effects
+
+Recognition and verification are independent. Recognition says that a
+relationship was experienced. Whether its Effect took place, only the
+application can tell, and neither result changes the other.
+
+- The model says which Artifacts an Effect produces and consumes. The
+  Effect is resolved before the interaction and handed on as data.
+- After the checks of a step, each Artifact of its Effect is one
+  occurrence with a result of its own: `verified`, `failed` or
+  `unverified`. Results are never merged.
+- What verifies is bound to the Artifact alone, by one entry of
+  `prepare`. A suite does not name the Effects, journeys or Touchpoints
+  where that applies.
+- That entry is a preparation like any other. Its role only says that
+  the host hands the provided verifier to the runs.
+- A verifier observes and changes nothing. It is given what it observes
+  with as inputs, like every component, and publishes what it observed.
+- Without a verifier, an occurrence is `unverified`. A verifier that
+  would never be asked, because no Effect of the models refers to its
+  Artifact, is refused before the first journey, and so is a second one
+  for the same Artifact.
+- A Materialisation records the Effect, never a result. A replay
+  verifies anew, with the same function as a live run. Materialising
+  verifies nothing.
 
 ### Model-free Replay
 

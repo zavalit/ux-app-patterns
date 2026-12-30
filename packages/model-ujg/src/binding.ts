@@ -3,8 +3,10 @@
 import {
   assertNever,
   contract,
+  verifyEffect,
   type CheckResult,
   type DeclaredCheck,
+  type EffectResult,
   type ExecutionOutcome,
   type ExecutionStep,
   type FailedStep,
@@ -19,6 +21,7 @@ import {
   type Session,
 } from "@ux-app-patterns/execution-model";
 import {
+  artifactsOf,
   defaultEntryOf,
   inputsOf,
   loadModel,
@@ -115,6 +118,7 @@ function nextDeclaredCheck(
 function asExecutionStep(
   step: Step,
   checks?: readonly CheckResult[],
+  effect?: EffectResult,
 ): ExecutionStep {
   return {
     relationship: step.took,
@@ -122,6 +126,7 @@ function asExecutionStep(
     outcome: step.outcome,
     materialisation: step.materialisation,
     ...(checks?.length ? { checks } : {}),
+    ...(effect && { effect }),
     ...(step.canonicalFailure && { canonicalFailure: step.canonicalFailure }),
     trace: traceOf(step),
   };
@@ -168,6 +173,7 @@ function createUjgModelBinding(): ModelBinding {
       continuation,
     }) {
       const model = loadModel(source);
+      const artifacts = artifactsOf(model);
       const resolver = createResolver(model) as UjgResolverOutput;
       const boundChecks = checks.map(({ id, provider }) => ({
         id,
@@ -187,6 +193,7 @@ function createUjgModelBinding(): ModelBinding {
           ...(caseId !== undefined && { caseId }),
           ...(touchpoint !== undefined && { touchpoint }),
           entry,
+          artifacts,
           ...(boundChecks.length
             ? { trackTargets: { kind: "all" as const } }
             : {}),
@@ -200,7 +207,10 @@ function createUjgModelBinding(): ModelBinding {
               ...(continuation ? { continuation } : {}),
             });
             return {
-              execute: async (session): Promise<ExecutionOutcome> => {
+              execute: async (
+                session,
+                verification,
+              ): Promise<ExecutionOutcome> => {
                 const steps: ExecutionStep[] = [];
                 let currentStep: Step | undefined;
                 try {
@@ -233,7 +243,17 @@ function createUjgModelBinding(): ModelBinding {
                         stepResults.push(await session.verifyCheck(declared));
                       }
                     }
-                    steps.push(asExecutionStep(step, stepResults));
+                    const { effect } = step.materialisation;
+                    const effectResult =
+                      effect &&
+                      (await verifyEffect(
+                        effect,
+                        { step: step.stepIndex, relationship: step.took },
+                        verification,
+                      ));
+                    steps.push(
+                      asExecutionStep(step, stepResults, effectResult),
+                    );
                     currentStep = undefined;
                   }
                 } catch (cause) {
@@ -276,7 +296,7 @@ function createUjgModelBinding(): ModelBinding {
                     }
                   }
                   const materialisation: Materialisation = {
-                    version: 4,
+                    version: 5,
                     entry,
                     inputMode: session.inputMode,
                     opening,

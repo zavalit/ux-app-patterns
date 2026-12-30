@@ -17,7 +17,6 @@
     "mesh:file-manager": "pnpm mesh apps/file-manager/mesh.yaml",
     "mesh:file-manager:provisioned": "pnpm mesh apps/file-manager/mesh.provisioned.yaml",
     "mesh:nextcloud": "pnpm mesh examples/nextcloud-filesharing/mesh.yaml",
-    "mesh:nextcloud:external": "pnpm mesh examples/nextcloud-filesharing/mesh.external.yaml",
     "mesh:file-manager:local": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager\"",
     "demo:materialisation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager --materialise --replay\"",
     "demo:propagation": "pnpm --filter @ux-app-patterns/file-manager build && pnpm --filter @ux-app-patterns/file-manager with-preview \"pnpm -w mesh:file-manager --headed\"",

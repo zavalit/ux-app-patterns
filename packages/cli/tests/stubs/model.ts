@@ -9,6 +9,7 @@ import {
 
 const journeyAt = (entry: Id): PreparedJourney => ({
   entry,
+  artifacts: [],
   bind: () => ({
     execute: async () =>
       entry === "lost"

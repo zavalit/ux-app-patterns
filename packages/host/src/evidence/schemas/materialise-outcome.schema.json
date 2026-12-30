@@ -1,5 +1,5 @@
 {
-  "$id": "mesh/materialise-outcome/v2",
+  "$id": "mesh/materialise-outcome/v3",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$ref": "#/definitions/PersistedMaterialiseOutcome",
   "definitions": {
@@ -8,9 +8,9 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "mesh/materialise-outcome/v2"
+          "const": "mesh/materialise-outcome/v3"
         },
-        "version": { "type": "number", "const": 2 },
+        "version": { "type": "number", "const": 3 },
         "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
         "scope": { "$ref": "#/definitions/ExecutionScopeId" },
         "run": {
@@ -172,6 +172,10 @@
         "checks": {
           "type": "array",
           "items": { "$ref": "#/definitions/CheckResult" }
+        },
+        "effect": {
+          "$ref": "#/definitions/EffectResult",
+          "description": "Absent if the relationship has no Effect, or was only materialised."
         }
       },
       "required": ["outcome", "performed", "relationship", "trace"],
@@ -197,30 +201,8 @@
         "temporary": { "type": "boolean", "const": true },
         "assumed": { "type": "array", "items": { "$ref": "#/definitions/Id" } },
         "effect": {
-          "anyOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "standing": { "type": "string", "const": "verified" },
-                "expectations": {
-                  "type": "array",
-                  "items": { "$ref": "#/definitions/Expectation" }
-                },
-                "id": { "$ref": "#/definitions/Id" }
-              },
-              "required": ["expectations", "id", "standing"]
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "standing": { "type": "string", "const": "unverified" },
-                "id": { "$ref": "#/definitions/Id" }
-              },
-              "required": ["id", "standing"]
-            }
-          ]
+          "$ref": "#/definitions/Effect",
+          "description": "What it does according to the model. Whether it did is established anew each time, and never recorded here."
         }
       },
       "required": ["relationship", "destination", "before", "after"],
@@ -332,6 +314,38 @@
       "additionalProperties": false,
       "description": "One physical step executed by a Session and recorded in a Materialisation. Intermediate moves omit `target`; only the final move (or activation when 0 moves) carries the modeled target locator, failing closed if it does not resolve uniquely."
     },
+    "Effect": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/definitions/Id" },
+        "produced": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Artifact" }
+        },
+        "consumed": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Artifact" }
+        }
+      },
+      "required": ["id", "produced", "consumed"],
+      "additionalProperties": false,
+      "description": "An Effect with the Artifacts it refers to, so that nothing about it has to be looked up in the model again."
+    },
+    "Artifact": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/definitions/Id" },
+        "name": { "type": "string", "minLength": 1 },
+        "source": {
+          "$ref": "#/definitions/Id",
+          "description": "The Touchpoint where it is made available, and those where it is used."
+        },
+        "targets": { "type": "array", "items": { "$ref": "#/definitions/Id" } }
+      },
+      "required": ["id"],
+      "additionalProperties": false,
+      "description": "Something that the model names and that Effects produce or consume, wherever that happens."
+    },
     "PerformedAction": {
       "type": "object",
       "additionalProperties": false,
@@ -365,6 +379,67 @@
       },
       "required": ["checkId", "kind", "status"],
       "additionalProperties": false
+    },
+    "EffectResult": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/definitions/Id" },
+        "artifacts": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ArtifactResult" }
+        }
+      },
+      "required": ["id", "artifacts"],
+      "additionalProperties": false,
+      "description": "The results of one realized Effect, one for each Artifact. Without any, nothing about the Effect was verified."
+    },
+    "ArtifactResult": {
+      "type": "object",
+      "properties": {
+        "occurrence": {
+          "type": "string",
+          "description": "Unique within one run. Contains only letters, digits and \"-\", so that a file can be named after it."
+        },
+        "relation": { "$ref": "#/definitions/ArtifactRelation" },
+        "artifact": { "$ref": "#/definitions/Id" },
+        "verification": {
+          "anyOf": [
+            { "$ref": "#/definitions/ArtifactVerdict" },
+            {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string", "const": "unverified" }
+              },
+              "required": ["kind"],
+              "additionalProperties": false
+            }
+          ],
+          "description": "`unverified`: nothing verifies this Artifact."
+        }
+      },
+      "required": ["occurrence", "relation", "artifact", "verification"],
+      "additionalProperties": false
+    },
+    "ArtifactRelation": { "type": "string", "enum": ["produced", "consumed"] },
+    "ArtifactVerdict": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": { "kind": { "type": "string", "const": "verified" } },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "const": "failed" },
+            "message": { "type": "string" }
+          },
+          "required": ["kind", "message"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "What a verifier established."
     },
     "FailedStep": {
       "type": "object",

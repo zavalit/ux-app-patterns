@@ -30,10 +30,10 @@ import replaySchema from "./schemas/replay-outcome.schema.json" with { type: "js
 
 export const RUN_CONTRACT = "mesh/run/v2" as const;
 export const LIVE_EXECUTION_OUTCOME_CONTRACT =
-  "mesh/execution-outcome/v2" as const;
+  "mesh/execution-outcome/v3" as const;
 export const MATERIALISE_OUTCOME_CONTRACT =
-  "mesh/materialise-outcome/v2" as const;
-export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v2" as const;
+  "mesh/materialise-outcome/v3" as const;
+export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v3" as const;
 export const PREPARATION_CONTRACT = "mesh/preparation/v1" as const;
 export const PREPARATION_OUTCOME_CONTRACT =
   "mesh/preparation-outcome/v1" as const;
@@ -87,7 +87,7 @@ type PersistedSession<Outcome> =
 
 type OutcomeEnvelope<Contract extends string, Outcome> = Readonly<{
   contract: Contract;
-  version: 2;
+  version: 3;
   suiteExecution: SuiteExecutionId;
   scope: ExecutionScopeId;
   run: PersistedRun;
@@ -270,7 +270,7 @@ function toEnvelope<Contract extends string, T, S>(
         : { kind: "completed", outcome: project(attempt.session.result) };
   return {
     contract,
-    version: 2,
+    version: 3,
     suiteExecution: scope.suiteExecution,
     scope: scope.id,
     run: toPersistedRun(run),

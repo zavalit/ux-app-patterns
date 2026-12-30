@@ -24,18 +24,22 @@ function resolveFrom(suiteFile: string, use: string, role: string): string {
   }
 }
 
+/** Accepts any of `roles`, where a place in the suite takes more than one. */
 export async function loadComponent<C extends AnyComponent>(
   suiteFile: string,
   { use, options }: ComponentRef,
-  role: C["role"],
+  ...roles: readonly [C["role"], ...C["role"][]]
 ): Promise<Loaded<C>> {
-  const { href } = pathToFileURL(resolveFrom(suiteFile, use, role));
+  const expected = roles.join(" or ");
+  const { href } = pathToFileURL(resolveFrom(suiteFile, use, expected));
   const { default: component } = (await import(href)) as {
     default?: Partial<AnyComponent>;
   };
   if (!component?.role || typeof component.create !== "function")
     throw new Error(`${use} does not export a component by default`);
-  if (component.role !== role)
-    throw new Error(`${use} has the role ${component.role}, expected ${role}`);
+  if (!roles.includes(component.role))
+    throw new Error(
+      `${use} has the role ${component.role}, expected ${expected}`,
+    );
   return { use, options, component: component as C };
 }

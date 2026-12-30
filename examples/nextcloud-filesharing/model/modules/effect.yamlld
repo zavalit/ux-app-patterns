@@ -2,24 +2,25 @@
 - https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
 - https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
 - https://ujg.specs.openuji.org/ed/ns/effect.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/artifact.context.jsonld
 id: urn:ux-app-patterns:nextcloud-filesharing:document-effect
 type: UJGDocument
 nodes:
-- id: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance
-  type: Effect
-  label: Bob's Nextcloud takes the document over from the pending shares and tells the other one
-  producedResources:
-  - id: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance-produced
-    type: EffectResource
-    label: Shared document among Bob's files
-  consumedResources:
-  - id: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance-consumed
-    type: EffectResource
-    label: Pending share
+# One and the same for both: what Alice offers is what Bob accepts.
+- id: urn:ux-app-patterns:nextcloud-filesharing:federated-share
+  type: Artifact
+  label: The report, shared from one Nextcloud with the other
+  name: urn:ux-app-patterns:nextcloud-filesharing:text-report-name
+  sourceTouchpoint: urn:ux-app-patterns:nextcloud-filesharing:nextcloud-a
+  targetTouchpoints:
+  - urn:ux-app-patterns:nextcloud-filesharing:nextcloud-b
 - id: urn:ux-app-patterns:nextcloud-filesharing:share-offer
   type: Effect
   label: Alice's Nextcloud offers the document to the other one, where it waits for Bob
   producedResources:
-  - id: urn:ux-app-patterns:nextcloud-filesharing:share-offer-produced
-    type: EffectResource
-    label: Pending share
+  - urn:ux-app-patterns:nextcloud-filesharing:federated-share
+- id: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance
+  type: Effect
+  label: Bob's Nextcloud takes the document over from the pending shares and tells the other one
+  consumedResources:
+  - urn:ux-app-patterns:nextcloud-filesharing:federated-share

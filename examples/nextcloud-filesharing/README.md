@@ -2,20 +2,18 @@
 
 Alice and Bob have accounts on two separate Nextcloud applications. Alice signs in and shares `report.pdf` with Bob, who may only view it. Then Bob signs in at his Nextcloud, accepts the share and has the report among his files.
 
-One Scenario of the [model](model/modules/scenario.yamlld), `shared-report`, states what both do and in which order. Each of its Steps belongs to a Touchpoint, which is one of the two applications. `mesh.yaml` states for each Touchpoint where it is and what is typed there. Alice and Bob each have a browser session of their own, and Bob's starts once Alice's has succeeded.
+One Scenario of the [model](model/modules/scenario.yamlld), `shared-report`, states what both do and in which order. Each of its Steps belongs to a Touchpoint, which is one of the two applications. `mesh.yaml` states for each Touchpoint where it is and what is typed there. Alice and Bob each have a browser session of their own, and Bob's starts once Alice has done her part.
 
 What the two need beforehand is prepared, in the order that the suite declares:
 
-| Preparation       | In `mesh.yaml`                                                                | In `mesh.external.yaml`                            |
-| ----------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
-| `applications`    | Both applications, started from `deployment/` and removed with all their data | Two applications that already run and keep running |
-| `alice` and `bob` | Their accounts, created for the run, with the first-run wizard closed         | Their accounts, which already exist and are kept   |
-| `report`          | `report.pdf` among Alice's files                                              | The same                                           |
-| `share`           | None, because Alice shares the report herself                                 | Alice's share with Bob, not accepted yet           |
+| Preparation       | What it provides                                                              |
+| ----------------- | ----------------------------------------------------------------------------- |
+| `applications`    | Both applications, started from `deployment/` and removed with all their data |
+| `alice` and `bob` | Their accounts, created for the run, with the first-run wizard closed         |
+| `report`          | `report.pdf` among Alice's files                                              |
+| `sharing`         | What verifies the share, see below                                            |
 
-Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and what is typed to the accounts: their names and passwords, and the federated ID that Alice shares with. Afterwards everything that was created is removed, the last one first.
-
-`mesh.external.yaml` performs only Bob's part, the Scenario `accepted-share`. A share that Alice makes in the browser disappears only with Bob's account, and there the accounts are kept.
+Each of them is stated once, and the others refer to it: the report to its owner, the verification to the recipient, and what is typed to the accounts: their names and passwords, and the federated ID that Alice shares with. Afterwards everything that was created is removed, the last one first.
 
 [deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud.
 
@@ -50,40 +48,33 @@ pnpm mesh:nextcloud --replay
 
 GitHub runs `mesh.yaml` on every pull request, as [nextcloud-filesharing.yml](../../.github/workflows/nextcloud-filesharing.yml) states. The evidence, with the browser trace, is the artifact `mesh-evidence` of the run.
 
-### Against applications that already run
+## Whether it really was shared
 
-```sh
-export NEXTCLOUD_A_URL=https://… NEXTCLOUD_B_URL=https://…
-export ALICE_PASSWORD=… BOB_PASSWORD=…
-pnpm mesh:nextcloud:external
-```
+The browser shows that Nextcloud says so. The preparation `sharing` asks Bob's Nextcloud as Bob, and changes nothing there.
 
-No administrator is needed. The applications and accounts have to meet these conditions:
+In the [model](model/modules/effect.yamlld), the share is one Artifact. Alice's Effect produces it, Bob's consumes it. `sharing` names this Artifact and nothing else of the model, so it is asked after each of the two, live and on replay:
 
-- The accounts `alice` and `bob` exist only for tests, use English, and Bob has closed the first-run wizard.
-- Alice has no `report.pdf`. If she has one, it is kept and the run fails.
-- Bob has no pending share and no `report.pdf`. Nothing checks this beforehand. With another pending share the run fails. With a `report.pdf` of his own it passes, but shows nothing, because the last Step already holds.
-- Bob's application does not accept shares from Alice's automatically, which it does if it trusts that server. Otherwise the preparation `share` fails.
-- Addresses contain no `index.php`, which is how the official image is set up. With it, Nextcloud would open all files instead of the pending shares.
+| The Artifact is | Verified if                                                        |
+| --------------- | ------------------------------------------------------------------ |
+| produced        | exactly one share of `report.pdf` has reached Bob                  |
+| consumed        | exactly one has, Bob has accepted it, and he can read the document |
 
-An administrator can have the accounts created for the run instead: use the entries `alice` and `bob` of `mesh.yaml`, with the administrator's password. Accounts that already exist are then refused. Afterwards both are removed by their names, with everything in them, so nobody else may use them meanwhile.
+The console and `outcome.json` state the result. `federated-share.<occurrence>.json` next to it contains what was observed: owner, origin, both ids and the state of the share. If the verification fails, the command fails, but Bob's part is performed nevertheless. Without the entry, both are `unverified`.
 
-`deployment/compose.yaml` can also be started by hand, which also shows Docker's own messages. It has no accounts but `admin`, so use the entries of `mesh.yaml` for `alice` and `bob`, as described above:
-
-```sh
-NEXTCLOUD_ADMIN_PASSWORD=… NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142 \
-  docker compose -p my-nextcloud -f examples/nextcloud-filesharing/deployment/compose.yaml up --wait
-export NEXTCLOUD_A_URL=http://host.docker.internal:8141 NEXTCLOUD_B_URL=http://host.docker.internal:8142
-
-# Afterwards
-docker compose -p my-nextcloud down --volumes
-```
+Bob's account is needed because nobody else can tell. An administrator of Nextcloud 34.0.6 sees neither the received shares of an account nor its files, only how many shares there are.
 
 ## What to know
 
 **Use throwaway passwords only.** Mesh records what is typed: the passwords of Alice and Bob appear on the console, in `outcome.json`, in `.materialisations/` and in traces. What the preparations publish and print contains none.
 
-**Errors of a preparation name the operation and a code, not the reason.** What Docker or Nextcloud wrote is left out, because it may repeat a password. `400 (OCS 107)` for an account, for example, usually means that Nextcloud's password policy did not accept the password. If a start fails, start the deployment by hand as above.
+**Errors of a preparation name the operation and a code, not the reason.** What Docker or Nextcloud wrote is left out, because it may repeat a password. `400 (OCS 107)` for an account, for example, usually means that Nextcloud's password policy did not accept the password. If a start fails, start the deployment by hand, which also shows Docker's own messages:
+
+```sh
+NEXTCLOUD_ADMIN_PASSWORD=… docker compose -p my-nextcloud -f examples/nextcloud-filesharing/deployment/compose.yaml up --wait
+
+# Afterwards
+docker compose -p my-nextcloud down --volumes
+```
 
 **An interrupted run leaves its applications behind.** Ctrl-C ends Mesh without releasing anything. Every run has a Compose project of its own, whose name starts with `mesh-nextcloud-`. The name is enough to remove it:
 
@@ -92,15 +83,15 @@ docker compose ls --all --filter name=mesh-nextcloud
 docker compose -p mesh-nextcloud-… down --volumes
 ```
 
-Applications that already ran keep the share and the report then, and the next run fails. As Alice, first withdraw the share and then delete the report. Accounts that were created for the run have to be deleted too.
-
 **Browser and containers use the same addresses**, by default under `host.docker.internal`, a name that Docker Desktop provides. Docker on Linux does not have it. Its own address, usually `172.17.0.1`, serves the same purpose there:
 
 ```sh
 NEXTCLOUD_HOST=172.17.0.1 NEXTCLOUD_BIND_ADDRESS=172.17.0.1 pnpm mesh:nextcloud
 ```
 
-**Sharing and accepting have the standing `unverified`.** Nothing asks the applications whether they did it. Bob's part shows it from the outside: the share reaches him, and at the end the report is among his files.
+**The verification does not show who caused the share.** It finds the share by the name of the file, so one that existed before would look the same. Here Bob's account is new in every run. For the same reason, the name of the Artifact in the model has to be the name of the file.
+
+**Accepting and declining are the same to the model.** Both consume the share. The verification takes it for accepting.
 
 **The evidence does not say that Bob's part needed Alice's.** It contains two runs of `shared-report`, each with its Touchpoint. If hers fails, his scope is `skipped`.
 
@@ -108,4 +99,3 @@ NEXTCLOUD_HOST=172.17.0.1 NEXTCLOUD_BIND_ADDRESS=172.17.0.1 pnpm mesh:nextcloud
 
 - After Bob has accepted, _Shares_ still says "No shares", also when it is reloaded, while _All files_ lists the report. The journey therefore ends in _All files_.
 - An application takes five federated shares in twenty minutes, then refuses. Sharing then fails with `403`.
-- Between applications without HTTPS, a share that is withdrawn before it was accepted makes the next one from the same account unusable for fifteen minutes. After a failed run, wait that long or restart Bob's application.

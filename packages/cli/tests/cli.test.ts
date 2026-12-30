@@ -541,7 +541,6 @@ test("replay evidence preserves path, failedStep, outcomes, and artifacts, also 
               kind: "completed",
               steps: taken,
               result: {
-                unverified: [],
                 assumed: [],
                 checks: [],
                 canonicalFailures: [],
@@ -590,7 +589,6 @@ test("replay evidence preserves path, failedStep, outcomes, and artifacts, also 
         kind: "completed",
         steps: taken,
         result: {
-          unverified: [],
           assumed: [],
           checks: [],
           canonicalFailures: [],
@@ -681,7 +679,7 @@ test("materialisation write failure preserves collected steps, artifacts, and li
                     },
                   ],
                   materialisation: {
-                    version: 4,
+                    version: 5,
                     entry: "urn:entry",
                     inputMode: "keyboard",
                     opening: [],
@@ -775,7 +773,6 @@ test("materialise and replay skips what was not written, and an interruption kee
           kind: "completed",
           steps: [],
           result: {
-            unverified: [],
             assumed: [],
             checks: [],
             canonicalFailures: [],
@@ -795,7 +792,7 @@ test("materialise and replay skips what was not written, and an interruption kee
           kind: "completed",
           steps: [],
           materialisation: {
-            version: 4,
+            version: 5,
             entry: "urn:entry",
             inputMode: "keyboard",
             opening: [],

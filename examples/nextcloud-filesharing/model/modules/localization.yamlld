@@ -144,3 +144,12 @@ nodes:
   messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-shares
   locale: urn:ux-app-patterns:nextcloud-filesharing:en
   messageValue: Shares
+# What the file is called. The Artifact has no other name.
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-report-name
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:nextcloud-filesharing:en
+- id: urn:ux-app-patterns:nextcloud-filesharing:text-report-name-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:nextcloud-filesharing:text-report-name
+  locale: urn:ux-app-patterns:nextcloud-filesharing:en
+  messageValue: report.pdf

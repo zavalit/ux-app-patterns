@@ -5,6 +5,8 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   assertNever,
+  type Artifact,
+  type Effect,
   type Id,
   type TransitionValue,
 } from "@ux-app-patterns/execution-model";
@@ -39,6 +41,16 @@ type Properties = {
   OutgoingTransition: Guarded & { toEntry?: Id };
   Condition: object;
   Command: object;
+  Effect: {
+    producedResources?: readonly Id[];
+    consumedResources?: readonly Id[];
+  };
+  EffectResource: object;
+  Artifact: {
+    name?: Id;
+    sourceTouchpoint?: Id;
+    targetTouchpoints?: readonly Id[];
+  };
   ObservableCondition: { locators: readonly Id[]; collection?: Id };
   Surface: { graphNode: Id };
   Touchpoint: { journeys?: readonly Id[] };
@@ -312,7 +324,7 @@ export function topologyOf(edge: Relationship): Topology {
 export const directionsOf = (edge: Relationship): readonly Direction[] =>
   triggerOf(edge).kind === "adjacent" ? ["forward", "backward"] : [];
 
-export function effectOf(edge: Relationship): Id | undefined {
+function effectIdOf(edge: Relationship): Id | undefined {
   switch (edge.type) {
     case "AdjacentTransition":
       return undefined;
@@ -326,6 +338,48 @@ export function effectOf(edge: Relationship): Id | undefined {
       return assertNever(edge, "Unexpected relationship");
   }
 }
+
+/** Any other EffectResource has nothing but its id, by which nobody could tell what to verify. */
+const artifactsAmong = (
+  model: Model,
+  resources: readonly Id[] = [],
+): readonly Artifact[] =>
+  resources
+    .map((id) => nodeOf(model, id, "Artifact", "EffectResource"))
+    .filter((node) => isOf(node, "Artifact"))
+    .map(({ id, name, sourceTouchpoint, targetTouchpoints }) => ({
+      id,
+      ...(name !== undefined && { name: messageOf(model, name) }),
+      ...(sourceTouchpoint !== undefined && { source: sourceTouchpoint }),
+      ...(targetTouchpoints !== undefined && { targets: targetTouchpoints }),
+    }));
+
+const resolvedEffect = (
+  model: Model,
+  { id, producedResources, consumedResources }: Node<"Effect">,
+): Effect => ({
+  id,
+  produced: artifactsAmong(model, producedResources),
+  consumed: artifactsAmong(model, consumedResources),
+});
+
+/** What `edge` does, with the Artifacts that it concerns. */
+export function effectOf(model: Model, edge: Relationship): Effect | undefined {
+  const id = effectIdOf(edge);
+  return id === undefined
+    ? undefined
+    : resolvedEffect(model, nodeOf(model, id, "Effect"));
+}
+
+/** Every Artifact that some Effect produces or consumes. */
+export const artifactsOf = (model: Model): readonly Id[] => [
+  ...new Set(
+    nodesOf(model, "Effect")
+      .map((effect) => resolvedEffect(model, effect))
+      .flatMap(({ produced, consumed }) => [...produced, ...consumed])
+      .map(({ id }) => id),
+  ),
+];
 
 export type ConditionDescriptor =
   | Readonly<{
@@ -621,9 +675,6 @@ export const isCollection = (model: Model, id: Id) =>
 
 export const isComposite = (model: Model, id: Id) =>
   isNodeOf(model, id, "CompositeState");
-
-export const isObservableCondition = (model: Model, id: Id) =>
-  isNodeOf(model, id, "ObservableCondition");
 
 export const subjourneysOf = (model: Model, id: Id): readonly Id[] => {
   const node = model.nodes.get(id);

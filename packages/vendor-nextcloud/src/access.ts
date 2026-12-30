@@ -1,4 +1,4 @@
-// An account: `account` and `existing-account` provide it, and whatever acts as it or shares with it takes it.
+// An account: `account` provides it, and whatever acts as it or observes as it takes it.
 import { send } from "./http.ts";
 import { baseAddress } from "./applications.ts";
 import { mappingOf, textOf } from "./settings.ts";
@@ -10,8 +10,6 @@ export type Access = Login & Readonly<{ url: string }>;
 
 /** How others share with an account. */
 export type Federation = Readonly<{
-  /** Under which address its application shares, without a slash at the end. It need not be the one it is reached by here. */
-  federationAddress: string;
   /** What others enter to share with the account, as its own settings page states it. */
   federatedId: string;
 }>;
@@ -37,19 +35,6 @@ export function accessOf(what: string, value: unknown): Access {
   };
 }
 
-export function accountOf(what: string, value: unknown): Account {
-  const { federationAddress, federatedId } = mappingOf(what, value);
-  return {
-    ...accessOf(what, value),
-    ...(federationAddress !== undefined && {
-      federationAddress: textOf(`${what}.federationAddress`, federationAddress),
-    }),
-    ...(federatedId !== undefined && {
-      federatedId: textOf(`${what}.federatedId`, federatedId),
-    }),
-  };
-}
-
 export const where = ({ user, url }: Access) => `${user} at ${url}`;
 
 export const requestAs = (
@@ -65,3 +50,19 @@ export const requestAs = (
       ...headers,
     },
   });
+
+/** Observes as an account, and can do nothing else: it neither states the password nor sends anything but GET. */
+export type Reader = Readonly<{
+  url: string;
+  user: string;
+  /** What messages call it. */
+  name: string;
+  read(path: string): Promise<Response>;
+}>;
+
+export const readerOf = (access: Access): Reader => ({
+  url: access.url,
+  user: access.user,
+  name: where(access),
+  read: (path) => requestAs(access, path, { method: "GET" }),
+});

@@ -35,20 +35,20 @@ const targets = [
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedLiveExecutionOutcome",
-    id: "mesh/execution-outcome/v2",
+    id: "mesh/execution-outcome/v3",
     output: "packages/host/src/evidence/schemas/execution-outcome.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedMaterialiseOutcome",
-    id: "mesh/materialise-outcome/v2",
+    id: "mesh/materialise-outcome/v3",
     output:
       "packages/host/src/evidence/schemas/materialise-outcome.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedReplayOutcome",
-    id: "mesh/replay-outcome/v2",
+    id: "mesh/replay-outcome/v3",
     output: "packages/host/src/evidence/schemas/replay-outcome.schema.json",
   },
   {

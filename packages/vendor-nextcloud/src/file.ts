@@ -2,23 +2,15 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { PreparationComponent } from "@ux-app-patterns/execution-model";
-import { accountOf, requestAs, where, type Account } from "./access.ts";
+import { accessOf, requestAs, where, type Access } from "./access.ts";
 import { change, errorsOf, hold } from "./held.ts";
 import { statusOf } from "./http.ts";
-import { localFileOf, mappingOf, refuseUnknown, textOf } from "./settings.ts";
+import { localFileOf, refuseUnknown, textOf } from "./settings.ts";
 
-export type OwnedFile = Readonly<{ owner: Account; name: string }>;
+type OwnedFile = Readonly<{ owner: Access; name: string }>;
 
 /** `etag` identifies the version that was uploaded, so a later one is never mistaken for it. */
 type StoredFile = OwnedFile & Readonly<{ etag: string }>;
-
-export function ownedFileOf(what: string, value: unknown): OwnedFile {
-  const { owner, name } = mappingOf(what, value);
-  return {
-    owner: accountOf(`${what}.owner`, owner),
-    name: textOf(`${what}.name`, name),
-  };
-}
 
 const pathOf = ({ owner, name }: OwnedFile) =>
   `remote.php/dav/files/${encodeURIComponent(owner.user)}/${encodeURIComponent(name)}`;
@@ -64,7 +56,7 @@ export default {
           async make(): Promise<StoredFile> {
             refuseUnknown("input", inputs, ["owner"]);
             const file = {
-              owner: accountOf("The input owner", inputs.owner),
+              owner: accessOf("The input owner", inputs.owner),
               name: basename(source),
             };
             const etag = await upload(
@@ -85,7 +77,7 @@ export default {
                 );
             }),
         },
-        ({ owner, name }) => use({ owner, name }),
+        () => use(undefined),
       );
   },
-} satisfies PreparationComponent<OwnedFile>;
+} satisfies PreparationComponent<undefined>;

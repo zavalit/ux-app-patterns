@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type {
   ArtifactDirectory,
+  ArtifactVerifier,
+  ArtifactVerifierComponent,
   CanonicalMaterialiser,
   CanonicalMaterialiserComponent,
   CheckProviderComponent,
@@ -286,7 +288,7 @@ export type RunDescriptor = Readonly<{
 export type RunIdentity = RunDescriptor &
   Readonly<{
     id: RunId;
-    /** The run that has to succeed before this one is performed. It is listed earlier. */
+    /** This run is only performed if that one did not fail. It is listed earlier. */
     after?: RunId;
   }>;
 
@@ -321,6 +323,8 @@ export type ConfiguredRun = RunIdentity &
 export type ConfiguredPreparation = Readonly<{
   id: string;
   use: string;
+  /** What becomes of the provided value. All of them are performed alike. */
+  role: (PreparationComponent | ArtifactVerifierComponent)["role"];
   inputs: References;
   prepare: Preparation;
 }>;
@@ -384,15 +388,54 @@ async function configurePreparations(
     const inputs = section.references(earlier);
     const ref = section.component();
     section.end();
-    const { use, options, component } =
-      await loadComponent<PreparationComponent>(suiteFile, ref, "preparation");
+    const { use, options, component } = await loadComponent<
+      PreparationComponent | ArtifactVerifierComponent
+    >(suiteFile, ref, "preparation", "artifact-verifier");
     const prepare = component.create({
       options,
       suiteDirectory: dirname(suiteFile),
     });
-    preparations.push({ id, use, inputs, prepare });
+    const { role } = component;
+    preparations.push({ id, use, role, inputs, prepare });
   }
   return preparations;
+}
+
+const isVerifier = ({ role }: ConfiguredPreparation): boolean =>
+  role === "artifact-verifier";
+
+/** What a component of this role has to provide. Arrives unchecked, like everything that is provided. */
+function requireVerifier(id: string, value: unknown): ArtifactVerifier {
+  const { artifact, verify } = Object(value) as Partial<ArtifactVerifier>;
+  if (typeof artifact !== "string" || !artifact || typeof verify !== "function")
+    throw new Error(`${id} provides no verifier of an Artifact`);
+  return value as ArtifactVerifier;
+}
+
+/**
+ * The verifiers that a suite prepares. Refuses one that would never be asked, so that no verification which the
+ * suite states is missing without anybody noticing. `artifacts` are those that the suite's models refer to.
+ */
+function verifiersFrom(
+  preparations: readonly ConfiguredPreparation[],
+  provided: Provided,
+  artifacts: ReadonlySet<Id>,
+): readonly ArtifactVerifier[] {
+  const verifiers = new Map<Id, ArtifactVerifier>();
+  for (const { id } of preparations.filter(isVerifier)) {
+    const verifier = requireVerifier(id, provided.get(id));
+    const { artifact } = verifier;
+    if (!artifacts.has(artifact))
+      throw new Error(
+        `${id} verifies ${artifact}, which is no Artifact that an Effect of the model produces or consumes`,
+      );
+    if (verifiers.has(artifact))
+      throw new Error(
+        `${id} verifies ${artifact}, which an earlier preparation already does`,
+      );
+    verifiers.set(artifact, verifier);
+  }
+  return [...verifiers.values()];
 }
 
 async function configureExecutor(
@@ -668,6 +711,7 @@ export async function loadSuite(
     executors[name] = await configureExecutor(name, item, suiteFile);
 
   const runs: ConfiguredRun[] = [];
+  const artifacts = new Set<Id>();
   for (const [test, testSection] of suite.section("tests").sections()) {
     const journeys = testSection.list("journeys");
     if (!journeys.length)
@@ -852,6 +896,9 @@ export async function loadSuite(
         continuation: authorizeContinuation,
       });
 
+      for (const item of prepared.flat())
+        for (const artifact of item.artifacts) artifacts.add(artifact);
+
       const placeOf = ({ touchpoint }: PreparedJourney): Place => {
         const place = places.find((other) => other.touchpoint === touchpoint);
         if (!place)
@@ -896,6 +943,7 @@ export async function loadSuite(
             checks: boundChecks,
           });
           const bound = item.bind(enteredFrom(values, provided));
+          const verifiers = verifiersFrom(preparations, provided, artifacts);
           const runId = run.id;
           const runRoot = resolvePath(invocationRoot, runId);
           const phaseCounts = new Map<ExecutionPhase, number>();
@@ -920,25 +968,29 @@ export async function loadSuite(
           const resolveRunOptions = (
             phase: ExecutionPhase,
             override?: JourneyRunOptions,
-          ): JourneyRunOptions =>
-            override?.artifacts
-              ? override
-              : { artifacts: allocateScope(phase).directory };
+          ): Required<JourneyRunOptions> => ({
+            artifacts: override?.artifacts ?? allocateScope(phase).directory,
+          });
           return {
             ...run,
             suiteExecution: executionId,
             allocateScope,
-            execute: (runOptions) =>
-              executor.withSession(
+            execute: (runOptions) => {
+              const { artifacts: evidence } = resolveRunOptions(
+                "execute",
+                runOptions,
+              );
+              return executor.withSession(
                 item.entry,
-                (session) => bound.execute(session),
+                (session) => bound.execute(session, { verifiers, evidence }),
                 {
                   ...(item.trackTargets
                     ? { trackTargets: item.trackTargets }
                     : {}),
-                  ...resolveRunOptions("execute", runOptions),
+                  artifacts: evidence,
                 },
-              ),
+              );
+            },
             materialise: (runOptions) =>
               executor.withSession(
                 item.entry,
@@ -948,16 +1000,22 @@ export async function loadSuite(
             verify: (materialisation, runOptions) => {
               if (materialisation.entry !== item.entry)
                 throw new Error("Materialisation has a different entry");
+              const { artifacts: evidence } = resolveRunOptions(
+                "replay",
+                runOptions,
+              );
               return executeMaterialisation(
                 executor,
                 materialisation,
-                resolveRunOptions("replay", runOptions),
+                { artifacts: evidence },
+                { verifiers, evidence },
               );
             },
           };
         };
         if (
           client.kind === "waiting" ||
+          preparations.some(isVerifier) ||
           Object.values(values).some(({ kind }) => kind === "provided")
         )
           return { ...run, bind };

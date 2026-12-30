@@ -1,6 +1,7 @@
 // How an implementation becomes available to a suite. What it then does is stated by the capability it creates.
 import type { Contract, Id } from "./core.ts";
 import type { ModelBinding, Selection } from "./binding.ts";
+import type { ArtifactVerifier } from "./effects.ts";
 import type {
   CanonicalMaterialiser,
   Client,
@@ -48,6 +49,13 @@ export type PreparationComponent<Value = unknown> = Component<
   "preparation",
   PreparationCreateInput,
   Preparation<Value>
+>;
+
+/** A preparation like any other. Its role says that the host hands what it provides to the journeys. */
+export type ArtifactVerifierComponent = Component<
+  "artifact-verifier",
+  PreparationCreateInput,
+  Preparation<ArtifactVerifier>
 >;
 
 export type ModelComponent<M = unknown> = Component<

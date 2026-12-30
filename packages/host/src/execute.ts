@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type {
   CheckResult,
+  EffectResult,
   Materialisation,
   MaterialiseOutcome,
   SessionResult,
@@ -206,3 +207,17 @@ export function findingsOf(
     );
   return [...missing, ...failed];
 }
+
+/** What verifiers did not find as an Effect says. The journey was experienced nevertheless. */
+export const effectFindingsOf = (
+  effects: readonly EffectResult[],
+): readonly string[] =>
+  effects.flatMap(({ id, artifacts }) =>
+    artifacts.flatMap(({ relation, artifact, verification }) =>
+      verification.kind === "failed"
+        ? [
+            `${id}: ${artifact} was not ${relation} as modeled: ${verification.message}`,
+          ]
+        : [],
+    ),
+  );

@@ -3,6 +3,7 @@ import {
   assertNever,
   type ArtifactRef,
   type CheckResult,
+  type EffectResult,
   type ExecutionOutcome,
   type ExecutionStep,
   type FailedStep,
@@ -11,6 +12,7 @@ import {
 } from "@ux-app-patterns/execution-model";
 import {
   beginExecution,
+  effectFindingsOf,
   executeRun,
   findingsOf,
   finishExecution,
@@ -54,7 +56,7 @@ const contains = (needles: readonly string[], text?: string): boolean =>
   !needles.length ||
   (text !== undefined && needles.some((needle) => text.includes(needle)));
 
-/** The runs that match, and those that have to succeed before them. */
+/** The runs that match, and those that have to be performed before them. */
 export function filterRuns<R extends RunIdentity>(
   runs: readonly R[],
   options: Pick<
@@ -96,6 +98,23 @@ function formatRunHeader(run: RunIdentity): string {
 function formatCheck(check: CheckResult): string {
   return `   check ${check.checkId} (${check.kind}): ${check.status}${check.message ? ` — ${check.message}` : ""}`;
 }
+
+/** One line for each Artifact. An Effect without any has nothing that could be verified. */
+const formatEffect = ({ id, artifacts }: EffectResult): readonly string[] =>
+  artifacts.length
+    ? artifacts.map(
+        ({ relation, artifact, verification }) =>
+          `   effect ${id} ${relation} ${artifact}: ${verification.kind}${verification.kind === "failed" ? ` — ${verification.message}` : ""}`,
+      )
+    : [`   effect ${id}: unverified`];
+
+const printEffect = (effect?: EffectResult) => {
+  if (effect) for (const line of formatEffect(effect)) console.log(line);
+};
+
+const effectsOf = (
+  steps: readonly Readonly<{ effect?: EffectResult }>[],
+): readonly EffectResult[] => steps.flatMap(({ effect }) => effect ?? []);
 
 type PerformOptions = Readonly<{
   suite: Pick<LoadedSuite, "executionId" | "rootDir" | "preparations">;
@@ -163,23 +182,45 @@ function printVerdict(findings: readonly string[], okMessage: string) {
   if (!findings.length) console.log(`✓ ${okMessage}`);
 }
 
+/** What a run amounted to, for the command and for the runs that need it. */
+type Verdict =
+  | Readonly<{ kind: "succeeded" }>
+  /** Experienced as modeled, but an Effect was not found. What comes next can still be performed. */
+  | Readonly<{ kind: "effect-failed"; problem: string }>
+  | Readonly<{ kind: "failed"; problem: string }>;
+
 function failRun(
   header: string,
   message: string,
   artifacts: readonly ArtifactRef[] = [],
   lifecycleErrors?: readonly string[],
   failedStep?: FailedStep,
-): string {
+): Verdict {
   printFailedStep(failedStep);
   printArtifacts(artifacts, lifecycleErrors);
   console.log(`✗ ${message}`);
-  return `${header}: ${message}`;
+  return { kind: "failed", problem: `${header}: ${message}` };
+}
+
+/** Of a journey that was performed to its end. */
+function concludeRun(
+  header: string,
+  findings: readonly string[],
+  effects: readonly EffectResult[],
+  okMessage: string,
+): Verdict {
+  const effectFindings = effectFindingsOf(effects);
+  printVerdict([...findings, ...effectFindings], okMessage);
+  if (findings.length) return { kind: "failed", problem: header };
+  return effectFindings.length
+    ? { kind: "effect-failed", problem: header }
+    : { kind: "succeeded" };
 }
 
 function presentLive(
   run: Run,
   attempt: SessionAttempt<ExecutionOutcome>,
-): string | undefined {
+): Verdict {
   const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
@@ -196,6 +237,7 @@ function presentLive(
   for (const step of outcome.steps) {
     printStep(step);
     for (const check of step.checks ?? []) console.log(formatCheck(check));
+    printEffect(step.effect);
   }
   switch (outcome.kind) {
     case "failed":
@@ -210,8 +252,12 @@ function presentLive(
       const checks = outcome.steps.flatMap(({ checks = [] }) => checks);
       const findings = findingsOf(run, checks);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      printVerdict(findings, outcome.summary);
-      return findings.length ? header : undefined;
+      return concludeRun(
+        header,
+        findings,
+        effectsOf(outcome.steps),
+        outcome.summary,
+      );
     }
     default:
       return assertNever(outcome, "Unexpected execution outcome");
@@ -221,7 +267,7 @@ function presentLive(
 function presentMaterialise(
   run: Run,
   attempt: SessionAttempt<MaterialiseResult>,
-): string | undefined {
+): Verdict {
   const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
@@ -256,7 +302,7 @@ function presentMaterialise(
       }
       console.log(`Materialised ${outcome.write.path}`);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      return undefined;
+      return { kind: "succeeded" };
     default:
       return assertNever(outcome, "Unexpected materialise outcome");
   }
@@ -265,7 +311,7 @@ function presentMaterialise(
 function presentReplay(
   run: Run,
   attempt: SessionAttempt<MaterialisationOutcome>,
-): string | undefined {
+): Verdict {
   const header = formatRunHeader(run);
   if (attempt.kind === "rejected")
     return failRun(header, attempt.error.message);
@@ -279,6 +325,8 @@ function presentReplay(
     );
   }
   const outcome = session.result;
+  const effects = effectsOf(outcome.steps);
+  effects.forEach(printEffect);
   switch (outcome.kind) {
     case "failed":
       return failRun(
@@ -294,8 +342,7 @@ function presentReplay(
       for (const check of checks) console.log(formatCheck(check));
       console.log("Replay completed", result);
       printArtifacts(session.artifacts, session.lifecycleErrors);
-      printVerdict(findings, "Replayed");
-      return findings.length ? header : undefined;
+      return concludeRun(header, findings, effects, "Replayed");
     }
     default:
       return assertNever(outcome, "Unexpected replay outcome");
@@ -313,10 +360,9 @@ const materialisationPathOf = (outDir: string, run: Run): string =>
 type Planned = Readonly<{ run: Run; scopes: readonly ExecutionScope[] }>;
 
 type Output =
-  /** `problem` says what went wrong, if anything did. */
   | Readonly<{
       kind: "performed";
-      problem: string | undefined;
+      verdict: Verdict;
       errors: readonly string[];
     }>
   | Readonly<{ kind: "skipped"; header: string; errors: readonly string[] }>;
@@ -325,13 +371,13 @@ function skipRun({ run, scopes }: Planned): Output {
   printRunHeader(run);
   const errors = scopes.flatMap(skipScope);
   printEvidenceErrors(errors);
-  console.log("- Not performed, because the run before it did not succeed");
+  console.log("- Not performed, because the run before it failed");
   return { kind: "skipped", header: formatRunHeader(run), errors };
 }
 
 /**
  * Plans all items, then performs them one after another. One whose run needs an earlier run that
- * did not succeed is skipped. An unexpected error stops the sequence and is returned next to the
+ * failed is skipped. An unexpected error stops the sequence and is returned next to the
  * outputs that came before it.
  */
 async function inSequence<T extends Planned>(
@@ -339,16 +385,16 @@ async function inSequence<T extends Planned>(
   perform: (item: T) => Promise<Output>,
 ): Promise<Readonly<{ outputs: readonly Output[]; failure?: Error }>> {
   const outputs: Output[] = [];
-  const succeeded = new Set<RunId>();
+  const experienced = new Set<RunId>();
   try {
     for (const item of plan()) {
       const { id, after } = item.run;
       const output =
-        after === undefined || succeeded.has(after)
+        after === undefined || experienced.has(after)
           ? await perform(item)
           : skipRun(item);
-      if (output.kind === "performed" && output.problem === undefined)
-        succeeded.add(id);
+      if (output.kind === "performed" && output.verdict.kind !== "failed")
+        experienced.add(id);
       outputs.push(output);
     }
     return { outputs };
@@ -369,7 +415,7 @@ const performLive = (runs: readonly Run[]) =>
       const { output, errors } = await executeRun(run, scope);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { kind: "performed", problem: presentLive(run, output), errors };
+      return { kind: "performed", verdict: presentLive(run, output), errors };
     },
   );
 
@@ -387,7 +433,7 @@ const performMaterialise = (runs: readonly Run[], outDir: string) =>
       printEvidenceErrors(errors);
       return {
         kind: "performed",
-        problem: presentMaterialise(run, output),
+        verdict: presentMaterialise(run, output),
         errors,
       };
     },
@@ -405,7 +451,7 @@ const performReplay = (runs: readonly Run[], outDir: string) =>
       const { output, errors } = await replayRun(run, scope, path);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { kind: "performed", problem: presentReplay(run, output), errors };
+      return { kind: "performed", verdict: presentReplay(run, output), errors };
     },
   );
 
@@ -427,13 +473,14 @@ const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
           : await replayRun(run, replayScope, written);
       printRunHeader(run);
       printEvidenceErrors(materialised.errors);
-      const materialiseProblem = presentMaterialise(run, materialised.output);
+      const materialiseVerdict = presentMaterialise(run, materialised.output);
       printEvidenceErrors(replayed.errors);
-      const replayProblem =
-        replayed.output && presentReplay(run, replayed.output);
       return {
         kind: "performed",
-        problem: replayProblem ?? materialiseProblem,
+        // There is something to replay only if materialising succeeded.
+        verdict: replayed.output
+          ? presentReplay(run, replayed.output)
+          : materialiseVerdict,
         errors: [...materialised.errors, ...replayed.errors],
       };
     },
@@ -503,7 +550,9 @@ export async function performRuns(
   console.log(`\nEvidence: ${suite.rootDir}`);
 
   const problems = outputs.flatMap((output) =>
-    output.kind === "performed" ? (output.problem ?? []) : [],
+    output.kind === "performed" && output.verdict.kind !== "succeeded"
+      ? [output.verdict.problem]
+      : [],
   );
   const skipped = outputs.flatMap((output) =>
     output.kind === "skipped" ? output.header : [],
@@ -515,7 +564,7 @@ export async function performRuns(
   ];
   const report = [
     ...listed(`\n${problems.length} of ${runs.length} runs failed`, problems),
-    ...listed("Not performed, because the run before did not succeed", skipped),
+    ...listed("Not performed, because the run before failed", skipped),
     ...(failure ? [failure.message] : []),
     ...listed(
       "Preparations failed",

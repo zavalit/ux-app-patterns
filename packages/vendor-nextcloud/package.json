@@ -9,11 +9,9 @@
   },
   "exports": {
     "./compose": "./src/compose.ts",
-    "./available": "./src/available.ts",
     "./account": "./src/account.ts",
-    "./existing-account": "./src/existing-account.ts",
     "./file": "./src/file.ts",
-    "./federated-share": "./src/federated-share.ts",
+    "./artefact-effect": "./src/artefact-effect.ts",
     "./web": "./src/client.ts"
   },
   "dependencies": {

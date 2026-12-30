@@ -1,32 +1,27 @@
-// Shares between accounts of different applications, by the sharing interface of Nextcloud.
-import {
-  requestAs,
-  where,
-  type Access,
-  type Account,
-  type Federation,
-} from "./access.ts";
+// Shares between accounts of different applications, by the sharing interface of Nextcloud. Only reads them.
+import { type Federation, type Reader } from "./access.ts";
 import { baseAddress } from "./applications.ts";
 import { jsonOf, send, statusOf } from "./http.ts";
 import { mappingOf, textOf } from "./settings.ts";
 
-/** A share as its recipient has it: the application it comes from, and its id there. */
+/** A share as its recipient has it. `remote` and `remoteId` are the application it comes from, and its id there. */
 export type ReceivedShare = Readonly<{
   id: string;
   remote: string;
   remoteId: string;
+  /** Whose document it is, in the application it comes from. */
+  owner: string;
+  /** What the document is called there. */
+  name: string;
+  state: "pending" | "accepted";
+  /** Where the recipient has it. Has no meaning before it is accepted. */
+  path: string;
 }>;
 
 /** What the application answers to one request of an account. Throws unless it says that it succeeded. */
-async function answerTo(
-  access: Access,
-  path: string,
-  init?: RequestInit,
-): Promise<unknown> {
-  const response = await requestAs(
-    access,
+async function answerTo(reader: Reader, path: string): Promise<unknown> {
+  const response = await reader.read(
     `ocs/v2.php/apps/files_sharing/api/v1/${path}?format=json`,
-    init,
   );
   if (!response.ok)
     throw new Error(`${response.url} answers ${await statusOf(response)}`);
@@ -59,72 +54,46 @@ export async function federationAt(
     /(?:\/index\.php)?\/ocm\/?$/,
     "",
   );
-  const federationAddress = baseAddress(what, address).replace(/\/$/, "");
-  return {
-    federationAddress,
-    federatedId: `${user}@${federationAddress.replace(/^https:\/\//, "")}`,
-  };
+  const host = baseAddress(what, address).replace(/^https:\/\/|\/$/g, "");
+  return { federatedId: `${user}@${host}` };
 }
 
-/** Throws if the application of the account takes no part in sharing. */
-export function federationOf(account: Account): Federation {
-  const { federationAddress, federatedId } = account;
-  if (federationAddress === undefined || federatedId === undefined)
-    throw new Error(
-      `${where(account)} cannot share, because its application takes no part in it`,
-    );
-  return { federationAddress, federatedId };
-}
-
-const federated = "6";
-
-/** What the recipient may do with a file, by Nextcloud's own names and numbers. It has two more for folders. */
-export const permissionValues = { read: 1, update: 2, share: 16 } as const;
-
-export type Permission = keyof typeof permissionValues;
-
-/** Returns the id of the share. */
-export async function createShare(
-  sharer: Access,
-  path: string,
-  recipient: string,
-  permissions: readonly Permission[],
-): Promise<string> {
-  const share = await answerTo(sharer, "shares", {
-    method: "POST",
-    body: new URLSearchParams({
-      path: `/${path}`,
-      shareType: federated,
-      shareWith: recipient,
-      permissions: String(
-        permissions.reduce((sum, name) => sum | permissionValues[name], 0),
-      ),
-    }),
-  });
-  return idOf("share", mappingOf("The share", share).id);
-}
-
-/** Also withdraws it from the recipient, whose application is told. */
-export async function deleteShare(sharer: Access, id: string): Promise<void> {
-  await answerTo(sharer, `shares/${id}`, { method: "DELETE" });
-}
-
+/** The answer also contains the secret that opens the document, so only what is stated here is taken from it. */
 export async function receivedShares(
-  recipient: Access,
-  state: "pending" | "accepted",
+  recipient: Reader,
+  state: ReceivedShare["state"],
 ): Promise<readonly ReceivedShare[]> {
   const shares = await answerTo(
     recipient,
     state === "pending" ? "remote_shares/pending" : "remote_shares",
   );
   if (!Array.isArray(shares))
-    throw new Error(`The ${state} shares of ${recipient.user} are not a list`);
+    throw new Error(`The ${state} shares of ${recipient.name} are not a list`);
   return shares.map((value) => {
     const share = mappingOf("A received share", value);
     return {
       id: idOf("received share", share.id),
-      remote: textOf("remote", share.remote).replace(/\/+$/, ""),
+      remote: baseAddress("remote", share.remote).replace(/\/$/, ""),
       remoteId: idOf("share at its origin", share.remote_id),
+      owner: textOf("owner", share.owner),
+      name: textOf("name", share.name).replace(/^\//, ""),
+      state,
+      path: textOf("mountpoint", share.mountpoint),
     };
   });
+}
+
+/** Reads the document to its end. The recipient's application gets it from the one it comes from. */
+export async function statusOfDocument(
+  recipient: Reader,
+  { path }: ReceivedShare,
+): Promise<number> {
+  const file = path.split("/").filter(Boolean).map(encodeURIComponent);
+  const response = await recipient.read(
+    ["remote.php/dav/files", encodeURIComponent(recipient.user), ...file].join(
+      "/",
+    ),
+  );
+  await statusOf(response);
+  return response.status;
 }

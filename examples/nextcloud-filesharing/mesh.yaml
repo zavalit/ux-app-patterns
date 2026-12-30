@@ -44,6 +44,13 @@ prepare:
       owner: { from: alice }
     options:
       source: ./fixtures/report.pdf
+  # Verifies the share of the model, wherever an Effect produces or consumes it. Observes as Bob and changes nothing.
+  - id: sharing
+    use: "@ux-app-patterns/vendor-nextcloud/artefact-effect"
+    inputs:
+      recipient: { from: bob }
+    options:
+      artefact: urn:ux-app-patterns:nextcloud-filesharing:federated-share
 
 tests:
   share-report:

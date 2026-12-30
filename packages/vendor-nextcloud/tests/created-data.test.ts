@@ -1,5 +1,5 @@
-// What a preparation must never do is destroy data that it did not create, or state a password. No journey would
-// tell. The live suites show everything else.
+// What a preparation must never do is change data that it did not create, or state a password. No journey would
+// tell. The live suite shows everything else.
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -7,14 +7,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import share from "../src/federated-share.ts";
+import verifier from "../src/artefact-effect.ts";
 import file from "../src/file.ts";
 
 const fileUrl = "/remote.php/dav/files/alice/created-data.test.ts";
 const password = "a-test/password";
-const federationAddress = "http://cloud.example";
 
-/** As much of Nextcloud as is met by whom it refuses. It repeats what it was sent, and refuses every share. */
+/** As much of Nextcloud as is met by whom it refuses. It repeats what it was sent, and tells nobody about shares. */
 async function nextcloud(t: TestContext, stored: Map<string, string>) {
   const requests: string[] = [];
   const server = createServer((request, response) => {
@@ -56,20 +55,8 @@ async function nextcloud(t: TestContext, stored: Map<string, string>) {
     requests,
     directory,
     artifacts: { path: directory },
-    alice: {
-      url,
-      user: "alice",
-      password,
-      federationAddress,
-      federatedId: "alice@http://cloud.example",
-    },
-    bob: {
-      url,
-      user: "bob",
-      password,
-      federationAddress,
-      federatedId: "bob@http://cloud.example",
-    },
+    alice: { url, user: "alice", password },
+    bob: { url, user: "bob", password },
   };
 }
 
@@ -80,9 +67,9 @@ const thisFile = file.create({
   options: { source: "./created-data.test.ts" },
 });
 
-const shared = share.create({
+const verified = verifier.create({
   suiteDirectory,
-  options: { expectedState: "pending", permissions: ["read"] },
+  options: { artefact: "urn:artifact:share" },
 });
 
 const nothing = () =>
@@ -101,30 +88,32 @@ test("a file that the account already has is refused and kept", async (t) => {
   assert.deepEqual(requests, [`PUT ${fileUrl}`]);
 });
 
-test("a 403 leaves open whether a share was made, its error repeats nothing of the answer, and the file is removed", async (t) => {
-  const stored = new Map<string, string>();
-  const { requests, directory, artifacts, alice, bob } = await nextcloud(
-    t,
-    stored,
-  );
-  const outcome = await thisFile(
-    { inputs: { owner: alice }, artifacts },
-    (created) =>
-      shared({ inputs: { file: created, recipient: bob }, artifacts }, nothing),
+test("whoever is refused verifies nothing, changes and publishes nothing, and repeats nothing of the answer", async (t) => {
+  const { requests, directory, artifacts, bob } = await nextcloud(t, new Map());
+  const outcome = await verified(
+    { inputs: { recipient: bob }, artifacts },
+    (provided) => {
+      assert.deepEqual(Object.keys(provided), ["artifact", "verify"]);
+      return provided
+        .verify(
+          {
+            id: "0-produced-1",
+            step: 0,
+            relationship: "urn:relationship:share",
+            effect: "urn:effect:offer",
+            relation: "produced",
+            artifact: { id: provided.artifact, name: "created-data.test.ts" },
+          },
+          artifacts,
+        )
+        .catch((error: unknown) => error);
+    },
   );
   assert.ok(outcome.kind === "provided");
-  assert.deepEqual(outcome.releaseErrors, []);
-  assert.ok(outcome.result.kind === "not-provided");
-  assert.match(
-    outcome.result.error.message,
-    /^It is uncertain whether sharing \S+ of alice at \S+ with bob@http:\/\/cloud\.example succeeded, and .* may be left: \S+ answers 403 \(OCS 996\)$/,
-  );
-  assert.equal(outcome.result.error.cause, undefined);
+  const { result: error } = outcome;
+  assert.ok(error instanceof Error);
+  assert.match(error.message, /^\S+ answers 403 \(OCS 996\)$/);
+  assert.equal(error.cause, undefined);
   assert.deepEqual(readdirSync(directory), []);
-  assert.deepEqual([...stored], []);
-  assert.deepEqual(requests, [
-    `PUT ${fileUrl}`,
-    "POST /ocs/v2.php/apps/files_sharing/api/v1/shares",
-    `DELETE ${fileUrl}`,
-  ]);
+  assert.deepEqual(requests, []);
 });

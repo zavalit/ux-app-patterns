@@ -148,7 +148,7 @@ What is missing:
 2. **More than one way:** the `scenario` resolver takes the one transition that leads from a Step to the next, and refuses if there is none or more than one. A Step says which one is meant by declaring its Condition, which the run then assumes; a transition whose Condition is not declared is no way. Without a declared Condition, if both Steps have the same subject, only a transition that stays at the same member counts.
 3. **Different ways per layout:** on a phone, the navigation has to be expanded before a folder in the tree can be opened.
 
-The executed path is the evidence: each State on it was recognized by its Surface, and the observable Conditions of each Step were observed there. An Effect stays unverified, because the pinned UJG Effect names no Condition that shows that it happened.
+The executed path is the evidence: each State on it was recognized by its Surface, and the observable Conditions of each Step were observed there. An Effect stays unverified, because nothing in the suite verifies what it produces or consumes, and the model names no Artifact that a verifier could be bound to.
 
 ### Which keyboard route was taken
 

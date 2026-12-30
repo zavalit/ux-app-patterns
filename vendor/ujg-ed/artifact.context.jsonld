@@ -1,0 +1,20 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "ujgartifact": "https://ujg.specs.openuji.org/ed/ns/artifact#",
+    "Artifact": "ujgartifact:Artifact",
+    "name": {
+      "@id": "ujgartifact:name",
+      "@type": "@id"
+    },
+    "sourceTouchpoint": {
+      "@id": "ujgartifact:sourceTouchpoint",
+      "@type": "@id"
+    },
+    "targetTouchpoints": {
+      "@id": "ujgartifact:targetTouchpoints",
+      "@type": "@id",
+      "@container": "@set"
+    }
+  }
+}

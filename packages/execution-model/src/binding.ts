@@ -1,5 +1,6 @@
 // What a model offers the host: journeys prepared to run in a session.
 import type { Id } from "./core.ts";
+import type { EffectVerification } from "./effects.ts";
 import type {
   ArtifactDirectory,
   ContinuationGate,
@@ -81,7 +82,11 @@ export type MaterialiseOutcome =
 
 /** A journey whose input is known, so that it can be performed in a session. */
 export type BoundJourney = Readonly<{
-  execute(session: Session): Promise<ExecutionOutcome>;
+  /** Verifies what each Effect did to Artifacts. Without `verification`, all of it stays unverified. */
+  execute(
+    session: Session,
+    verification?: EffectVerification,
+  ): Promise<ExecutionOutcome>;
   materialise(session: Session): Promise<MaterialiseOutcome>;
 }>;
 
@@ -91,13 +96,15 @@ export type PreparedJourney = Readonly<{
   /** Where it is performed, if the suite selects Touchpoints. */
   touchpoint?: Id;
   entry: Id;
+  /** Every Artifact that an Effect of the model produces or consumes, whether or not it happens in this journey. */
+  artifacts: readonly Id[];
   /** Out-of-band target tracking needed during live execution. */
   trackTargets?: TargetTracking;
   /** Refuses values that the model cannot enter. `transitionValues` say what is entered, by transition. */
   bind(transitionValues: Readonly<Record<Id, TransitionValue>>): BoundJourney;
 }>;
 
-/** Performed in this order, each only if the one before it succeeded. */
+/** Performed in this order, each only if the one before it did not fail. An Effect that was not found is no failure here. */
 export type PreparedSequence = readonly PreparedJourney[];
 
 export interface ModelBinding {

@@ -24,6 +24,19 @@ export {
   type View,
 } from "./observation.ts";
 export type { CheckResult, DeclaredCheck } from "./checks.ts";
+export {
+  occurrencesOf,
+  verifyEffect,
+  type Artifact,
+  type ArtifactOccurrence,
+  type ArtifactRelation,
+  type ArtifactResult,
+  type ArtifactVerdict,
+  type ArtifactVerifier,
+  type Effect,
+  type EffectResult,
+  type EffectVerification,
+} from "./effects.ts";
 export { DATA_FORMAT_CONTRACT, FORMAT_METADATA_SUFFIX } from "./executor.ts";
 export type {
   ArtifactDirectory,
@@ -87,6 +100,7 @@ export type {
   PrepareJourneyRequest,
 } from "./binding.ts";
 export type {
+  ArtifactVerifierComponent,
   BoundExecutorCheck,
   CanonicalMaterialiserComponent,
   CheckProviderComponent,

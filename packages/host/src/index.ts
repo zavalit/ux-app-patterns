@@ -17,6 +17,7 @@ export {
   type SuiteExecutionId,
 } from "./suite.ts";
 export {
+  effectFindingsOf,
   executeRun,
   findingsOf,
   materialiseRun,
