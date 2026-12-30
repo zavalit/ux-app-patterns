@@ -5,7 +5,7 @@ import {
   assertNever,
   type CheckResult,
   type DeclaredCheck,
-  type ObserverPlugin,
+  type ObserverComponent,
 } from "@ux-app-patterns/execution-model";
 import {
   playwrightContract,
@@ -88,8 +88,8 @@ export const focusRestoreObserver: PlaywrightObserver = Object.freeze({
   },
 });
 
-export const focusRestoreObserverPlugin: ObserverPlugin<PlaywrightPlatform> = {
-  kind: "observer",
+export default {
+  role: "observer",
   platformContract: playwrightContract,
   checkKind: focusRestoreCheckKind,
   requiredInputModes: ["keyboard"],
@@ -101,6 +101,4 @@ export const focusRestoreObserverPlugin: ObserverPlugin<PlaywrightPlatform> = {
       );
     return focusRestoreObserver;
   },
-};
-
-export default focusRestoreObserverPlugin;
+} satisfies ObserverComponent<PlaywrightPlatform>;

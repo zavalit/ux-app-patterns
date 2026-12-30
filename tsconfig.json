@@ -28,6 +28,7 @@
     "packages/host",
     "packages/inspector",
     "packages/cli",
+    "packages/vendor-nextcloud",
     "tests/mesh"
   ]
 }

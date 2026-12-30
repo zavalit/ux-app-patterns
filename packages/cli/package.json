@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@ux-app-patterns/execution-model": "workspace:*",
-    "@ux-app-patterns/host": "workspace:*",
-    "sirv-cli": "3.0.1"
+    "@ux-app-patterns/host": "workspace:*"
   }
 }

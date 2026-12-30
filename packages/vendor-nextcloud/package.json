@@ -1,0 +1,20 @@
+{
+  "name": "@ux-app-patterns/vendor-nextcloud",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test tests/*.test.ts"
+  },
+  "exports": {
+    "./compose": "./src/compose.ts",
+    "./account": "./src/account.ts",
+    "./file": "./src/file.ts",
+    "./artefact-effect": "./src/artefact-effect.ts",
+    "./web": "./src/client.ts"
+  },
+  "dependencies": {
+    "@ux-app-patterns/execution-model": "workspace:*"
+  }
+}

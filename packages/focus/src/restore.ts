@@ -1,6 +1,6 @@
 // Compile/model-side focus-restore check provider (`@ux-app-patterns/focus/restore`).
 // Depends strictly on @ux-app-patterns/model-ujg and @ux-app-patterns/execution-model; zero Playwright.
-import type { CheckProviderPlugin } from "@ux-app-patterns/execution-model";
+import type { CheckProviderComponent } from "@ux-app-patterns/execution-model";
 import {
   ujgModelContract,
   type CheckProvider,
@@ -49,8 +49,8 @@ export const focusRestoreCheckProvider: CheckProvider = Object.freeze({
   },
 });
 
-export const focusRestoreCheckPlugin: CheckProviderPlugin<Model> = {
-  kind: "check-provider",
+export default {
+  role: "check-provider",
   modelContract: ujgModelContract,
   checkKind: focusRestoreCheckKind,
   create(options) {
@@ -61,6 +61,4 @@ export const focusRestoreCheckPlugin: CheckProviderPlugin<Model> = {
       );
     return focusRestoreCheckProvider;
   },
-};
-
-export default focusRestoreCheckPlugin;
+} satisfies CheckProviderComponent<Model>;

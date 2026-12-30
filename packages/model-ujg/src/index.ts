@@ -1,11 +1,11 @@
 export {
-  createUjgModelBinding,
-  createUjgModelPlugin,
-  defineUjgResolverPlugin,
+  default,
+  defineUjgResolver,
+  selectedJourney,
   ujgModelContract,
-  ujgModelPlugin,
   type CheckProvider,
   type NamedResolverCase,
+  type ResolverAtTouchpoint,
   type UjgCheckProposal,
   type UjgResolverOutput,
 } from "./binding.ts";
@@ -52,6 +52,7 @@ export {
   journeyOfEntry,
   loadModel,
   memberStatesOf,
+  placeOf,
   scopeStatesOf,
   sourceFilesOf,
   topologyOf,
@@ -73,8 +74,6 @@ export {
   open,
   Refused,
   Unrealized,
-  type EffectContext,
-  type EffectVerifier,
   type InvocationReturn,
   type Opened,
   type Resolve,
@@ -88,5 +87,5 @@ export {
   type Resolver,
   type Situation,
 } from "./resolve.ts";
-export { scenarioResolver, scenarioResolverPlugin } from "./scenario.ts";
+export { scenarioResolver, touchpointResolvers } from "./scenario.ts";
 export { traceOf } from "./trace.ts";

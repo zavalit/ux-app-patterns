@@ -1,0 +1,39 @@
+name: Nextcloud file sharing
+
+on: pull_request
+
+permissions:
+  contents: read
+
+# A new push to the pull request replaces the run of the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  share-report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Docker's own address on Linux, where the browser and the containers reach the applications alike.
+      NEXTCLOUD_HOST: 172.17.0.1
+      NEXTCLOUD_BIND_ADDRESS: 172.17.0.1
+      TRACE: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm mesh:nextcloud
+      # Outcomes and the browser trace. The passwords in them are the test values of mesh.yaml.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: mesh-evidence
+          path: .mesh/runs
+          include-hidden-files: true
+          retention-days: 14

@@ -22,15 +22,59 @@ From the repository root:
 pnpm --filter @ux-app-patterns/file-manager dev
 pnpm --filter @ux-app-patterns/file-manager build
 pnpm --filter @ux-app-patterns/file-manager check
+```
 
-# Every entry of mesh.yaml, live and then replayed. Build first.
-pnpm --filter @ux-app-patterns/file-manager test:e2e
+`pnpm mesh --help` lists all options of Mesh.
+
+### Run the suite
+
+Mesh runs against an application that is already available. It does not start or stop one. Serve the build in one terminal:
+
+```sh
+pnpm --filter @ux-app-patterns/file-manager build
+pnpm --filter @ux-app-patterns/file-manager preview
+```
+
+Then run the suite in another, as often as needed:
+
+```sh
+# Every entry of mesh.yaml
+pnpm mesh:file-manager
 
 # One entry, in a visible browser
 pnpm mesh:file-manager --headed --test unselected-file
+
+# The same suite against a deployment, a CI preview or any other server
+pnpm mesh:file-manager --base-url "$PREVIEW_URL"
 ```
 
-`pnpm mesh --help` lists all options.
+Without `--base-url`, the suite uses `http://localhost:4321/`, the address of `preview`.
+
+These commands start `preview` themselves and stop it afterwards. They take no further options:
+
+| Command                                                | What it runs                            | Builds first |
+| ------------------------------------------------------ | --------------------------------------- | ------------ |
+| `pnpm mesh:file-manager:local`                         | Every entry, live                       | Yes          |
+| `pnpm demo:propagation`                                | Every entry, live, in a visible browser | Yes          |
+| `pnpm demo:materialisation`                            | Every entry, materialised and replayed  | Yes          |
+| `pnpm --filter @ux-app-patterns/file-manager test:e2e` | Every entry, live and then replayed     | No           |
+
+**Stop `dev` before using them.** It has the same port as `preview`, 4321. If the port is taken, Astro moves `preview` to the next one without failing, and the suite tests whatever is on 4321.
+
+### Let Mesh build and serve the app
+
+```sh
+pnpm mesh:file-manager:provisioned
+```
+
+[mesh.provisioned.yaml](mesh.provisioned.yaml) runs `unselected-file` like `mesh.yaml`, but gets the address from two preparations of its own:
+
+| Preparation   | Component                            | What it does                                                                     |
+| ------------- | ------------------------------------ | -------------------------------------------------------------------------------- |
+| `site`        | [prepare/build.ts](prepare/build.ts) | Runs `pnpm build` and publishes the Git revision it built as `source.json`       |
+| `application` | [prepare/serve.ts](prepare/serve.ts) | Serves that build with Vite on a free port, and stops when the journeys are done |
+
+It needs no server and no free port 4321. It does replace `dist`, so do not run it twice at the same time, or while a `preview` of the same build is being tested.
 
 ### Run it on Linux and Windows too
 
@@ -46,7 +90,7 @@ No CI does this yet, and the commands above have not been tried on Windows.
 
 ## Test suite
 
-[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: [tests/mesh/registry.ts](../../tests/mesh/registry.ts) only maps component names to packages. A resolver finds the way through the Graph:
+[mesh.yaml](mesh.yaml) and the model declare everything the suite tests. There are no scripts behind it: every `use:` names a module of a package in the `devDependencies` of [package.json](package.json). Only [mesh.provisioned.yaml](mesh.provisioned.yaml) also names modules of this app, and those prepare the application without taking part in the journeys. A resolver finds the way through the Graph:
 
 | Entries                                     | Resolver             | Where the way comes from |
 | ------------------------------------------- | -------------------- | ------------------------ |
@@ -58,7 +102,7 @@ No CI does this yet, and the commands above have not been tried on Windows.
 
 ### Search, filter and order
 
-The Scenario says what the user intends, the client of the suite says what is entered (`transitionValues`), and only what is observed afterwards counts as evidence:
+The Scenario says what the user intends, the journey of the suite says what is entered (`transitionValues`), and only what is observed afterwards counts as evidence:
 
 - **`search-then-filter`** searches for `Report` and then restricts the type to `Text`. The contents have to be pending in between. At the end the search box holds `Report`, the type is `Text`, and the established contents say that nothing matches. If the page ignored the search, `Notes.txt` would be left; if it ignored the type, `Report.pdf` would be. Both files are in the folder from the start, so `Report.pdf` being shown after the search does not prove that the search was applied. Only the last Step does.
 - **`sort-within-media`** opens `#Media` and sorts from Z to A. `Transcript.txt`, a file of the second page, has to come to the first. This is one consequence of the order: it verifies neither the complete order nor how to get to Media.
@@ -67,7 +111,7 @@ Their `-broken` entries run the same Scenarios on the defective routes, so they 
 
 Both also run by keyboard and by touch, as `-keyboard` and `-touch`. Scenario, model and values are the same. Only the executor differs, and the keyboard entries name how the route is derived. By pointer and touch, the option of a select is set directly after the control is activated, because the browser's own list is not part of the page. By keyboard, the control is reached with Tab. Then a letter chooses the option if it leads there at once, as `T` and `Z` do here. Otherwise the list is opened, walked and committed, so that the page is told of one choice only. The latter [cannot be tested on macOS](#run-it-on-linux-and-windows-too).
 
-**One value for each transition:** a client binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
+**One value for each transition:** a journey binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
 
 **Observing the opening is not supported:** a Scenario is refused if observable Conditions of its first Step already hold where the Journey opens. No relationship leads there, so a replay would not check them. A first Step that still has to choose a row, as in `unselected-file`, records its Conditions with that choice. Plain Conditions, which say how the Step is left, are no problem.
 
@@ -104,11 +148,11 @@ What is missing:
 2. **More than one way:** the `scenario` resolver takes the one transition that leads from a Step to the next, and refuses if there is none or more than one. A Step says which one is meant by declaring its Condition, which the run then assumes; a transition whose Condition is not declared is no way. Without a declared Condition, if both Steps have the same subject, only a transition that stays at the same member counts.
 3. **Different ways per layout:** on a phone, the navigation has to be expanded before a folder in the tree can be opened.
 
-The executed path is the evidence: each State on it was recognized by its Surface, and the observable Conditions of each Step were observed there. An Effect stays unverified, because the pinned UJG Effect names no Condition that shows that it happened.
+The executed path is the evidence: each State on it was recognized by its Surface, and the observable Conditions of each Step were observed there. An Effect stays unverified, because nothing in the suite verifies what it produces or consumes, and the model names no Artifact that a verifier could be bound to.
 
 ### Which keyboard route was taken
 
-A run prints when the canonical route failed and the fallback stepped in. `--report <file>` saves that, with every executed or replayed path and its findings. The suite does not state which route is expected.
+A run prints when the canonical route failed and the fallback stepped in. Every execution automatically publishes one outcome per scope (including executed or replayed steps, canonical failures and check results) and optional traces under `.mesh/runs/<executionId>/`, each next to its schema or format. The suite does not state which route is expected.
 
 ### Open: `tests/` is in the wrong place
 

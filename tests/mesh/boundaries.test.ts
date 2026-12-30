@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const packagesDir = path.join(repoRoot, "packages");
@@ -14,20 +15,31 @@ const targetDAG: Readonly<Record<string, readonly string[]>> = {
   "executor-playwright": [
     "@ux-app-patterns/execution-model",
     "@playwright/test",
+    "@playwright/test/package.json",
     "yaml",
   ],
   "model-ujg": ["@ux-app-patterns/execution-model", "yaml"],
-  host: ["@ux-app-patterns/execution-model", "@ux-app-patterns/runner", "yaml"],
+  host: [
+    "@ux-app-patterns/execution-model",
+    "@ux-app-patterns/runner",
+    "ajv",
+    "yaml",
+  ],
   inspector: [
     "@ux-app-patterns/execution-model",
     "@ux-app-patterns/model-ujg",
     "dom-accessibility-api",
   ],
-  cli: [
-    "@ux-app-patterns/execution-model",
-    "@ux-app-patterns/host",
-    "sirv-cli",
-  ],
+  cli: ["@ux-app-patterns/execution-model", "@ux-app-patterns/host"],
+  "vendor-nextcloud": ["@ux-app-patterns/execution-model"],
+};
+
+/** Node built-ins these packages may use; every other one is a violation. */
+const nodeBuiltinsAllowed: Readonly<Record<string, readonly string[]>> = {
+  "execution-model": [],
+  runner: [],
+  // Publishes format metadata next to the traces it writes.
+  "executor-playwright": ["node:fs/promises"],
 };
 
 /** Framework-agnostic dev inspector: manifest never sees DOM; overlay never sees UJG; neither sees Astro. */
@@ -161,14 +173,17 @@ test("the keyboard executor knows no key by name; only materialisers do", () => 
 });
 
 test("packages and tests/mesh know no example: neither its path, its model, its package nor a file of its own", () => {
-  const apps = directoriesIn(path.join(repoRoot, "apps"));
-  assert.ok(apps.length);
-  const names = apps.join("|");
-  const example = `\\bapps/|urn:ux-app-patterns:(?:${names}):|@ux-app-patterns/(?:${names})\\b|["'\`](?:${names})/`;
+  const examples = ["apps", "examples"].map((directory) =>
+    directoriesIn(path.join(repoRoot, directory)),
+  );
+  assert.ok(examples.every(({ length }) => length));
+  const all = examples.flat();
+  const names = all.join("|");
+  const example = `\\b(?:apps|examples)/(?:${names})\\b|urn:ux-app-patterns:(?:${names}):|@ux-app-patterns/(?:${names})\\b|["'\`](?:${names})/`;
   const mentions = (dir: string, forbidden: RegExp) =>
     ownFilesOf(dir).flatMap((file) => {
       const relative = path.relative(repoRoot, file);
-      if (apps.some((app) => path.basename(file).startsWith(`${app}.`)))
+      if (all.some((name) => path.basename(file).startsWith(`${name}.`)))
         return [`${relative} is named after an example`];
       if (
         !/\.(?:[cm]?[jt]s|json|ya?mlld|ya?ml|svelte|astro|css|html|md)$/.test(
@@ -186,6 +201,43 @@ test("packages and tests/mesh know no example: neither its path, its model, its 
     ],
     [],
   );
+});
+
+/**
+ * Signs that the service of a Compose file prepares an application besides running it. They are taken from what a
+ * service does, not from the programs it names: any of them may be how an application is started.
+ */
+function preparationIn(service: Readonly<Record<string, unknown>>): string[] {
+  const { entrypoint, command } = service;
+  const words = [entrypoint, command].flat().join(" ");
+  return [
+    ...("post_start" in service ? ["runs commands after its start"] : []),
+    ...(/&&|[;|\n]/.test(words) ? ["runs more than its own process"] : []),
+  ];
+}
+
+test("deployments of examples run applications and leave their preparation to declared components", () => {
+  const violations = ownFilesOf(path.join(repoRoot, "examples")).flatMap(
+    (file) => {
+      const isImage = /^(?:Docker|Container)file/.test(path.basename(file));
+      const source = readFileSync(file, "utf8");
+      const services = /\.ya?ml$/.test(file)
+        ? Object.entries(parse(source, { merge: true }).services ?? {})
+        : [];
+      if (!isImage && !services.length) return [];
+      return [
+        ...(source.includes("/docker-entrypoint-")
+          ? ["fills a directory of scripts that an image runs"]
+          : []),
+        ...services.flatMap(([name, service]) =>
+          preparationIn(service as Readonly<Record<string, unknown>>).map(
+            (sign) => `${name} ${sign}`,
+          ),
+        ),
+      ].map((sign) => `${path.relative(repoRoot, file)}: ${sign}`);
+    },
+  );
+  assert.deepEqual(violations, []);
 });
 
 test("tests/mesh uses packages only through their exports", () => {
@@ -282,11 +334,7 @@ test("packages form a strict acyclic dependency DAG", () => {
           if (!resolved.startsWith(srcDir + path.sep))
             violations.push(`${relative} escapes src via ${specifier}`);
         } else if (specifier.startsWith("node:")) {
-          if (
-            pkg === "execution-model" ||
-            pkg === "runner" ||
-            pkg === "executor-playwright"
-          )
+          if (nodeBuiltinsAllowed[pkg]?.includes(specifier) === false)
             violations.push(`${relative} uses node built-in ${specifier}`);
         } else if (!allowed.has(specifier)) {
           violations.push(`${relative} imports disallowed ${specifier}`);
@@ -380,6 +428,7 @@ test("executor-playwright exposes no focus-verification contracts and contract m
     "host",
     "inspector",
     "cli",
+    "vendor-nextcloud",
   ];
   for (const pkg of corePackages) {
     const contractFile = path.join(packagesDir, pkg, "src", "contract.ts");
@@ -467,6 +516,27 @@ test("execution-model never introduces platform UX focus queries or UJG ontology
       violations.push(`${relative} exposes platform focus query`);
     if (/@ux-app-patterns\/model-ujg/.test(source))
       violations.push(`${relative} references model-ujg`);
+  }
+  assert.deepEqual(violations, []);
+});
+
+test("model-ujg, runner, and focus remain independent of evidence publication and discovery", () => {
+  const violations: string[] = [];
+  for (const pkg of ["model-ujg", "runner", "focus"]) {
+    const srcDir = path.join(packagesDir, pkg, "src");
+    if (!existsSync(srcDir)) continue;
+    for (const file of tsFilesOf(srcDir)) {
+      const relative = path.relative(packagesDir, file);
+      const source = readFileSync(file, "utf8");
+      if (
+        /\b(?:EvidenceCollection|readEvidenceCollection|withEvidence|planScope|beginExecution|scope\.json|execution\.json)\b/.test(
+          source,
+        )
+      )
+        violations.push(
+          `${relative} references evidence publication internals`,
+        );
+    }
   }
   assert.deepEqual(violations, []);
 });

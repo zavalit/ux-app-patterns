@@ -49,7 +49,6 @@ import {
   enters,
   hasApplicationExit,
   isCollection,
-  isObservableCondition,
   triggerOf,
   type Id,
   type Model,
@@ -70,17 +69,8 @@ import {
   type Affordance,
   type Choice,
   type Context,
-  type Outcome,
   type Reading,
 } from "./observe.ts";
-
-// An environment verifies a declared effect, independently of Graph recognition.
-export type EffectContext = Readonly<{
-  frame: Frame;
-  at: Occurrence;
-  evaluate(condition: Id, stay?: OccurrenceId): Promise<Outcome>;
-}>;
-export type EffectVerifier = (effect: EffectContext) => Promise<Outcome>;
 
 export type Experience = Readonly<{
   model: Model;
@@ -88,7 +78,6 @@ export type Experience = Readonly<{
   strategy?: InteractionStrategy;
   /** What the client enters, by transition. */
   inputs?: ReadonlyMap<Id, string>;
-  effects?: Readonly<Record<Id, EffectVerifier>>;
   continuation?: ContinuationGate;
 }>;
 
@@ -144,7 +133,6 @@ export type Step = Readonly<{
   took: Id;
   direction?: Offer["direction"];
   conditions: readonly ConditionRecord[];
-  effect?: Readonly<{ id: Id; standing: "verified" | "unverified" }>;
   interaction?: Readonly<{
     inputMode: Id;
     performed: readonly PerformedAction[];
@@ -699,6 +687,7 @@ async function realizeTake(
     !enters(model, plan.into.target, intent.choice.collection, plan.into.entry)
   )
     throw new Refused("The relationship does not enter the chosen collection");
+  const effect = effectOf(model, edge);
 
   const prepared = await recognized(experience, source, (reading) =>
     prepare(experience, reading, frame, { ...intent, ...offer }, plan),
@@ -790,53 +779,10 @@ async function realizeTake(
         }
       }
     }
-    const effect = effectOf(edge);
-    const verifier = effect ? experience.effects?.[effect] : undefined;
-    const effectExpectations: Expectation[] = [];
-    if (verifier) {
-      const outcome = await verifier({
-        frame: reached.successor,
-        at: reached.at,
-        evaluate: async (condition, stayId = reached.at.id) => {
-          const { context, expectations: stayExpectations } = await situationOf(
-            reading,
-            reached.successor,
-            stayId,
-          );
-          const result = await observeCondition(reading, condition, context);
-          if (result.kind === "holds") {
-            effectExpectations.push(
-              ...stayExpectations,
-              ...result.expectations,
-            );
-          }
-          return result.kind;
-        },
-      });
-      if (outcome !== "holds")
-        throw new NotRecognized(`${effect} was not verified`);
-      if (
-        !effectExpectations.some(({ subject }) =>
-          isObservableCondition(model, subject),
-        )
-      )
-        throw new Error(`${effect} has no portable verification requirement`);
-    }
     return {
       successor: reached.successor,
       after,
-      effectExpectations,
-      result: {
-        ...(await resultOf(reading, frame, reached)),
-        ...(effect && {
-          effect: {
-            id: effect,
-            standing: verifier
-              ? ("verified" as const)
-              : ("unverified" as const),
-          },
-        }),
-      },
+      result: await resultOf(reading, frame, reached),
     };
   };
   const canonicalFailureOf = (): CanonicalFailure | undefined =>
@@ -852,7 +798,7 @@ async function realizeTake(
       trigger.kind !== "application" &&
       plan.kind === "enter" &&
       hasApplicationExit(model, plan.into.target, plan.into.entry);
-    const { successor, result, after, effectExpectations } = temporary
+    const { successor, result, after } = temporary
       ? await during(session, act, (view) => see({ model, view }))
       : (await act(), await recognized(experience, "Destination", see));
     const conditions = [...prepared.conditions, ...observedConditions(intent)];
@@ -890,16 +836,7 @@ async function realizeTake(
           }),
           ...(temporary && { temporary: true as const }),
           ...(assumed.length && { assumed }),
-          ...(result.effect && {
-            effect:
-              result.effect.standing === "verified"
-                ? {
-                    ...result.effect,
-                    standing: "verified" as const,
-                    expectations: effectExpectations,
-                  }
-                : { ...result.effect, standing: "unverified" as const },
-          }),
+          ...(effect && { effect }),
         },
         ...(prepared.interaction
           ? {

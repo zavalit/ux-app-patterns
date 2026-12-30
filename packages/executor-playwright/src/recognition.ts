@@ -13,11 +13,7 @@ import {
   type RecognizedSurface,
   type RecognizedTarget,
 } from "./contract.ts";
-import {
-  isInterrupted,
-  withUniqueElement,
-  type LocatorAdapters,
-} from "./locators.ts";
+import { isInterrupted, withUniqueElement } from "./locators.ts";
 
 const itemRoles = Object.keys(compositeContainers);
 const focusableSelector =
@@ -313,12 +309,10 @@ function structureOf({
 /** Session-scoped stateless read-only UI structure recognizer with out-of-band handle disposal. */
 export class PlaywrightRecognition {
   private readonly page: Page;
-  private readonly adapters: LocatorAdapters;
   private registry: JSHandle<ElementRegistry> | undefined;
 
-  constructor(page: Page, adapters: LocatorAdapters) {
+  constructor(page: Page) {
     this.page = page;
-    this.adapters = adapters;
   }
 
   /** Pure structural read: never exposes live focus position. */
@@ -333,11 +327,8 @@ export class PlaywrightRecognition {
   async recognizeObservedTarget(
     locators: readonly Locator[],
   ): Promise<ObservedTargetPage> {
-    return withUniqueElement(
-      this.page,
-      this.adapters,
-      locators,
-      async ({ handle }) => this.recognizeHandle(handle),
+    return withUniqueElement(this.page, locators, async ({ handle }) =>
+      this.recognizeHandle(handle),
     );
   }
 

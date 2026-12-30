@@ -9,15 +9,13 @@ export type CliOptions = Readonly<{
   headed: boolean;
   outDir: string;
   artifactsDir?: string;
-  report?: string;
   baseUrl?: string;
-  serveDir?: string;
   tests: readonly string[];
   journeys: readonly string[];
+  touchpoints: readonly string[];
   executors: readonly string[];
   inputModes: readonly string[];
   cases: readonly string[];
-  plugins: readonly string[];
 }>;
 
 export const USAGE = `Usage: mesh <suite.yaml> [options]
@@ -32,18 +30,17 @@ Modes:
 Filters:
   --test <name>           Filter by test name (repeatable)
   --journey <id>          Filter by journey id (repeatable)
+  --touchpoint <text>     Filter by Touchpoint id substring (repeatable)
   --executor <name>       Filter by executor name (repeatable)
   --input-mode <mode>     Filter by inputMode (default, keyboard, touch; repeatable)
   --case <text>           Filter by caseId substring (repeatable)
+  A run that needs another one to succeed first comes with it.
 
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
   --out <dir>             Directory for Materialisation artifacts (default: .materialisations)
   --artifacts <dir>       Root directory for per-invocation diagnostic artifacts (default: .mesh/runs)
-  --report <file>         Save the path, the failed canonical routes and the findings of every run as JSON
-  --base-url <url>        Override BASE_URL for suite interpolation
-  --serve <dir>           Serve a static build directory locally and set BASE_URL
-  --plugins <module>      Module exporting the Registry of components the suite names (repeatable)
+  --base-url <url>        Endpoint of the running application (sets BASE_URL for the suite)
   -h, --help              Show this help message`;
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
@@ -59,15 +56,13 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       headed: { type: "boolean", default: false },
       out: { type: "string", default: ".materialisations" },
       artifacts: { type: "string" },
-      report: { type: "string" },
       "base-url": { type: "string" },
-      serve: { type: "string" },
       test: { type: "string", multiple: true, default: [] },
       journey: { type: "string", multiple: true, default: [] },
+      touchpoint: { type: "string", multiple: true, default: [] },
       executor: { type: "string", multiple: true, default: [] },
       "input-mode": { type: "string", multiple: true, default: [] },
       case: { type: "string", multiple: true, default: [] },
-      plugins: { type: "string", multiple: true, default: [] },
     },
   });
 
@@ -81,10 +76,10 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       outDir: values.out,
       tests: [],
       journeys: [],
+      touchpoints: [],
       executors: [],
       inputModes: [],
       cases: [],
-      plugins: [],
     };
   }
 
@@ -105,14 +100,12 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     headed: values.headed,
     outDir: values.out,
     ...(values.artifacts !== undefined && { artifactsDir: values.artifacts }),
-    ...(values.report !== undefined && { report: values.report }),
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
-    ...(values.serve !== undefined && { serveDir: values.serve }),
     tests: values.test,
     journeys: values.journey,
+    touchpoints: values.touchpoint,
     executors: values.executor,
     inputModes: values["input-mode"],
     cases: values.case,
-    plugins: values.plugins,
   };
 }

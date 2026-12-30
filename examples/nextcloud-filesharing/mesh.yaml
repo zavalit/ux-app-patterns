@@ -1,0 +1,107 @@
+# Alice shares the report, and Bob at the other Nextcloud accepts it. Starts both applications and removes them afterwards.
+# What is typed is recorded as evidence, so these are test accounts and nothing else.
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+# Performed in this order. The journeys run for as long as all of it lasts.
+prepare:
+  - id: applications
+    use: "@ux-app-patterns/vendor-nextcloud/compose"
+    options:
+      configuration: ./deployment/compose.yaml
+      services: [nextcloud-a, nextcloud-b]
+      # Where the browser and the containers reach the applications alike. Docker Desktop provides this name.
+      host: "${NEXTCLOUD_HOST:-host.docker.internal}"
+      # Variables of the Compose file.
+      environment:
+        NEXTCLOUD_ADMIN_PASSWORD: &admin-password "${NEXTCLOUD_ADMIN_PASSWORD:-admin-test-5Vd8-Kp3x}"
+  - id: alice
+    use: "@ux-app-patterns/vendor-nextcloud/account"
+    inputs:
+      applications: { from: applications }
+    options:
+      application: nextcloud-a
+      administrator: { user: admin, password: *admin-password }
+      user: alice
+      password: "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
+      # It would cover the first page that is opened.
+      firstRunWizard: closed
+  - id: bob
+    use: "@ux-app-patterns/vendor-nextcloud/account"
+    inputs:
+      applications: { from: applications }
+    options:
+      application: nextcloud-b
+      administrator: { user: admin, password: *admin-password }
+      user: bob
+      password: "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
+      firstRunWizard: closed
+  - id: report
+    use: "@ux-app-patterns/vendor-nextcloud/file"
+    inputs:
+      owner: { from: alice }
+    options:
+      source: ./fixtures/report.pdf
+  # Verifies the share of the model, wherever an Effect produces or consumes it. Observes as Bob and changes nothing.
+  - id: sharing
+    use: "@ux-app-patterns/vendor-nextcloud/artefact-effect"
+    inputs:
+      recipient: { from: bob }
+    options:
+      artefact: urn:ux-app-patterns:nextcloud-filesharing:federated-share
+
+tests:
+  share-report:
+    journeys:
+      - id: shared-report
+        source: ./model/model.yamlld
+        executor: web
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:nextcloud-filesharing:shared-report
+        # What happens at each Touchpoint, and when, the Scenario says. Here is where that is and what is entered.
+        touchpoints:
+          urn:ux-app-patterns:nextcloud-filesharing:nextcloud-a:
+            client:
+              use: "@ux-app-patterns/vendor-nextcloud/web"
+              inputs:
+                applications: { from: applications }
+              options:
+                application: nextcloud-a
+                # Who is not signed in gets there by the login page.
+                entries:
+                  urn:ux-app-patterns:nextcloud-filesharing:entry-alice-sign-in: apps/files/files
+            transitionValues:
+              urn:ux-app-patterns:nextcloud-filesharing:enter-account-name:
+                { from: alice, property: user }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-password:
+                { from: alice, property: password }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-recipient:
+                { from: bob, property: federatedId }
+          urn:ux-app-patterns:nextcloud-filesharing:nextcloud-b:
+            client:
+              use: "@ux-app-patterns/vendor-nextcloud/web"
+              inputs:
+                applications: { from: applications }
+              options:
+                application: nextcloud-b
+                entries:
+                  urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: apps/files/pendingshares
+            transitionValues:
+              urn:ux-app-patterns:nextcloud-filesharing:enter-account-name:
+                { from: bob, property: user }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-password:
+                { from: bob, property: password }
+
+executors:
+  web:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      # The first pages of a fresh Nextcloud take longer than the usual five seconds.
+      timeoutMs: 30000

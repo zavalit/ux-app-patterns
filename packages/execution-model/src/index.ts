@@ -1,4 +1,10 @@
-export { assertNever, contract, type Contract, type Id } from "./core.ts";
+export {
+  assertNever,
+  contract,
+  type Contract,
+  type Id,
+  type SerializedError,
+} from "./core.ts";
 export {
   holds,
   holdsAll,
@@ -18,6 +24,20 @@ export {
   type View,
 } from "./observation.ts";
 export type { CheckResult, DeclaredCheck } from "./checks.ts";
+export {
+  occurrencesOf,
+  verifyEffect,
+  type Artifact,
+  type ArtifactOccurrence,
+  type ArtifactRelation,
+  type ArtifactResult,
+  type ArtifactVerdict,
+  type ArtifactVerifier,
+  type Effect,
+  type EffectResult,
+  type EffectVerification,
+} from "./effects.ts";
+export { DATA_FORMAT_CONTRACT, FORMAT_METADATA_SUFFIX } from "./executor.ts";
 export type {
   ArtifactDirectory,
   ArtifactRef,
@@ -28,6 +48,9 @@ export type {
   Client,
   ContinuationAuthorization,
   ContinuationGate,
+  DataContractId,
+  DataFormat,
+  DataProducer,
   DerivationResult,
   Executor,
   FallbackMaterialiser,
@@ -56,27 +79,42 @@ export type {
   RelationshipMaterialisation,
   TakenStep,
 } from "./materialisation.ts";
+export {
+  finite,
+  type Inputs,
+  type Preparation,
+  type PreparationOutcome,
+  type PreparationRequest,
+} from "./preparation.ts";
 export type {
   BoundCheck,
-  BoundExecutorCheck,
-  CanonicalMaterialiserPlugin,
-  CheckProviderPlugin,
-  ClientPlugin,
+  BoundJourney,
   ExecutionOutcome,
   ExecutionStep,
-  ExecutorCreateInput,
-  ExecutorPlugin,
-  FallbackMaterialiserPlugin,
   JourneyRunOptions,
   MaterialiseOutcome,
-  MaterialiserPlugin,
-  MaterialiserRole,
   ModelBinding,
-  ModelPlugin,
-  ObserverPlugin,
-  Plugin,
   PreparedJourney,
+  PreparedSequence,
+  Selection,
   PrepareJourneyRequest,
-  ResolverPlugin,
-  Settings,
 } from "./binding.ts";
+export type {
+  ArtifactVerifierComponent,
+  BoundExecutorCheck,
+  CanonicalMaterialiserComponent,
+  CheckProviderComponent,
+  ClientComponent,
+  ClientCreateInput,
+  Component,
+  ExecutorComponent,
+  ExecutorCreateInput,
+  FallbackMaterialiserComponent,
+  ModelComponent,
+  ObserverComponent,
+  PreparationComponent,
+  PreparationCreateInput,
+  ResolverComponent,
+  ResolverCreateInput,
+  Settings,
+} from "./component.ts";

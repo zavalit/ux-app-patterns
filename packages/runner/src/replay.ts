@@ -5,10 +5,13 @@ import {
   holds,
   holdsAll,
   Missing,
+  verifyEffect,
   type AttemptResult,
   type CanonicalFailure,
   type CheckResult,
   type DeclaredCheck,
+  type Effect,
+  type EffectVerification,
   type Executor,
   type Expectation,
   type Id,
@@ -128,11 +131,21 @@ function validateChecks(
   }
 }
 
+function validateEffect({ id, produced, consumed }: Effect) {
+  if (!isNonEmptyString(id)) throw new Error("Missing effect id");
+  for (const artifacts of [produced, consumed])
+    if (
+      !Array.isArray(artifacts) ||
+      !artifacts.every((artifact) => isNonEmptyString(artifact?.id))
+    )
+      throw new Error(`${id}: missing Artifacts`);
+}
+
 /** Reject incomplete artifacts before opening an executor. */
 export function requirePerformable(plan: Materialisation) {
-  if (plan.version !== 4)
+  if (plan.version !== 5)
     throw new Error(
-      `Unsupported materialisation: it has format ${plan.version}, and this runner needs 4. Materialise it again`,
+      `Unsupported materialisation: it has format ${plan.version}, and this runner needs 5. Materialise it again`,
     );
   if (
     !isNonEmptyString(plan.entry) ||
@@ -144,8 +157,7 @@ export function requirePerformable(plan: Materialisation) {
   for (const item of plan.relationships) {
     validateExpectations(item.before, false);
     validateExpectations(item.after, true);
-    if (item.effect?.standing === "verified")
-      validateExpectations(item.effect.expectations, true);
+    if (item.effect) validateEffect(item.effect);
     if (item.temporary && !item.interaction)
       throw new Error("Missing temporary interaction");
     validateInteraction(plan, item, "interaction");
@@ -195,12 +207,14 @@ async function verifyUniqueTargets(
 /**
  * Replays a saved Materialisation without any model or resolver.
  * Never rediscovers routes; falls back only when authorized by the continuation gate.
+ * Verifies each Effect anew. What that establishes is part of its step, and never ends the replay.
  * Returns every relationship taken in both completed and failed outcomes; preflight errors reject before opening a session.
  */
 export async function executeMaterialisation(
   executor: Executor,
   materialisation: Materialisation,
   options?: JourneyRunOptions,
+  verification?: EffectVerification,
 ): Promise<SessionResult<MaterialisationOutcome>> {
   requirePerformable(materialisation);
   if (executor.inputMode !== materialisation.inputMode)
@@ -239,7 +253,6 @@ export async function executeMaterialisation(
           `Session inputMode ${session.inputMode} does not match materialisation inputMode ${materialisation.inputMode}`,
         );
       const steps: TakenStep[] = [];
-      const unverified: Id[] = [];
       const assumed: Id[] = [];
       const checks: CheckResult[] = [];
       const canonicalFailures: CanonicalFailure[] = [];
@@ -262,13 +275,7 @@ export async function executeMaterialisation(
         let canonicalFailure: CanonicalFailure | undefined;
         try {
           await awaitRead(session, (view) => verify(view, item.before));
-          const see = (view: View) =>
-            verify(view, [
-              ...item.after,
-              ...(item.effect?.standing === "verified"
-                ? item.effect.expectations
-                : []),
-            ]);
+          const see = (view: View) => verify(view, item.after);
           const runWith = async (
             interaction?: RecordedInteraction,
           ): Promise<FailedAttempt | undefined> => {
@@ -333,8 +340,6 @@ export async function executeMaterialisation(
             canonicalFailures.push(canonicalFailure);
           }
 
-          if (item.effect?.standing === "unverified")
-            unverified.push(item.effect.id);
           assumed.push(...(item.assumed ?? []));
 
           const results: CheckResult[] = [];
@@ -347,11 +352,19 @@ export async function executeMaterialisation(
             results.push(await session.verifyCheck(check));
           }
           checks.push(...results);
+          const effect =
+            item.effect &&
+            (await verifyEffect(
+              item.effect,
+              { step: stepIndex, relationship: item.relationship },
+              verification,
+            ));
           steps.push({
             relationship: item.relationship,
             performed,
             ...(canonicalFailure && { canonicalFailure }),
             ...(results.length && { checks: results }),
+            ...(effect && { effect }),
           });
         } catch (cause) {
           return {
@@ -373,7 +386,7 @@ export async function executeMaterialisation(
       return {
         kind: "completed",
         steps,
-        result: { unverified, assumed, checks, canonicalFailures },
+        result: { assumed, checks, canonicalFailures },
       };
     },
     sessionOptions,

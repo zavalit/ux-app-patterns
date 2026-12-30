@@ -13,6 +13,7 @@
   "dependencies": {
     "@ux-app-patterns/execution-model": "workspace:*",
     "@ux-app-patterns/runner": "workspace:*",
+    "ajv": "^8.21.0",
     "yaml": "2.9.1"
   }
 }

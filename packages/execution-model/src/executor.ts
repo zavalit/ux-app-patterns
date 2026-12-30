@@ -173,14 +173,49 @@ export type TargetTracking =
   | Readonly<{ kind: "steps"; steps: readonly number[] }>
   | Readonly<{ kind: "all" }>;
 
+/**
+ * Identifier of a defined, versioned data schema or identifiable native artifact format.
+ * @minLength 1
+ */
+export type DataContractId = string;
+
+/** Identifies the producer and version that generated a data product, enabling compatible reader selection. */
+export type DataProducer = Readonly<{
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  version?: string;
+}>;
+
 /** Directory allocated for session-scoped diagnostic artifacts. */
 export type ArtifactDirectory = Readonly<{
   path: string;
 }>;
 
-/** Reference to one diagnostic artifact produced during a session. */
+export const DATA_FORMAT_CONTRACT = "mesh/data-format/v1" as const;
+
+/** Appended to the full file name of a native artifact, so metadata names exactly one file. */
+export const FORMAT_METADATA_SUFFIX = ".format.json";
+
+/** Metadata a producer writes next to a native artifact once the artifact itself is complete. */
+export type DataFormat = Readonly<{
+  contract: typeof DATA_FORMAT_CONTRACT;
+  version: 1;
+  format: DataContractId;
+  /** @minLength 1 */
+  mediaType?: string;
+  producer?: DataProducer;
+}>;
+
+/**
+ * Contract-aware reference to one artifact produced during a session. A producer returns it
+ * only after both the artifact and its metadata were written.
+ */
 export type ArtifactRef = Readonly<{
   path: string;
+  contract: DataContractId;
+  mediaType?: string;
+  producer?: DataProducer;
 }>;
 
 export type SessionOptions = Readonly<{
@@ -218,9 +253,7 @@ export interface Executor<R = unknown, E = unknown> {
 /** Concrete input: the text itself, or a resource of the model that states it. */
 export type TransitionValue = string | Readonly<{ resource: Id }>;
 
-/** Knows where one application's entries are, and what is entered into it. */
+/** Knows where one application's entries are, and nothing about who acts there or what is entered. */
 export interface Client {
   urlOf(entry: Id): string;
-  /** Input data by transition, and nothing else. One client has one value for a transition, wherever it is taken. */
-  readonly transitionValues?: Readonly<Record<Id, TransitionValue>>;
 }

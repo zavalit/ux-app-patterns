@@ -1,0 +1,39 @@
+# Builds the app and serves it for as long as the journeys run. mesh.yaml tests one that is already available.
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+# Performed in this order. An input refers to what an earlier entry provides.
+prepare:
+  - id: site
+    use: ./prepare/build.ts
+  - id: application
+    use: ./prepare/serve.ts
+    inputs:
+      site: { from: site }
+
+tests:
+  # The same journey as in mesh.yaml, but its client gets the address from what was prepared.
+  unselected-file:
+    journeys:
+      - id: browse
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:file-manager:drive
+        executor: web-default
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          inputs:
+            application: { from: application }
+        resolver:
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:file-manager:unselected-file-in-contents
+
+executors:
+  web-default:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}

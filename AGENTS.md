@@ -1,78 +1,54 @@
-# Engineering & Architecture Guide
 
-## Package Isolation
+# Engineering Rules
 
-Use separate workspace packages to isolate independent concerns along a strict acyclic dependency graph—keeping execution contracts, model-free execution, runtime executors, semantic models, concern packages, and host composition decoupled from one another. Enforce package and layer boundaries with automated tests rather than conventions alone.
+Mesh is a contract-driven journey execution and evidence aggregation
+framework. Functional domain modeling is mandatory.
 
-### Target Package DAG
 
-- `execution-model` → `[]` — pure contracts and portable locator observation predicates; zero Node built-ins, zero Playwright, zero UJG, zero platform UX concepts (`focus`, `pointer`, `keyboard`, `tap`), zero execution loop, zero `Ref` or synthetic locator derivation.
-- `runner` → `[execution-model]` — model-free `Materialisation` replay, continuation gate, and check dispatch; zero Playwright, zero UJG.
-- `model-ujg` → `[execution-model, yaml]` — UJG `ModelBinding` and topology/frame semantics; zero Playwright, zero input modes or gestures, zero focus.
-- `executor-playwright` → `[execution-model, @playwright/test, yaml]` — Web executor, isolated input modes, and `playwrightContract`; zero UJG.
-- `host` → `[execution-model, runner, yaml]` — suite configuration parsing and contract-ID preflight; zero `model-ujg`, zero `executor-playwright`, zero `focus`.
-- `focus` → strictly split by subpath:
-  - `./invocations` → `[model-ujg]`
-  - `./restore` → `[model-ujg, execution-model]`
-  - `./observer`, `./navigation-tree`, `./shortcuts`, `./materialisation-fallback` → `[execution-model, executor-playwright/contract]`
-- `cli` → `[execution-model, host, sirv-cli]` — loads a suite through `host` and runs it; zero `model-ujg`, zero `executor-playwright`, zero `focus`. The components a suite names come from its own registry through `--plugins`.
-- `inspector` → dev-server-only, framework-agnostic tooling, never in builds or runner runs:
-  - `./manifest` → `[model-ujg, execution-model]` — compiles model `ObservationBinding`s into portable locator manifests and exact source file lists; zero Astro, zero DOM
-  - `./overlay` → `[execution-model, dom-accessibility-api]` — browser overlay; zero UJG, zero Astro
+## Design
 
-### Examples Stay Outside Packages
+- Model domain values, invariants, inputs and outputs before implementing behavior.
+- Prefer pure transformations and composition over imperative domain orchestration.
+- Pure operations are synchronous and accept immutable data only: no Session, View, runtime handles or mutable accumulators.
+- Separate effectful observation from pure derivation and evaluation.
+- Use explicit types for meaningful domain alternatives. Avoid implicit property probes, mode flags and arbitrary tagged payloads.
+- Return outcomes and progression as values. No shared recording state or pervasive callbacks.
 
-- Nothing in `packages/` or `tests/mesh` refers to an app in `apps/`: no path, model IRI, plugin, fixture or test.
-- A package's own tests use only that package and its DAG dependencies, and open no browser.
-- What tests an app, or tests packages by means of an app, lives in that app. An app's behaviour is declared in its `mesh.yaml` and model, not scripted.
-- `tests/mesh` holds only the boundary tests and the registry that maps component names to packages, which it uses only through their exports.
+## Boundaries
 
-### Single-Responsibility Vocabulary & Execution Invariants
+- Follow package ownership and execution invariants in [docs/architecture.md](docs/architecture.md).
+- Keep read-only and effectful capabilities separate at compile time AND runtime.
+- The host composes capabilities; implementations own their technology-specific effects.
+- Executors interpret physical operations. Domain concerns own canonical decisions and recovery semantics.
+- Materialisation replay remains model-free.
+- When transferring a responsibility, remove obsolete flags, wrappers, state and semantics from its previous owner.
+- Audit live execution, materialisation, replay and other callers before changing contracts.
+- Never introduce fake capabilities or casts to repair an incompatible contract.
 
-- **`Condition`** stays strictly a UJG ontology term inside `model-ujg` (using normative `ObservableCondition.collection` directly, never heuristic locator scans).
-- **`Expectation`** is the `execution-model` portable locator predicate (`opening`, `before`, `after`, `effect`).
-- **`Check`** is a concern-declared behavioral requirement persisted in `Materialisation` and verified by an `Observer`.
-- **No bare `policy`**: `canonical` (intended derivation from UI structure) and `fallback` (safe recovery) are separate roles, and a materialiser has one of them. `canonical` takes a list, asked in the declared order; `fallback` takes one. A shortcut is neither a role nor a fallback: it has to work at its place. `focus/shortcuts` knows the key, the page shows the place, and the path says with `returns` that a step leaves what an earlier one opened.
-- **Suite configuration**: one composite `inputMode` per executor (e.g. `default` = pointer + text-entry, `keyboard`, `touch` = tap + text-entry); singular `executor:` on journeys; the suite never states an expected finding or route, and every declared check has to run; direct in-place `use:` everywhere (no `model.extensions` table, no `modalitySelectors`, no `model.effects`, no hardcoded `"scenario"` or speculative resolver knobs).
-- **Input values**: what a transition enters is configuration of the client (`transitionValues`, a text or a `resource:` of the model), one value per transition and client. A Scenario names only the intent, and a value never travels from one transition to another.
-- **Authored/portable locators only in `execution-model`**: no `address` / `portable` / `project` / `NotPortable` / `Ref` / `RefQuery` or synthetic `urn:derived:accessible-object` locators.
-- **Keyboard steps**: the executor alone touches `page.keyboard`. It only presses a named key or types a text and checks the focus (`focus: moves | at`) or the option that a key had to choose (`chooses`), and refuses a saved step with a setting it does not know; it knows no meaning of a key. A materialiser chooses the key and is the only one to know why. Presses on the way omit `target`; the last one that moves the focus (or the action itself when nothing moves) carries the UJG-modeled target locator, failing closed if it does not resolve uniquely.
-- **Black-box execution**: normal runs (`runner` replaying a `Materialisation`) never inject `addInitScript`, `MutationObserver`, or `window.*` globals into the application under test; any needed runtime element identity stays out-of-band in the executor and is disposed on session close.
-- **Fail-closed preflight**: every contract (`modelContract`, `platformContract`), check `id` binding, check `kind`, and observer `inputMode` requirement is validated before opening any session.
-- **Continuation safety**: `canonical` derivation never reads live focus or execution failures; `fallback` runs only when `AttemptOutcome` is `unchanged` and `before` `Expectation`s still hold, keeping canonical failures recorded honestly.
+## Infrastructure and Evidence
 
-## Design Principles (Preventing Coupling)
+- Compose responsibilities, not infrastructure platforms. No universal Runtime or container API. Application availability is an input; using an endpoint does not mean owning it.
+- Preserve explicit resource ownership and release semantics.
+- Publish independent data products with adjacent schema or format metadata; correlate them through execution and scope identity, without a central manifest.
+- Every aggregated data product must declare a reliable schema or native format contract.
+- Published evidence contract identifiers identify stable schemas. Incompatible changes require a new contract identifier.
+- Preserve partial outcomes and evidence on execution or cleanup failure.
+- Keep reusable materialisation, execution evidence and derived reports distinct.
 
-1. **Classify schema and ontology types once at the boundary.**
-   Translate external graph or ontology type tags into orthogonal semantic descriptors in a single boundary module. Downstream modules must operate on the semantic dimension they own (such as topology, trigger, vertex role, or condition kind)—never re-switching on raw schema type names or reaching into raw node storage.
+## Declarative Composition and Deployment
 
-2. **Keep every layer speaking its own vocabulary.**
-   Pass domain-local concepts across module seams rather than upstream schema types or internal state. For example, gesture derivation should accept an interaction intent (`reach`, `activate`, `mutate`) rather than a graph edge, and orchestration should ask the observation layer semantic questions rather than inspecting internal lookup state.
+- Examples declare deployment configuration, initial state and component dependencies as data.
+- Prefer the native configuration and provisioning interfaces of the responsible technology.
+- Do not hide application preparation in custom entrypoints, installation hooks, startup scripts or container initialization scripts.
+- Application-specific effects belong to explicitly declared components, not implicit infrastructure lifecycle events.
+- Infrastructure providers must not own journey-specific accounts, fixtures or application state.
+- Never introduce arbitrary command execution as a substitute for declarative component configuration.
 
-3. **Make contracts explicit, discriminated data—never implicit coupling.**
-   - Use explicit `kind`-discriminated unions with compile-time exhaustive `switch` checks rather than untagged `"prop" in x` probes or tri-state `T | undefined | null` sentinels.
-   - Never omit behavior in one stage assuming a later stage will silently patch it in; express cross-stage policies as inspectable data rather than opaque closures.
+## Delivery and Verification
 
-4. **Keep observation queries honest and resources clean.**
-   Keep recognition logic inside the observation layer. Avoid invoking expensive operations (such as full DOM-sorted listings) merely to test existence, and keep runtime handles and element registries bounded and properly disposed.
-
-5. **Optimize for clean contracts over speculative local APIs.**
-   Keep boundaries lean and portable (including for future migration into `openuji/journey-mesh`) instead of inventing bespoke standalone composition knobs. Prefer clean internal contract improvements over backward-compatibility shims when they improve clarity.
-
-## Pre-Checkpoint Self-Audit
-
-Before any phase checkpoint or final handoff, verify every item (enforced mechanically by `tests/mesh/boundaries.test.ts` where applicable):
-
-1. **Handle ownership**: Does any exported contract (`contract.ts`, `execution-model`) expose mutable/disposable runtime handles (`ElementHandle`, `Page`, `Browser`) instead of readonly data?
-2. **Mocking smell**: Did any unit test need `as never`, `as any`, or fake stubs of unrelated methods to construct a contract object?
-3. **Contract purity**: Does any `contract.ts` or `execution-model` file import a vendor runtime (`@playwright/test`, `yaml`) or `node:*` built-in?
-4. **Transitive DOM/vendor types**: Does any non-executor package enable `"DOM"` in `tsconfig.json` or import an executor's root entry instead of `/contract`?
-5. **Cross-stage patching**: Does a downstream stage silently skip or fall back (`?? arr[0]`) to compensate for an upstream stage's mismatch, or swallow errors with bare `catch {}` / `.catch(() => "")`?
-
-## Verification
-
-Before finishing changes, verify with the workspace checks:
-
-- `pnpm test` (unit and boundary tests across workspace packages)
-- `tsc`, `eslint`, and `prettier --check` on touched packages/files
-- E2E and materialisation verification for runtime or behavioral changes
+- Deliver concrete functionality in each increment. Refactor only what it requires.
+- Justify new public abstractions through actual domain or composition requirements.
+- Prefer existing Mesh YAML E2E scenarios to new unit tests.
+- Add isolated tests only for important invariants not adequately covered by scenarios.
+- Run applicable existing checks and demonstrate real feature behavior.
+- Before handoff, review the diff against these rules and report verification limitations.

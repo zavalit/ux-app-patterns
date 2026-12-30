@@ -4,10 +4,9 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@ux-app-patterns/execution-model";
-import { urlClientPlugin } from "../src/client.ts";
-import {
+import urlClient from "../src/client.ts";
+import executorComponent, {
   playwrightExecutor,
-  playwrightExecutorPlugin,
   supportedPlaywrightInputModes,
 } from "../src/executor.ts";
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
@@ -26,9 +25,11 @@ function tsFilesOf(dir: string): string[] {
   return result;
 }
 
-test("the url client opens the configured address and refuses anything else", () => {
-  const urlOf = (options: Record<string, unknown>) =>
-    urlClientPlugin.create(options).urlOf("urn:entry");
+test("the url client opens the configured or the provided address and refuses anything else", () => {
+  const urlOf = (
+    options: Record<string, unknown>,
+    inputs: Record<string, unknown> = {},
+  ) => urlClient.create({ options, inputs }).urlOf();
   assert.equal(urlOf({ url: "http://localhost:1" }), "http://localhost:1/");
   assert.equal(
     urlOf({ url: "http://localhost:1", path: "variant/" }),
@@ -40,29 +41,37 @@ test("the url client opens the configured address and refuses anything else", ()
     () => urlOf({ url: "http://localhost:1", variant: "x" }),
     /unknown options variant/,
   );
-});
 
-test("the url client takes one value for each transition, a text or a resource", () => {
-  const valuesOf = (transitionValues: unknown) =>
-    urlClientPlugin.create({ url: "http://localhost:1", transitionValues })
-      .transitionValues;
-  assert.deepEqual(
-    valuesOf({ "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" }),
-    { "urn:search": { resource: "urn:term" }, "urn:sort": "Z–A" },
+  assert.equal(
+    urlOf({ path: "variant/" }, { application: { url: "http://localhost:2" } }),
+    "http://localhost:2/variant/",
   );
-  for (const given of ["Report", ["Report"], null])
-    assert.throws(() => valuesOf(given), /transitionValues must be a mapping/);
-  for (const value of [
-    1,
-    ["Report", "Notes"],
+  for (const application of [
+    undefined,
+    null,
+    "http://localhost:2",
+    ["http://localhost:2"],
     {},
-    { resource: "" },
-    { resource: "urn:term", locale: "de" },
+    { url: "" },
+    { url: 2 },
+    { url: "localhost" },
   ])
     assert.throws(
-      () => valuesOf({ "urn:search": value }),
-      /the value of urn:search must be a text or name one resource/,
+      () => urlOf({}, { application }),
+      /the input application must be a mapping with a valid url/,
     );
+  assert.throws(
+    () => urlOf({}, { app: { url: "http://localhost:2" } }),
+    /unknown inputs app/,
+  );
+  assert.throws(
+    () =>
+      urlOf(
+        { url: "http://localhost:1" },
+        { application: { url: "http://localhost:2" } },
+      ),
+    /not both/,
+  );
 });
 
 test("canonicalKey produces identical keys regardless of nested property order", () => {
@@ -161,7 +170,7 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
   );
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      executorComponent.create({
         inputMode: "voice",
         options: {},
         client,
@@ -171,7 +180,7 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
   );
   assert.throws(
     () =>
-      playwrightExecutorPlugin.create({
+      executorComponent.create({
         inputMode: "default",
         options: { trace: "yes" },
         client,

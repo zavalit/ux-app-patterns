@@ -67,11 +67,7 @@ async function trackFocusedOrTarget(
 ) {
   if (!context.tracker.tracks(stepIndex)) return;
   if (locators) {
-    const retained = await acquireUniqueElement(
-      context.page,
-      context.adapters,
-      locators,
-    );
+    const retained = await acquireUniqueElement(context.page, locators);
     await context.tracker.recordElement(stepIndex, retained.handle);
     return;
   }
@@ -135,13 +131,13 @@ async function performKeyboardStep(
   stepIndex: number | undefined,
   attempt: AttemptChannel,
 ): Promise<PerformedAction> {
-  const { page, adapters } = context;
+  const { page } = context;
   const { kind, target } = step;
   const atTarget = async (
     work: (handle?: ElementHandle<HTMLElement>) => Promise<void>,
   ) =>
     target
-      ? withUniqueElement(page, adapters, target, ({ handle }) => work(handle))
+      ? withUniqueElement(page, target, ({ handle }) => work(handle))
       : work();
   switch (step.kind) {
     case "press": {

@@ -1,0 +1,11 @@
+{
+  "name": "@ux-app-patterns/nextcloud-filesharing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@ux-app-patterns/executor-playwright": "workspace:*",
+    "@ux-app-patterns/model-ujg": "workspace:*",
+    "@ux-app-patterns/vendor-nextcloud": "workspace:*"
+  }
+}

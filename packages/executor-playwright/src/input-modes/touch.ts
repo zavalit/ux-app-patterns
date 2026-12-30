@@ -40,29 +40,24 @@ export const touchInputMode: InputModeDriver = {
 
   async performStep(context, rawStep, stepIndex, attempt) {
     const step = touchStepOf(rawStep);
-    const { page, timeoutMs, adapters } = context;
-    return withUniqueElement(
-      page,
-      adapters,
-      step.target,
-      async ({ handle, locator }) => {
-        const at = await describeLocator(locator);
-        switch (step.kind) {
-          case "tap":
-            await trackIfNeeded(context, stepIndex, step.target);
-            await attempt.send("activate", () =>
-              handle.tap({ timeout: timeoutMs }),
-            );
-            return { kind: "tap", ...at };
-          case "mutate":
-            await attempt.send("mutate", () =>
-              mutateControl(page, handle, step.params.value, timeoutMs),
-            );
-            return { kind: "mutate", value: step.params.value, ...at };
-          default:
-            return assertNever(step, "Unexpected touch step");
-        }
-      },
-    );
+    const { page, timeoutMs } = context;
+    return withUniqueElement(page, step.target, async ({ handle, locator }) => {
+      const at = await describeLocator(locator);
+      switch (step.kind) {
+        case "tap":
+          await trackIfNeeded(context, stepIndex, step.target);
+          await attempt.send("activate", () =>
+            handle.tap({ timeout: timeoutMs }),
+          );
+          return { kind: "tap", ...at };
+        case "mutate":
+          await attempt.send("mutate", () =>
+            mutateControl(page, handle, step.params.value, timeoutMs),
+          );
+          return { kind: "mutate", value: step.params.value, ...at };
+        default:
+          return assertNever(step, "Unexpected touch step");
+      }
+    });
   },
 };
