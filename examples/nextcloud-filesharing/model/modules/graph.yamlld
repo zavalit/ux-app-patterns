@@ -28,6 +28,7 @@ nodes:
     subjourneys:
     - id: urn:ux-app-patterns:nextcloud-filesharing:identify
       type: Journey
+      # Where signing in leads depends on who asked for what. Each Journey that reuses this one says so itself.
       label: State who is signing in
       defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-identify
       entries:
@@ -38,14 +39,6 @@ nodes:
       - id: urn:ux-app-patterns:nextcloud-filesharing:login-form
         type: State
         label: Login form
-        toEntryTransitions:
-        - id: urn:ux-app-patterns:nextcloud-filesharing:log-in
-          type: OutgoingTransition
-          toEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-incoming-shares
-          command:
-            id: urn:ux-app-patterns:nextcloud-filesharing:cmd-log-in
-            type: Command
-            label: Log in
       transitions:
       - id: urn:ux-app-patterns:nextcloud-filesharing:enter-account-name
         type: Transition
@@ -110,7 +103,7 @@ nodes:
           label: Accept the share of the report
   - id: urn:ux-app-patterns:nextcloud-filesharing:all-files
     type: CompositeState
-    label: All files that Bob has access to
+    label: Bob's files
     subjourneys:
     - id: urn:ux-app-patterns:nextcloud-filesharing:browse-files
       type: Journey
@@ -124,6 +117,105 @@ nodes:
       - id: urn:ux-app-patterns:nextcloud-filesharing:file-list
         type: State
         label: List of files
+  transitions:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:log-in
+    type: Transition
+    from: urn:ux-app-patterns:nextcloud-filesharing:sign-in
+    to: urn:ux-app-patterns:nextcloud-filesharing:incoming-shares
+    command:
+      id: urn:ux-app-patterns:nextcloud-filesharing:cmd-log-in
+      type: Command
+      label: Log in
+- id: urn:ux-app-patterns:nextcloud-filesharing:alice-shares-document
+  type: Journey
+  label: Alice shares a document with somebody at another Nextcloud
+  defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-alice-sign-in
+  entries:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:entry-alice-sign-in
+    type: JourneyEntry
+    state: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+  states:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+    type: CompositeState
+    label: Sign in as Alice
+    subjourneys:
+    - urn:ux-app-patterns:nextcloud-filesharing:identify
+  - id: urn:ux-app-patterns:nextcloud-filesharing:alice-files
+    type: CompositeState
+    label: Alice's files
+    subjourneys:
+    - urn:ux-app-patterns:nextcloud-filesharing:browse-files
+  - id: urn:ux-app-patterns:nextcloud-filesharing:sharing
+    type: CompositeState
+    label: Sharing of one document
+    subjourneys:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:share-document
+      type: Journey
+      label: Share the document with somebody elsewhere
+      defaultEntry: urn:ux-app-patterns:nextcloud-filesharing:entry-find-recipient
+      entries:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:entry-find-recipient
+        type: JourneyEntry
+        state: urn:ux-app-patterns:nextcloud-filesharing:find-recipient
+      states:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:find-recipient
+        type: State
+        label: Search for a recipient, above the shares that exist
+      - id: urn:ux-app-patterns:nextcloud-filesharing:recipient-found
+        type: State
+        label: Recipients that match the search
+      - id: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+        type: State
+        label: What the recipient may do, before it is shared
+      transitions:
+      - id: urn:ux-app-patterns:nextcloud-filesharing:enter-recipient
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:find-recipient
+        to: urn:ux-app-patterns:nextcloud-filesharing:recipient-found
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-recipient
+          type: Command
+          label: Enter the federated ID of the recipient
+      - id: urn:ux-app-patterns:nextcloud-filesharing:choose-recipient
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:recipient-found
+        to: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-choose-recipient
+          type: Command
+          label: Choose the recipient
+      - id: urn:ux-app-patterns:nextcloud-filesharing:allow-viewing-only
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+        to: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+        condition: urn:ux-app-patterns:nextcloud-filesharing:viewing-only-intended
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-allow-viewing-only
+          type: Command
+          label: Allow viewing only
+      - id: urn:ux-app-patterns:nextcloud-filesharing:save-share
+        type: Transition
+        from: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+        to: urn:ux-app-patterns:nextcloud-filesharing:find-recipient
+        effect: urn:ux-app-patterns:nextcloud-filesharing:share-offer
+        command:
+          id: urn:ux-app-patterns:nextcloud-filesharing:cmd-save-share
+          type: Command
+          label: Save the share
+  transitions:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:log-in-to-files
+    type: Transition
+    from: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+    to: urn:ux-app-patterns:nextcloud-filesharing:alice-files
+    command: urn:ux-app-patterns:nextcloud-filesharing:cmd-log-in
+  - id: urn:ux-app-patterns:nextcloud-filesharing:open-sharing
+    type: Transition
+    from: urn:ux-app-patterns:nextcloud-filesharing:alice-files
+    to: urn:ux-app-patterns:nextcloud-filesharing:sharing
+    command:
+      id: urn:ux-app-patterns:nextcloud-filesharing:cmd-open-sharing
+      type: Command
+      label: Open the sharing of the report
 # What the user is about to do. Nothing on the page tells it, the Scenario states it.
 - id: urn:ux-app-patterns:nextcloud-filesharing:account-name-intended
   type: Condition
@@ -131,3 +223,6 @@ nodes:
 - id: urn:ux-app-patterns:nextcloud-filesharing:password-intended
   type: Condition
   label: The user states the password
+- id: urn:ux-app-patterns:nextcloud-filesharing:viewing-only-intended
+  type: Condition
+  label: The recipient shall not change the document

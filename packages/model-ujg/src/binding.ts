@@ -1,6 +1,7 @@
 // The UJG model component and what its resolvers and check providers create, so the host composes UJG purely through
 // execution-model.
 import {
+  assertNever,
   contract,
   type CheckResult,
   type DeclaredCheck,
@@ -14,9 +15,16 @@ import {
   type PreparedJourney,
   type ResolverComponent,
   type ResolverCreateInput,
+  type Selection,
   type Session,
 } from "@ux-app-patterns/execution-model";
-import { defaultEntryOf, inputsOf, loadModel, type Model } from "./model.ts";
+import {
+  defaultEntryOf,
+  inputsOf,
+  loadModel,
+  type Id,
+  type Model,
+} from "./model.ts";
 import { open, Unrealized, type Step } from "./realize.ts";
 import { resolve, type Resolver } from "./resolve.ts";
 import { traceOf } from "./trace.ts";
@@ -28,9 +36,18 @@ export type NamedResolverCase = Readonly<{
   create(): Resolver;
 }>;
 
+export type ResolverAtTouchpoint = Readonly<{
+  touchpoint: Id;
+  /** The Journey that is opened there. */
+  journey: Id;
+  create(): Resolver;
+}>;
+
 export type UjgResolverOutput =
   | Readonly<{ kind: "single"; create(): Resolver }>
-  | Readonly<{ kind: "cases"; cases: readonly NamedResolverCase[] }>;
+  | Readonly<{ kind: "cases"; cases: readonly NamedResolverCase[] }>
+  /** Performed in this order, each in a session of its own. */
+  | Readonly<{ kind: "touchpoints"; parts: readonly ResolverAtTouchpoint[] }>;
 
 export type UjgCheckProposal = Omit<DeclaredCheck, "id" | "binding">;
 
@@ -46,6 +63,39 @@ export const defineUjgResolver = (
   modelContract: ujgModelContract,
   create,
 });
+
+/** For a resolver that performs one Journey. */
+export function selectedJourney(select: Selection): Id {
+  if (select.kind !== "journey")
+    throw new Error("The resolver needs one selected Journey, not Touchpoints");
+  return select.journey;
+}
+
+/** What is resolved in one session. */
+type ResolverInSession = Readonly<{
+  caseId?: string;
+  touchpoint?: Id;
+  journey: Id;
+  create(): Resolver;
+}>;
+
+function sequencesOf(
+  resolver: UjgResolverOutput,
+  select: Selection,
+): readonly (readonly ResolverInSession[])[] {
+  switch (resolver.kind) {
+    case "single":
+      return [[{ journey: selectedJourney(select), create: resolver.create }]];
+    case "cases": {
+      const journey = selectedJourney(select);
+      return resolver.cases.map((item) => [{ ...item, journey }]);
+    }
+    case "touchpoints":
+      return [resolver.parts];
+    default:
+      return assertNever(resolver, "Unexpected resolver output");
+  }
+}
 
 function nextDeclaredCheck(
   counts: Map<string, number>,
@@ -118,22 +168,24 @@ function createUjgModelBinding(): ModelBinding {
       continuation,
     }) {
       const model = loadModel(source);
-      const entry = defaultEntryOf(model, select);
       const resolver = createResolver(model) as UjgResolverOutput;
-      const cases: readonly { caseId?: string; create(): Resolver }[] =
-        resolver.kind === "single"
-          ? [{ create: resolver.create }]
-          : resolver.cases;
       const boundChecks = checks.map(({ id, provider }) => ({
         id,
         provider: provider as CheckProvider,
       }));
 
-      return cases.map(({ caseId, create }): PreparedJourney => {
+      const prepared = ({
+        caseId,
+        touchpoint,
+        journey,
+        create,
+      }: ResolverInSession): PreparedJourney => {
+        const entry = defaultEntryOf(model, journey);
         // Validate resolver creation upfront during preflight.
         create();
         return {
           ...(caseId !== undefined && { caseId }),
+          ...(touchpoint !== undefined && { touchpoint }),
           entry,
           ...(boundChecks.length
             ? { trackTargets: { kind: "all" as const } }
@@ -153,7 +205,7 @@ function createUjgModelBinding(): ModelBinding {
                 let currentStep: Step | undefined;
                 try {
                   const experience = experienceFor(session);
-                  const { frame } = await open(experience, select);
+                  const { frame } = await open(experience, journey);
                   const realizedSteps: Step[] = [];
                   const checkCounts = new Map<string, number>();
                   const stream = resolve(experience, create(), frame);
@@ -200,7 +252,7 @@ function createUjgModelBinding(): ModelBinding {
                   const experience = experienceFor(session);
                   const { frame, expectations: opening } = await open(
                     experience,
-                    select,
+                    journey,
                   );
                   const realizedSteps: Step[] = [];
                   for await (const step of resolve(
@@ -249,7 +301,8 @@ function createUjgModelBinding(): ModelBinding {
             };
           },
         };
-      });
+      };
+      return sequencesOf(resolver, select).map((parts) => parts.map(prepared));
     },
   };
 }

@@ -16,3 +16,10 @@ nodes:
   - id: urn:ux-app-patterns:nextcloud-filesharing:share-acceptance-consumed
     type: EffectResource
     label: Pending share
+- id: urn:ux-app-patterns:nextcloud-filesharing:share-offer
+  type: Effect
+  label: Alice's Nextcloud offers the document to the other one, where it waits for Bob
+  producedResources:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:share-offer-produced
+    type: EffectResource
+    label: Pending share

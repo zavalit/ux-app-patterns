@@ -1,5 +1,5 @@
 {
-  "$id": "mesh/materialise-outcome/v1",
+  "$id": "mesh/materialise-outcome/v2",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$ref": "#/definitions/PersistedMaterialiseOutcome",
   "definitions": {
@@ -8,9 +8,9 @@
       "properties": {
         "contract": {
           "type": "string",
-          "const": "mesh/materialise-outcome/v1"
+          "const": "mesh/materialise-outcome/v2"
         },
-        "version": { "type": "number", "const": 1 },
+        "version": { "type": "number", "const": 2 },
         "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
         "scope": { "$ref": "#/definitions/ExecutionScopeId" },
         "run": {
@@ -20,6 +20,10 @@
             "runId": { "$ref": "#/definitions/RunId" },
             "test": { "type": "string" },
             "journey": { "type": "string" },
+            "touchpoint": {
+              "$ref": "#/definitions/Id",
+              "description": "Where it is performed, if the journey names its Touchpoints."
+            },
             "caseId": { "type": "string" },
             "executor": { "type": "string" },
             "inputMode": { "$ref": "#/definitions/Id" },

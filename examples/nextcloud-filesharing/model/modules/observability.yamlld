@@ -152,6 +152,116 @@ nodes:
     contextLocators:
     - urn:ux-app-patterns:nextcloud-filesharing:locator-views
   expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-alice-sign-in
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-alice-sign-in
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-sign-in
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-alice-files
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-alice-files
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-all-files
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-sharing
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-sharing
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+    type: AccessibleLocator
+    role: tabpanel
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-sharing
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-find-recipient
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-find-recipient
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-enter-recipient
+  expectedMatchCount: 1
+# Its name is the federated ID, so it differs between runs. The search for a federated ID finds nobody else.
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-recipient-found
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-recipient-found
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-choose-recipient
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-share-draft
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-share-draft
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-save-share
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-open-sharing
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-open-sharing
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-open-sharing
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-open-sharing
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-report-row
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-enter-recipient
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-recipient
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-enter-recipient
+    type: AccessibleLocator
+    role: combobox
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-enter-recipient
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-choose-recipient
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-choose-recipient
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-choose-recipient
+    type: AccessibleLocator
+    role: option
+  expectedMatchCount: 1
+# The radio button lies beneath its own label, where a pointer does not reach it.
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-allow-viewing-only
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-allow-viewing-only
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-allow-viewing-only
+    type: CustomLocator
+    extensions:
+      urn:ux-app-patterns:locator:css: '[data-cy-files-sharing-share-permissions-bundle="read-only"]'
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:binding-cmd-save-share
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-save-share
+  observationEvent: urn:ux-app-patterns:nextcloud-filesharing:presence
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-save-share
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-save-share
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:nextcloud-filesharing:locator-shares
+  type: AccessibleLocator
+  role: list
+  accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-shares
+  contextLocators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
 # The name of a row holds everything in it, such as how long ago the file changed. Its checkbox names just the file.
 - id: urn:ux-app-patterns:nextcloud-filesharing:locator-report-row
   type: AccessibleLocator
@@ -195,3 +305,49 @@ nodes:
   label: No share waits for a decision
   locators:
   - urn:ux-app-patterns:nextcloud-filesharing:locator-no-share-pending
+- id: urn:ux-app-patterns:nextcloud-filesharing:recipient-offered
+  type: ObservableCondition
+  label: The recipient is offered
+  locators:
+  - urn:ux-app-patterns:nextcloud-filesharing:locator-cmd-choose-recipient
+- id: urn:ux-app-patterns:nextcloud-filesharing:editing-preselected
+  type: ObservableCondition
+  label: The recipient could edit the document
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-editing-chosen
+    type: AccessibleLocator
+    role: radio
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-allow-editing
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:feature-locator-editing-chosen
+      type: AccessibleFeature
+      accessibleFeatureName: checked
+      accessibleFeatureValue: 'true'
+- id: urn:ux-app-patterns:nextcloud-filesharing:viewing-only-chosen
+  type: ObservableCondition
+  label: The recipient could only view the document
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-viewing-only-chosen
+    type: AccessibleLocator
+    role: radio
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-view-only
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-sharing
+    accessibleFeatures:
+    - id: urn:ux-app-patterns:nextcloud-filesharing:feature-locator-viewing-only-chosen
+      type: AccessibleFeature
+      accessibleFeatureName: checked
+      accessibleFeatureValue: 'true'
+# The entry of a share has a button that states, and changes, what the recipient may do.
+- id: urn:ux-app-patterns:nextcloud-filesharing:shared-for-viewing-only
+  type: ObservableCondition
+  label: The document is shared for viewing only
+  locators:
+  - id: urn:ux-app-patterns:nextcloud-filesharing:locator-shared-for-viewing-only
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:nextcloud-filesharing:text-view-only
+    contextLocators:
+    - urn:ux-app-patterns:nextcloud-filesharing:locator-shares

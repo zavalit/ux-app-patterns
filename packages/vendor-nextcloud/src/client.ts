@@ -1,7 +1,7 @@
-// Where the application of an account is opened, and what the account enters to sign in.
+// Where the entries of the model are in one application. Who acts there, and what is entered, is up to the journey.
 import type { ClientComponent } from "@ux-app-patterns/execution-model";
-import { accessOf } from "./access.ts";
-import { mappingOf, refuseUnknown, textOf, textsOf } from "./settings.ts";
+import { addressIn } from "./applications.ts";
+import { refuseUnknown, textOf, textsOf } from "./settings.ts";
 
 /** The address of `path` in the application at `url`, which may itself have a path. */
 function addressOf(url: string, entry: string, path: string): string {
@@ -16,30 +16,23 @@ function addressOf(url: string, entry: string, path: string): string {
 export default {
   role: "client",
   create({ options, inputs }) {
-    refuseUnknown("option", options, ["entries", "signIn"]);
-    refuseUnknown("input", inputs, ["account"]);
-    const { url, user, password } = accessOf(
-      "The input account",
-      inputs.account,
+    refuseUnknown("option", options, ["application", "entries"]);
+    refuseUnknown("input", inputs, ["applications"]);
+    const url = addressIn(
+      inputs.applications,
+      textOf("application", options.application),
     );
     const addresses = new Map(
       Object.entries(textsOf("entries", options.entries)).map(
         ([entry, path]) => [entry, addressOf(url, entry, path)],
       ),
     );
-    // The transitions of the model that enter the name and the password of the account.
-    const signIn = mappingOf("signIn", options.signIn);
-    refuseUnknown("signIn setting", signIn, ["user", "password"]);
     return {
       urlOf(entry) {
         const address = addresses.get(entry);
         if (address === undefined)
           throw new Error(`entries has no path for ${entry}`);
         return address;
-      },
-      transitionValues: {
-        [textOf("signIn.user", signIn.user)]: user,
-        [textOf("signIn.password", signIn.password)]: password,
       },
     };
   },

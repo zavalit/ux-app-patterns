@@ -113,8 +113,10 @@ other package depends on it.
   shares, never the arrangement of one use case. That is composed in
   the suite.
 - What one component makes, others refer to as an input. An account
-  provides its login, a file its owner and name. So a suite states each
-  of them once, and nothing repeats a password.
+  provides its login and its federated ID, a file its owner and name. So
+  a suite states each of them once, and nothing repeats a password.
+- It knows neither the model nor a journey. Which transition enters a
+  login or a federated ID is stated by the journey of the suite.
 - What the settings of an application would decide otherwise, such as
   the permissions of a share and whether it waits to be accepted, is a
   requirement that the suite states.
@@ -155,12 +157,14 @@ There is no registry and no list of known components.
 - The place in the suite determines the required role. The host
   verifies role and compatibility before any session opens, and
   refuses a component that does not state what it is compatible with.
-- The model binding is created once per suite, a client once per
-  executor declaration and an executor once per run. Everything else
-  is created per journey.
+- The model binding is created once per suite, an executor once per
+  run, and so is a client that has inputs. Everything else is created
+  per journey.
 - A preparation and a client may declare inputs, each referring to an
   earlier preparation. A client without inputs is created when the
   suite is loaded, one with inputs once they are provided.
+- What a journey enters may refer to one text that a preparation
+  provides, by its name.
 - A preparation is created with its options and the directory of the
   suite file. A component resolves the paths among its own options
   from there. The host does not interpret options.
@@ -201,6 +205,7 @@ tests/mesh contains dependency-boundary verification.
 |---|---|
 | Condition | UJG ontology concept |
 | Expectation | Portable observation requirement |
+| Touchpoint | Where somebody acts. Each has a client, input values and a session of its own |
 | Check | Concern-declared behavioral requirement |
 | Invocation | UJG semantic concept |
 | InteractionIntent | Desired semantic interaction |
@@ -235,9 +240,26 @@ A prepared journey operates within an existing Session.
 
 The host composes the prepared journey with the executor's lifecycle.
 
-The model alone determines which cases a journey has. What a client
-enters is bound to a prepared journey afterwards, and refused before a
-session opens if the model cannot enter it.
+A journey of a suite takes place in one session, or in one session at
+each Touchpoint. The suite states for each of them where it is reached
+and what is entered. The model alone determines what happens there and
+in which order. A Step takes place at the one Touchpoint whose Journey
+declares its subject, and consecutive Steps at the same Touchpoint are
+one prepared journey.
+
+Each of these prepared journeys is performed only if the one before it
+succeeded, otherwise it is skipped and reported as not performed. This
+is the only dependency between runs, and a suite cannot declare one.
+Nothing passes from one session to the next, except through the
+applications themselves.
+
+Refused before a session opens: a Step without exactly one Touchpoint,
+a Touchpoint that only the suite or only the model names, and a return
+to a Touchpoint whose session has ended.
+
+The model alone determines which cases a journey has. What is entered
+is bound to a prepared journey afterwards, and refused before a session
+opens if the model cannot enter it.
 
 The model owns semantic realization. The strategy owns canonical
 derivation and recovery knowledge. The executor interprets physical
@@ -351,7 +373,12 @@ executor and is released on session closure.
 ### Suite Configuration
 
 - One composite inputMode per executor.
-- One executor per journey.
+- One executor per journey, also if it names Touchpoints.
+- A journey that names Touchpoints cannot declare a materialisation or
+  checks.
+- An executor states how a platform is operated: its options, input mode
+  and observers. Where an application is reached and what is entered
+  belongs to the journey.
 - Direct, in-place use declarations.
 - Ordered canonical materialisers and an optional fallback.
 - No undifferentiated policy abstraction.
@@ -366,8 +393,9 @@ must execute.
 
 ### Input Values
 
-A client owns transitionValues: a text value or a model resource,
-with one value per transition and client.
+A journey owns transitionValues: for a transition a text, a model
+resource, or a text that a preparation provides. There is one value per
+transition and session. A client only knows addresses.
 
 A scenario declares intent, not the physical input mechanism.
 

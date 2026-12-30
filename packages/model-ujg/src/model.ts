@@ -41,6 +41,7 @@ type Properties = {
   Command: object;
   ObservableCondition: { locators: readonly Id[]; collection?: Id };
   Surface: { graphNode: Id };
+  Touchpoint: { journeys?: readonly Id[] };
   ObservationBinding: {
     observeSurface: Id;
     locators: readonly Id[];
@@ -183,6 +184,26 @@ export function journeyOfEntry(model: Model, entry: Id): Id {
   );
   if (!owner) throw new Error(`No Journey declares the entry ${entry}`);
   return owner.id;
+}
+
+/** Where `state` is experienced, by the Journey that declares it. */
+export function placeOf(
+  model: Model,
+  state: Id,
+): Readonly<{ touchpoint: Id; journey: Id }> {
+  const places = nodesOf(model, "Journey")
+    .filter(({ states }) => states?.includes(state))
+    .flatMap(({ id: journey }) =>
+      nodesOf(model, "Touchpoint")
+        .filter(({ journeys }) => journeys?.includes(journey))
+        .map(({ id: touchpoint }) => ({ touchpoint, journey })),
+    );
+  const [place, ...more] = places;
+  if (!place || more.length)
+    throw new Error(
+      `${state} is experienced at ${places.length} Touchpoints, exactly one is required${more.length ? `: ${places.map(({ touchpoint }) => touchpoint).join(", ")}` : ""}`,
+    );
+  return place;
 }
 
 /** The target vertex of `entry`. */

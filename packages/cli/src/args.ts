@@ -12,6 +12,7 @@ export type CliOptions = Readonly<{
   baseUrl?: string;
   tests: readonly string[];
   journeys: readonly string[];
+  touchpoints: readonly string[];
   executors: readonly string[];
   inputModes: readonly string[];
   cases: readonly string[];
@@ -29,9 +30,11 @@ Modes:
 Filters:
   --test <name>           Filter by test name (repeatable)
   --journey <id>          Filter by journey id (repeatable)
+  --touchpoint <text>     Filter by Touchpoint id substring (repeatable)
   --executor <name>       Filter by executor name (repeatable)
   --input-mode <mode>     Filter by inputMode (default, keyboard, touch; repeatable)
   --case <text>           Filter by caseId substring (repeatable)
+  A run that needs another one to succeed first comes with it.
 
 Options:
   --headed                Run browser visibly (sets HEADLESS=false)
@@ -56,6 +59,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       "base-url": { type: "string" },
       test: { type: "string", multiple: true, default: [] },
       journey: { type: "string", multiple: true, default: [] },
+      touchpoint: { type: "string", multiple: true, default: [] },
       executor: { type: "string", multiple: true, default: [] },
       "input-mode": { type: "string", multiple: true, default: [] },
       case: { type: "string", multiple: true, default: [] },
@@ -72,6 +76,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
       outDir: values.out,
       tests: [],
       journeys: [],
+      touchpoints: [],
       executors: [],
       inputModes: [],
       cases: [],
@@ -98,6 +103,7 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
     ...(values["base-url"] !== undefined && { baseUrl: values["base-url"] }),
     tests: values.test,
     journeys: values.journey,
+    touchpoints: values.touchpoint,
     executors: values.executor,
     inputModes: values["input-mode"],
     cases: values.case,

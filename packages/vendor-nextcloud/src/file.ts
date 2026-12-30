@@ -2,12 +2,12 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { PreparationComponent } from "@ux-app-patterns/execution-model";
-import { accessOf, requestAs, where, type Access } from "./access.ts";
+import { accountOf, requestAs, where, type Account } from "./access.ts";
 import { change, errorsOf, hold } from "./held.ts";
 import { statusOf } from "./http.ts";
 import { localFileOf, mappingOf, refuseUnknown, textOf } from "./settings.ts";
 
-export type OwnedFile = Readonly<{ owner: Access; name: string }>;
+export type OwnedFile = Readonly<{ owner: Account; name: string }>;
 
 /** `etag` identifies the version that was uploaded, so a later one is never mistaken for it. */
 type StoredFile = OwnedFile & Readonly<{ etag: string }>;
@@ -15,7 +15,7 @@ type StoredFile = OwnedFile & Readonly<{ etag: string }>;
 export function ownedFileOf(what: string, value: unknown): OwnedFile {
   const { owner, name } = mappingOf(what, value);
   return {
-    owner: accessOf(`${what}.owner`, owner),
+    owner: accountOf(`${what}.owner`, owner),
     name: textOf(`${what}.name`, name),
   };
 }
@@ -64,7 +64,7 @@ export default {
           async make(): Promise<StoredFile> {
             refuseUnknown("input", inputs, ["owner"]);
             const file = {
-              owner: accessOf("The input owner", inputs.owner),
+              owner: accountOf("The input owner", inputs.owner),
               name: basename(source),
             };
             const etag = await upload(

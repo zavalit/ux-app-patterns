@@ -10,6 +10,10 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
+        client: &files
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -20,6 +24,7 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
+        client: *files
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -30,6 +35,7 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
+        client: *files
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -40,6 +46,13 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
+        client: *files
+        # What is entered when a transition is taken: one value for each, wherever the Scenario takes it.
+        transitionValues: &search
+          urn:ux-app-patterns:file-manager:search:
+            resource: urn:ux-app-patterns:file-manager:input-search-report
+          urn:ux-app-patterns:file-manager:filter:
+            resource: urn:ux-app-patterns:file-manager:option-type-text
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -50,7 +63,13 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-broken-search
+        executor: web-default
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "broken-search/"
+        transitionValues: *search
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -60,7 +79,13 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-broken-filter
+        executor: web-default
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "broken-filter/"
+        transitionValues: *search
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -71,7 +96,15 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-media
+        executor: web-default
+        client: &media
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "#Media"
+        transitionValues: &sort
+          urn:ux-app-patterns:file-manager:sort:
+            resource: urn:ux-app-patterns:file-manager:option-order-descending
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -81,7 +114,13 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-media-broken-sort
+        executor: web-default
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "broken-sort/#Media"
+        transitionValues: *sort
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -92,7 +131,9 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard-inputs
+        executor: web-keyboard
+        client: *files
+        transitionValues: *search
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -106,6 +147,8 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: phone-touch
+        client: *files
+        transitionValues: *search
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -115,7 +158,9 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard-media
+        executor: web-keyboard
+        client: *media
+        transitionValues: *sort
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -126,7 +171,9 @@ tests:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: phone-touch-media
+        executor: phone-touch
+        client: *media
+        transitionValues: *sort
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -137,6 +184,7 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-keyboard
+        client: *files
         resolver:
           use: "@ux-app-patterns/focus/invocations"
         materialisation: &walk
@@ -153,7 +201,12 @@ tests:
       - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard-broken-focus
+        executor: web-keyboard
+        client: &broken-focus
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "broken-focus-restore/"
         resolver:
           use: "@ux-app-patterns/focus/invocations"
         materialisation: *walk
@@ -165,6 +218,7 @@ tests:
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-keyboard
+        client: *files
         resolver:
           use: "@ux-app-patterns/focus/invocations"
         materialisation: &leave-by-shortcut
@@ -177,7 +231,8 @@ tests:
       - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard-broken-focus
+        executor: web-keyboard
+        client: *broken-focus
         resolver:
           use: "@ux-app-patterns/focus/invocations"
         materialisation: *leave-by-shortcut
@@ -188,7 +243,12 @@ tests:
       - id: dialog-returns
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
-        executor: web-keyboard-broken-order
+        executor: web-keyboard
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          options:
+            url: ${BASE_URL:-http://localhost:4321/}
+            path: "broken-focus-order/"
         resolver:
           use: "@ux-app-patterns/focus/invocations"
         materialisation: *walk
@@ -201,70 +261,6 @@ executors:
     options:
       headless: ${HEADLESS:-true}
       trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        # What is entered when a transition is taken: one value for each, wherever this client is used.
-        transitionValues: &inputs
-          urn:ux-app-patterns:file-manager:search:
-            resource: urn:ux-app-patterns:file-manager:input-search-report
-          urn:ux-app-patterns:file-manager:filter:
-            resource: urn:ux-app-patterns:file-manager:option-type-text
-          urn:ux-app-patterns:file-manager:sort:
-            resource: urn:ux-app-patterns:file-manager:option-order-descending
-
-  web-broken-search:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: default
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "broken-search/"
-        transitionValues: *inputs
-
-  web-broken-filter:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: default
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "broken-filter/"
-        transitionValues: *inputs
-
-  web-media:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: default
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "#Media"
-        transitionValues: *inputs
-
-  web-media-broken-sort:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: default
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "broken-sort/#Media"
-        transitionValues: *inputs
 
   web-keyboard:
     use: "@ux-app-patterns/executor-playwright"
@@ -272,39 +268,9 @@ executors:
     options:
       headless: ${HEADLESS:-true}
       trace: ${TRACE:-false}
-    checks: &focus-observed
+    checks:
       focus-restore:
         observer: "@ux-app-patterns/focus/observer"
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-
-  web-keyboard-broken-focus:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: keyboard
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    checks: *focus-observed
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: broken-focus-restore/
-
-  web-keyboard-broken-order:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: keyboard
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    checks: *focus-observed
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: broken-focus-order/
 
   phone-touch:
     use: "@ux-app-patterns/executor-playwright"
@@ -313,47 +279,3 @@ executors:
       headless: ${HEADLESS:-true}
       trace: ${TRACE:-false}
       phone: portrait
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        transitionValues: *inputs
-
-  phone-touch-media:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: touch
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-      phone: portrait
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "#Media"
-        transitionValues: *inputs
-
-  web-keyboard-inputs:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: keyboard
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        transitionValues: *inputs
-
-  web-keyboard-media:
-    use: "@ux-app-patterns/executor-playwright"
-    inputMode: keyboard
-    options:
-      headless: ${HEADLESS:-true}
-      trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      options:
-        url: ${BASE_URL:-http://localhost:4321/}
-        path: "#Media"
-        transitionValues: *inputs

@@ -67,7 +67,7 @@ These commands start `preview` themselves and stop it afterwards. They take no f
 pnpm mesh:file-manager:provisioned
 ```
 
-[mesh.provisioned.yaml](mesh.provisioned.yaml) runs `unselected-file` with the same client as `mesh.yaml`, but gets the address from two preparations of its own:
+[mesh.provisioned.yaml](mesh.provisioned.yaml) runs `unselected-file` like `mesh.yaml`, but gets the address from two preparations of its own:
 
 | Preparation   | Component                            | What it does                                                                     |
 | ------------- | ------------------------------------ | -------------------------------------------------------------------------------- |
@@ -102,7 +102,7 @@ No CI does this yet, and the commands above have not been tried on Windows.
 
 ### Search, filter and order
 
-The Scenario says what the user intends, the client of the suite says what is entered (`transitionValues`), and only what is observed afterwards counts as evidence:
+The Scenario says what the user intends, the journey of the suite says what is entered (`transitionValues`), and only what is observed afterwards counts as evidence:
 
 - **`search-then-filter`** searches for `Report` and then restricts the type to `Text`. The contents have to be pending in between. At the end the search box holds `Report`, the type is `Text`, and the established contents say that nothing matches. If the page ignored the search, `Notes.txt` would be left; if it ignored the type, `Report.pdf` would be. Both files are in the folder from the start, so `Report.pdf` being shown after the search does not prove that the search was applied. Only the last Step does.
 - **`sort-within-media`** opens `#Media` and sorts from Z to A. `Transcript.txt`, a file of the second page, has to come to the first. This is one consequence of the order: it verifies neither the complete order nor how to get to Media.
@@ -111,7 +111,7 @@ Their `-broken` entries run the same Scenarios on the defective routes, so they 
 
 Both also run by keyboard and by touch, as `-keyboard` and `-touch`. Scenario, model and values are the same. Only the executor differs, and the keyboard entries name how the route is derived. By pointer and touch, the option of a select is set directly after the control is activated, because the browser's own list is not part of the page. By keyboard, the control is reached with Tab. Then a letter chooses the option if it leads there at once, as `T` and `Z` do here. Otherwise the list is opened, walked and committed, so that the page is told of one choice only. The latter [cannot be tested on macOS](#run-it-on-linux-and-windows-too).
 
-**One value for each transition:** a client binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
+**One value for each transition:** a journey binds one value to a transition, wherever a path takes it. A Scenario that searches for two terms cannot be expressed. The value is a text or a `MessageMeta` of the model; other resources are refused.
 
 **Observing the opening is not supported:** a Scenario is refused if observable Conditions of its first Step already hold where the Journey opens. No relationship leads there, so a replay would not check them. A first Step that still has to choose a row, as in `unselected-file`, records its Conditions with that choice. Plain Conditions, which say how the Step is left, are no problem.
 

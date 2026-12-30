@@ -25,7 +25,9 @@ import {
   type LoadedSuite,
   type MaterialiseResult,
   type PreparationError,
+  type ExecutionScope,
   type Run,
+  type RunId,
   type RunIdentity,
   type SessionAttempt,
 } from "@ux-app-patterns/host";
@@ -38,21 +40,29 @@ function sanitizeSegment(value: string): string {
 }
 
 export function artifactFileName(
-  run: Pick<Run, "test" | "journey" | "inputMode" | "caseId">,
+  run: Pick<Run, "test" | "journey" | "touchpoint" | "inputMode" | "caseId">,
 ): string {
-  const parts = [run.test, run.journey, run.inputMode];
+  const parts = [run.test, run.journey];
+  if (run.touchpoint !== undefined) parts.push(sanitizeSegment(run.touchpoint));
+  parts.push(run.inputMode);
   if (run.caseId !== undefined) parts.push(sanitizeSegment(run.caseId));
   return `${parts.join("--")}.json`;
 }
 
+/** An empty filter matches everything, any other what contains one of its texts. */
+const contains = (needles: readonly string[], text?: string): boolean =>
+  !needles.length ||
+  (text !== undefined && needles.some((needle) => text.includes(needle)));
+
+/** The runs that match, and those that have to succeed before them. */
 export function filterRuns<R extends RunIdentity>(
   runs: readonly R[],
   options: Pick<
     CliOptions,
-    "tests" | "journeys" | "executors" | "inputModes" | "cases"
+    "tests" | "journeys" | "touchpoints" | "executors" | "inputModes" | "cases"
   >,
 ): readonly R[] {
-  return runs.filter((run) => {
+  const matching = runs.filter((run) => {
     if (options.tests.length && !options.tests.includes(run.test)) return false;
     if (options.journeys.length && !options.journeys.includes(run.journey))
       return false;
@@ -63,19 +73,24 @@ export function filterRuns<R extends RunIdentity>(
       !options.inputModes.includes(run.inputMode)
     )
       return false;
-    if (
-      options.cases.length &&
-      (!run.caseId ||
-        !options.cases.some((needle) => run.caseId!.includes(needle)))
-    )
-      return false;
-    return true;
+    return (
+      contains(options.touchpoints, run.touchpoint) &&
+      contains(options.cases, run.caseId)
+    );
   });
+  // A run comes after the one it needs, so going backwards reaches all of them.
+  const needed = runs.reduceRight<ReadonlySet<RunId>>(
+    (ids, { id, after }) =>
+      ids.has(id) && after !== undefined ? new Set([...ids, after]) : ids,
+    new Set(matching.map(({ id }) => id)),
+  );
+  return runs.filter(({ id }) => needed.has(id));
 }
 
 function formatRunHeader(run: RunIdentity): string {
+  const place = run.touchpoint ? ` at ${run.touchpoint}` : "";
   const suffix = run.caseId ? ` [${run.caseId}]` : "";
-  return `${run.test} / ${run.journey} (${run.executor} · ${run.inputMode})${suffix}`;
+  return `${run.test} / ${run.journey}${place} (${run.executor} · ${run.inputMode})${suffix}`;
 }
 
 function formatCheck(check: CheckResult): string {
@@ -83,10 +98,7 @@ function formatCheck(check: CheckResult): string {
 }
 
 type PerformOptions = Readonly<{
-  suite: Pick<
-    LoadedSuite,
-    "executionId" | "rootDir" | "preparations" | "bindRuns"
-  >;
+  suite: Pick<LoadedSuite, "executionId" | "rootDir" | "preparations">;
   materialise: boolean;
   replay: boolean;
   outDir: string;
@@ -297,17 +309,48 @@ function printRunHeader(run: Run) {
 const materialisationPathOf = (outDir: string, run: Run): string =>
   resolve(outDir, artifactFileName(run));
 
+/** A run with everything that was planned for it. */
+type Planned = Readonly<{ run: Run; scopes: readonly ExecutionScope[] }>;
+
+type Output =
+  /** `problem` says what went wrong, if anything did. */
+  | Readonly<{
+      kind: "performed";
+      problem: string | undefined;
+      errors: readonly string[];
+    }>
+  | Readonly<{ kind: "skipped"; header: string; errors: readonly string[] }>;
+
+function skipRun({ run, scopes }: Planned): Output {
+  printRunHeader(run);
+  const errors = scopes.flatMap(skipScope);
+  printEvidenceErrors(errors);
+  console.log("- Not performed, because the run before it did not succeed");
+  return { kind: "skipped", header: formatRunHeader(run), errors };
+}
+
 /**
- * Plans all items, then performs them one after another. An unexpected error stops the
- * sequence and is returned next to the outputs that came before it.
+ * Plans all items, then performs them one after another. One whose run needs an earlier run that
+ * did not succeed is skipped. An unexpected error stops the sequence and is returned next to the
+ * outputs that came before it.
  */
-async function inSequence<T, O>(
+async function inSequence<T extends Planned>(
   plan: () => readonly T[],
-  perform: (item: T) => Promise<O>,
-): Promise<Readonly<{ outputs: readonly O[]; failure?: Error }>> {
-  const outputs: O[] = [];
+  perform: (item: T) => Promise<Output>,
+): Promise<Readonly<{ outputs: readonly Output[]; failure?: Error }>> {
+  const outputs: Output[] = [];
+  const succeeded = new Set<RunId>();
   try {
-    for (const item of plan()) outputs.push(await perform(item));
+    for (const item of plan()) {
+      const { id, after } = item.run;
+      const output =
+        after === undefined || succeeded.has(after)
+          ? await perform(item)
+          : skipRun(item);
+      if (output.kind === "performed" && output.problem === undefined)
+        succeeded.add(id);
+      outputs.push(output);
+    }
     return { outputs };
   } catch (cause) {
     const failure = cause instanceof Error ? cause : new Error(String(cause));
@@ -320,13 +363,13 @@ const performLive = (runs: readonly Run[]) =>
     () =>
       runs.map((run) => ({
         run,
-        scope: planRun(run, "execute"),
+        scopes: [planRun(run, "execute")] as const,
       })),
-    async ({ run, scope }) => {
+    async ({ run, scopes: [scope] }) => {
       const { output, errors } = await executeRun(run, scope);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { problem: presentLive(run, output), errors };
+      return { kind: "performed", problem: presentLive(run, output), errors };
     },
   );
 
@@ -336,13 +379,17 @@ const performMaterialise = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        scope: planRun(run, "materialise"),
+        scopes: [planRun(run, "materialise")] as const,
       })),
-    async ({ run, path, scope }) => {
+    async ({ run, path, scopes: [scope] }) => {
       const { output, errors } = await materialiseRun(run, scope, path);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { problem: presentMaterialise(run, output), errors };
+      return {
+        kind: "performed",
+        problem: presentMaterialise(run, output),
+        errors,
+      };
     },
   );
 
@@ -352,13 +399,13 @@ const performReplay = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        scope: planRun(run, "replay"),
+        scopes: [planRun(run, "replay")] as const,
       })),
-    async ({ run, path, scope }) => {
+    async ({ run, path, scopes: [scope] }) => {
       const { output, errors } = await replayRun(run, scope, path);
       printRunHeader(run);
       printEvidenceErrors(errors);
-      return { problem: presentReplay(run, output), errors };
+      return { kind: "performed", problem: presentReplay(run, output), errors };
     },
   );
 
@@ -369,10 +416,9 @@ const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
       runs.map((run) => ({
         run,
         path: materialisationPathOf(outDir, run),
-        materialiseScope: planRun(run, "materialise"),
-        replayScope: planRun(run, "replay"),
+        scopes: [planRun(run, "materialise"), planRun(run, "replay")] as const,
       })),
-    async ({ run, path, materialiseScope, replayScope }) => {
+    async ({ run, path, scopes: [materialiseScope, replayScope] }) => {
       const materialised = await materialiseRun(run, materialiseScope, path);
       const written = writtenMaterialisationPath(materialised.output);
       const replayed =
@@ -386,6 +432,7 @@ const performMaterialiseAndReplay = (runs: readonly Run[], outDir: string) =>
       const replayProblem =
         replayed.output && presentReplay(run, replayed.output);
       return {
+        kind: "performed",
         problem: replayProblem ?? materialiseProblem,
         errors: [...materialised.errors, ...replayed.errors],
       };
@@ -437,7 +484,10 @@ export async function performRuns(
     );
   const { dependents, preparationErrors, evidenceErrors } =
     await withPreparations(suite, async (provided) =>
-      perform(suite.bindRuns(runs, provided), outDir),
+      perform(
+        runs.map((run) => run.bind(provided)),
+        outDir,
+      ),
     );
   const { outputs, failure } =
     dependents.kind === "returned"
@@ -452,7 +502,12 @@ export async function performRuns(
   );
   console.log(`\nEvidence: ${suite.rootDir}`);
 
-  const problems = outputs.flatMap(({ problem }) => problem ?? []);
+  const problems = outputs.flatMap((output) =>
+    output.kind === "performed" ? (output.problem ?? []) : [],
+  );
+  const skipped = outputs.flatMap((output) =>
+    output.kind === "skipped" ? output.header : [],
+  );
   const errors = [
     ...outputs.flatMap((output) => output.errors),
     ...evidenceErrors,
@@ -460,6 +515,7 @@ export async function performRuns(
   ];
   const report = [
     ...listed(`\n${problems.length} of ${runs.length} runs failed`, problems),
+    ...listed("Not performed, because the run before did not succeed", skipped),
     ...(failure ? [failure.message] : []),
     ...listed(
       "Preparations failed",

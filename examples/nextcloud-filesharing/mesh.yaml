@@ -1,4 +1,4 @@
-# Starts two Nextcloud applications of its own and removes them afterwards.
+# Alice shares the report, and Bob at the other Nextcloud accepts it. Starts both applications and removes them afterwards.
 # What is typed is recorded as evidence, so these are test accounts and nothing else.
 kind: suite
 
@@ -26,6 +26,8 @@ prepare:
       administrator: { user: admin, password: *admin-password }
       user: alice
       password: "${ALICE_PASSWORD:-alice-test-7Kq2-Zm9w}"
+      # It would cover the first page that is opened.
+      firstRunWizard: closed
   - id: bob
     use: "@ux-app-patterns/vendor-nextcloud/account"
     inputs:
@@ -35,7 +37,6 @@ prepare:
       administrator: { user: admin, password: *admin-password }
       user: bob
       password: "${BOB_PASSWORD:-bob-test-4Hx8-Rt6n}"
-      # It would cover the page that the journey starts on.
       firstRunWizard: closed
   - id: report
     use: "@ux-app-patterns/vendor-nextcloud/file"
@@ -43,29 +44,53 @@ prepare:
       owner: { from: alice }
     options:
       source: ./fixtures/report.pdf
-  - id: share
-    use: "@ux-app-patterns/vendor-nextcloud/federated-share"
-    inputs:
-      file: { from: report }
-      recipient: { from: bob }
-    options:
-      expectedState: pending
-      permissions: [read]
 
 tests:
-  accept-share:
+  share-report:
     journeys:
-      - id: bob-receives-share
+      - id: shared-report
         source: ./model/model.yamlld
-        select: urn:ux-app-patterns:nextcloud-filesharing:bob-receives-share
-        executor: bob
+        executor: web
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
-            scenario: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+            scenario: urn:ux-app-patterns:nextcloud-filesharing:shared-report
+        # What happens at each Touchpoint, and when, the Scenario says. Here is where that is and what is entered.
+        touchpoints:
+          urn:ux-app-patterns:nextcloud-filesharing:nextcloud-a:
+            client:
+              use: "@ux-app-patterns/vendor-nextcloud/web"
+              inputs:
+                applications: { from: applications }
+              options:
+                application: nextcloud-a
+                # Who is not signed in gets there by the login page.
+                entries:
+                  urn:ux-app-patterns:nextcloud-filesharing:entry-alice-sign-in: apps/files/files
+            transitionValues:
+              urn:ux-app-patterns:nextcloud-filesharing:enter-account-name:
+                { from: alice, property: user }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-password:
+                { from: alice, property: password }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-recipient:
+                { from: bob, property: federatedId }
+          urn:ux-app-patterns:nextcloud-filesharing:nextcloud-b:
+            client:
+              use: "@ux-app-patterns/vendor-nextcloud/web"
+              inputs:
+                applications: { from: applications }
+              options:
+                application: nextcloud-b
+                entries:
+                  urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: apps/files/pendingshares
+            transitionValues:
+              urn:ux-app-patterns:nextcloud-filesharing:enter-account-name:
+                { from: bob, property: user }
+              urn:ux-app-patterns:nextcloud-filesharing:enter-password:
+                { from: bob, property: password }
 
 executors:
-  bob:
+  web:
     use: "@ux-app-patterns/executor-playwright"
     inputMode: default
     options:
@@ -73,14 +98,3 @@ executors:
       trace: ${TRACE:-false}
       # The first pages of a fresh Nextcloud take longer than the usual five seconds.
       timeoutMs: 30000
-    client:
-      use: "@ux-app-patterns/vendor-nextcloud/web"
-      inputs:
-        account: { from: bob }
-      options:
-        # Who is not signed in gets there by the login page.
-        entries:
-          urn:ux-app-patterns:nextcloud-filesharing:entry-sign-in: apps/files/pendingshares
-        signIn:
-          user: urn:ux-app-patterns:nextcloud-filesharing:enter-account-name
-          password: urn:ux-app-patterns:nextcloud-filesharing:enter-password

@@ -1,21 +1,21 @@
 # Nextcloud file sharing
 
-Alice and Bob have accounts on two separate Nextcloud applications. Alice has shared `report.pdf` with Bob across them. Bob signs in, accepts the share and has the report among his files.
+Alice and Bob have accounts on two separate Nextcloud applications. Alice signs in and shares `report.pdf` with Bob, who may only view it. Then Bob signs in at his Nextcloud, accepts the share and has the report among his files.
 
-Bob's part is the journey, performed in a browser as [model/](model/model.yamlld) states it. Everything before it is prepared, in the order that `mesh.yaml` declares:
+One Scenario of the [model](model/modules/scenario.yamlld), `shared-report`, states what both do and in which order. Each of its Steps belongs to a Touchpoint, which is one of the two applications. `mesh.yaml` states for each Touchpoint where it is and what is typed there. Alice and Bob each have a browser session of their own, and Bob's starts once Alice's has succeeded.
 
-| Preparation                               | What exists while the journey runs                                                     |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- |
-| `applications` in `mesh.yaml`             | Both applications, started from `deployment/` and removed with all their data          |
-| `applications` in `mesh.external.yaml`    | Two applications that already run and keep running                                     |
-| `alice` and `bob` in `mesh.yaml`          | Their accounts, created for the run, where Bob has already closed the first-run wizard |
-| `alice` and `bob` in `mesh.external.yaml` | Their accounts, which already exist and are kept                                       |
-| `report`                                  | `report.pdf` among Alice's files                                                       |
-| `share`                                   | Alice's share of it with Bob, which he may only read and has not accepted              |
+What the two need beforehand is prepared, in the order that the suite declares:
 
-Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and the browser to the account that signs in. Afterwards everything that was created is removed, the last one first.
+| Preparation       | In `mesh.yaml`                                                                | In `mesh.external.yaml`                            |
+| ----------------- | ----------------------------------------------------------------------------- | -------------------------------------------------- |
+| `applications`    | Both applications, started from `deployment/` and removed with all their data | Two applications that already run and keep running |
+| `alice` and `bob` | Their accounts, created for the run, with the first-run wizard closed         | Their accounts, which already exist and are kept   |
+| `report`          | `report.pdf` among Alice's files                                              | The same                                           |
+| `share`           | None, because Alice shares the report herself                                 | Alice's share with Bob, not accepted yet           |
 
-The two suites differ in `applications`, `alice` and `bob`. The rest is the same.
+Each of them is stated once, and the others refer to it: the report to its owner, the share to the report and its recipient, and what is typed to the accounts: their names and passwords, and the federated ID that Alice shares with. Afterwards everything that was created is removed, the last one first.
+
+`mesh.external.yaml` performs only Bob's part, the Scenario `accepted-share`. A share that Alice makes in the browser disappears only with Bob's account, and there the accounts are kept.
 
 [deployment/compose.yaml](deployment/compose.yaml) is the whole deployment: what runs, and the settings of Nextcloud.
 
@@ -33,11 +33,15 @@ pnpm mesh:nextcloud
 # In a visible browser, or with a Playwright trace
 pnpm mesh:nextcloud --headed
 TRACE=true pnpm mesh:nextcloud
+
+# Only Alice's part. Bob's needs hers, so "--touchpoint nextcloud-b" performs both
+pnpm mesh:nextcloud --touchpoint nextcloud-a
 ```
 
-To record the journey and to replay it, run Mesh twice. A single run with both options fails, because the share is already accepted when the replay starts:
+To record both parts and to replay them, run Mesh twice, with the same ports. A single run with both options fails, because Alice has already shared the report when the replay starts. The ports have to be the same, because Alice types Bob's address and the recording contains it:
 
 ```sh
+export NEXTCLOUD_A_PORT=8141 NEXTCLOUD_B_PORT=8142
 pnpm mesh:nextcloud --materialise
 pnpm mesh:nextcloud --replay
 ```
@@ -77,7 +81,7 @@ docker compose -p my-nextcloud down --volumes
 
 ## What to know
 
-**Use throwaway passwords only.** Mesh records what is typed: Bob's password appears on the console, in `outcome.json`, in `.materialisations/` and in traces. What the preparations publish and print contains none.
+**Use throwaway passwords only.** Mesh records what is typed: the passwords of Alice and Bob appear on the console, in `outcome.json`, in `.materialisations/` and in traces. What the preparations publish and print contains none.
 
 **Errors of a preparation name the operation and a code, not the reason.** What Docker or Nextcloud wrote is left out, because it may repeat a password. `400 (OCS 107)` for an account, for example, usually means that Nextcloud's password policy did not accept the password. If a start fails, start the deployment by hand as above.
 
@@ -96,7 +100,9 @@ Applications that already ran keep the share and the report then, and the next r
 NEXTCLOUD_HOST=172.17.0.1 NEXTCLOUD_BIND_ADDRESS=172.17.0.1 pnpm mesh:nextcloud
 ```
 
-**Accepting the share has the standing `unverified`.** Nothing asks Bob's application whether it took the share over. The last Step shows it from the outside: the report is among his files.
+**Sharing and accepting have the standing `unverified`.** Nothing asks the applications whether they did it. Bob's part shows it from the outside: the share reaches him, and at the end the report is among his files.
+
+**The evidence does not say that Bob's part needed Alice's.** It contains two runs of `shared-report`, each with its Touchpoint. If hers fails, his scope is `skipped`.
 
 ### Nextcloud 34.0.6
 

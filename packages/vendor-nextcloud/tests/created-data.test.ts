@@ -12,6 +12,7 @@ import file from "../src/file.ts";
 
 const fileUrl = "/remote.php/dav/files/alice/created-data.test.ts";
 const password = "a-test/password";
+const federationAddress = "http://cloud.example";
 
 /** As much of Nextcloud as is met by whom it refuses. It repeats what it was sent, and refuses every share. */
 async function nextcloud(t: TestContext, stored: Map<string, string>) {
@@ -25,11 +26,6 @@ async function nextcloud(t: TestContext, stored: Map<string, string>) {
         .resume()
         .on("end", () => response.writeHead(status, more).end(body));
     if (method !== "GET") requests.push(`${method} ${pathname}`);
-    if (pathname === "/ocm-provider/")
-      return answer(
-        200,
-        JSON.stringify({ enabled: true, endPoint: "http://cloud.example/ocm" }),
-      );
     if (method === "PUT") {
       if (headers["if-none-match"] === "*" && etag !== undefined)
         return answer(412);
@@ -60,8 +56,20 @@ async function nextcloud(t: TestContext, stored: Map<string, string>) {
     requests,
     directory,
     artifacts: { path: directory },
-    alice: { url, user: "alice", password },
-    bob: { url, user: "bob", password },
+    alice: {
+      url,
+      user: "alice",
+      password,
+      federationAddress,
+      federatedId: "alice@http://cloud.example",
+    },
+    bob: {
+      url,
+      user: "bob",
+      password,
+      federationAddress,
+      federatedId: "bob@http://cloud.example",
+    },
   };
 }
 

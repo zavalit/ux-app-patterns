@@ -14,13 +14,17 @@ prepare:
       site: { from: site }
 
 tests:
-  # The same journey and the same client as in mesh.yaml.
+  # The same journey as in mesh.yaml, but its client gets the address from what was prepared.
   unselected-file:
     journeys:
       - id: browse
         source: ./model/model.yamlld
         select: urn:ux-app-patterns:file-manager:drive
         executor: web-default
+        client:
+          use: "@ux-app-patterns/executor-playwright/url"
+          inputs:
+            application: { from: application }
         resolver:
           use: "@ux-app-patterns/model-ujg/scenario"
           options:
@@ -33,7 +37,3 @@ executors:
     options:
       headless: ${HEADLESS:-true}
       trace: ${TRACE:-false}
-    client:
-      use: "@ux-app-patterns/executor-playwright/url"
-      inputs:
-        application: { from: application }

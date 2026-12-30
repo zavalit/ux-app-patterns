@@ -26,9 +26,12 @@ import type {
   ObserverComponent,
   Preparation,
   PreparationComponent,
+  PreparedJourney,
   ResolverComponent,
+  Selection,
   SessionResult,
   Settings,
+  TransitionValue,
 } from "@ux-app-patterns/execution-model";
 import {
   authorizeContinuation,
@@ -87,7 +90,7 @@ export const inputsFrom = (
 /** Reads one YAML mapping. Every key must be consumed so misspelled keys fail closed. */
 class Section {
   private readonly rest: Map<string, unknown>;
-  private readonly label: string;
+  readonly label: string;
 
   constructor(value: unknown, label: string) {
     if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -144,18 +147,24 @@ class Section {
     };
   }
 
-  /** Reads `inputs: { name: { from: id } }`, where `earlier` are the ids it may refer to. */
+  /** Reads `from: id`, where `earlier` are the ids it may refer to. */
+  reference(earlier: readonly string[]): string {
+    const from = this.text("from");
+    if (!earlier.includes(from))
+      throw new Error(
+        `${this.label} refers to ${from}, which no earlier preparation provides`,
+      );
+    return from;
+  }
+
+  /** Reads `inputs: { name: { from: id } }`. */
   references(earlier: readonly string[]): References {
     return Object.fromEntries(
       this.section("inputs")
         .sections()
         .map(([name, input]) => {
-          const from = input.text("from");
+          const from = input.reference(earlier);
           input.end();
-          if (!earlier.includes(from))
-            throw new Error(
-              `${this.label}.inputs.${name} refers to ${from}, which no earlier preparation provides`,
-            );
           return [name, from];
         }),
     );
@@ -197,11 +206,51 @@ type ClientBinding =
 const clientOf = (binding: ClientBinding, provided: Provided): Client =>
   binding.kind === "ready" ? binding.client : binding.connect(provided);
 
-/** Loaded and checked. The client is created once, the observers for each journey, the executor for each run. */
+/** What a transition enters: as the suite states it, or a text among what a preparation provides. */
+type ConfiguredValue =
+  | Readonly<{ kind: "stated"; value: TransitionValue }>
+  | Readonly<{ kind: "provided"; from: string; property: string }>;
+
+type ConfiguredValues = Readonly<Record<Id, ConfiguredValue>>;
+
+function enteredFrom(
+  values: ConfiguredValues,
+  provided: Provided,
+): Readonly<Record<Id, TransitionValue>> {
+  const textOf = (transition: Id, from: string, property: string): string => {
+    const all = provided.get(from);
+    const text =
+      typeof all === "object" && all !== null && Object.hasOwn(all, property)
+        ? (all as Readonly<Record<string, unknown>>)[property]
+        : undefined;
+    // What is there instead is not repeated, because it may be confidential.
+    if (typeof text !== "string" || !text)
+      throw new Error(
+        `${from} provides no text ${property}, which ${transition} enters`,
+      );
+    return text;
+  };
+  return Object.fromEntries(
+    Object.entries(values).map(([transition, value]) => [
+      transition,
+      value.kind === "stated"
+        ? value.value
+        : textOf(transition, value.from, value.property),
+    ]),
+  );
+}
+
+/** Where a journey is performed in one session, and what is entered there. */
+type Place = Readonly<{
+  touchpoint?: Id;
+  client: ClientBinding;
+  values: ConfiguredValues;
+}>;
+
+/** Loaded and checked. The observers are created for each journey, the executor for each run. */
 type ConfiguredExecutor = Loaded<ExecutorComponent> &
   Readonly<{
     inputMode: Id;
-    client: ClientBinding;
     observers: Readonly<Record<string, Loaded<ObserverComponent>>>;
   }>;
 
@@ -224,6 +273,8 @@ export type ExecutionScope = Readonly<{
 export type RunDescriptor = Readonly<{
   test: string;
   journey: string;
+  /** Where it is performed, if the journey names its Touchpoints. */
+  touchpoint?: Id;
   caseId?: string;
   executor: string;
   inputMode: Id;
@@ -232,9 +283,14 @@ export type RunDescriptor = Readonly<{
 }>;
 
 /** What the suite and its model alone say about a run. */
-export type RunIdentity = RunDescriptor & Readonly<{ id: RunId }>;
+export type RunIdentity = RunDescriptor &
+  Readonly<{
+    id: RunId;
+    /** The run that has to succeed before this one is performed. It is listed earlier. */
+    after?: RunId;
+  }>;
 
-/** A run whose client is known, so that it can be performed. */
+/** A run of which everything is known, so that it can be performed. */
 export type Run = RunIdentity &
   Readonly<{
     suiteExecution: SuiteExecutionId;
@@ -254,9 +310,12 @@ export type Run = RunIdentity &
     ): Promise<SessionResult<MaterialisationOutcome>>;
   }>;
 
-/** A run of the suite. Only its client may still be missing. */
+/** A run of the suite. What its client and its values refer to may still have to be prepared. */
 export type ConfiguredRun = RunIdentity &
-  Readonly<{ bind(client: Client): Run }>;
+  Readonly<{
+    /** Throws when the client or the model refuses what is provided. */
+    bind(provided: Provided): Run;
+  }>;
 
 /** One entry of `prepare`, not yet performed. */
 export type ConfiguredPreparation = Readonly<{
@@ -272,11 +331,6 @@ export type LoadedSuite = Readonly<{
   /** In the order in which they are performed. */
   preparations: readonly ConfiguredPreparation[];
   runs: readonly ConfiguredRun[];
-  /** Gives the selected runs their clients. Throws when a client or the model refuses a value. */
-  bindRuns(
-    selected: readonly ConfiguredRun[],
-    provided: Provided,
-  ): readonly Run[];
 }>;
 
 export type LoadSuiteOptions = Readonly<{
@@ -293,12 +347,23 @@ function newInvocationId(): string {
   return `${stamp}-${randomUUID().slice(0, 8)}`;
 }
 
-function runSlugOf(
-  run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
-): string {
-  const parts = [run.test, run.journey, run.executor, run.inputMode];
-  if (run.caseId !== undefined) parts.push(run.caseId);
-  return parts.map(sanitizePathSegment).join("--");
+type RunNames = Pick<
+  RunDescriptor,
+  "test" | "journey" | "touchpoint" | "executor" | "inputMode" | "caseId"
+>;
+
+function runSlugOf({
+  test,
+  journey,
+  touchpoint,
+  executor,
+  inputMode,
+  caseId,
+}: RunNames): string {
+  return [test, journey, touchpoint, executor, inputMode, caseId]
+    .filter((part) => part !== undefined)
+    .map(sanitizePathSegment)
+    .join("--");
 }
 
 async function configurePreparations(
@@ -334,7 +399,6 @@ async function configureExecutor(
   name: string,
   section: Section,
   suiteFile: string,
-  preparationIds: readonly string[],
 ): Promise<ConfiguredExecutor> {
   const executor = await loadComponent<ExecutorComponent>(
     suiteFile,
@@ -351,16 +415,6 @@ async function configureExecutor(
     throw new Error(
       `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${supportedInputModes.join(", ")}`,
     );
-
-  const clientSection = section.section("client");
-  const clientRef = clientSection.component();
-  const inputs = clientSection.references(preparationIds);
-  clientSection.end();
-  const { component, options } = await loadComponent<ClientComponent>(
-    suiteFile,
-    clientRef,
-    "client",
-  );
 
   const observers: Record<string, Loaded<ObserverComponent>> = {};
   if (section.has("checks")) {
@@ -387,17 +441,118 @@ async function configureExecutor(
     }
   }
   section.end();
+  return { ...executor, inputMode, observers };
+}
+
+async function configureClient(
+  section: Section,
+  suiteFile: string,
+  preparationIds: readonly string[],
+): Promise<ClientBinding> {
+  const ref = section.component();
+  const inputs = section.references(preparationIds);
+  section.end();
+  const { component, options } = await loadComponent<ClientComponent>(
+    suiteFile,
+    ref,
+    "client",
+  );
+  return Object.keys(inputs).length
+    ? {
+        kind: "waiting",
+        connect: (provided) =>
+          component.create({ options, inputs: inputsFrom(inputs, provided) }),
+      }
+    : { kind: "ready", client: component.create({ options, inputs: {} }) };
+}
+
+/** Reads a text, `{ resource }` or `{ from, property }`. */
+function configuredValueOf(
+  value: unknown,
+  label: string,
+  preparationIds: readonly string[],
+): ConfiguredValue {
+  if (typeof value === "string") return { kind: "stated", value };
+  const section = new Section(value, label);
+  const configured: ConfiguredValue = section.has("from")
+    ? {
+        kind: "provided",
+        from: section.reference(preparationIds),
+        property: section.text("property"),
+      }
+    : { kind: "stated", value: { resource: section.text("resource") } };
+  section.end();
+  return configured;
+}
+
+/** Reads `client` and `transitionValues`. */
+async function configurePlace(
+  section: Section,
+  suiteFile: string,
+  preparationIds: readonly string[],
+  touchpoint?: Id,
+): Promise<Place> {
+  const values = section.section("transitionValues");
   return {
-    ...executor,
-    inputMode,
-    client: Object.keys(inputs).length
-      ? {
-          kind: "waiting",
-          connect: (provided) =>
-            component.create({ options, inputs: inputsFrom(inputs, provided) }),
-        }
-      : { kind: "ready", client: component.create({ options, inputs: {} }) },
-    observers,
+    ...(touchpoint !== undefined && { touchpoint }),
+    client: await configureClient(
+      section.section("client"),
+      suiteFile,
+      preparationIds,
+    ),
+    values: Object.fromEntries(
+      Object.entries(values.remaining()).map(([transition, value]) => [
+        transition,
+        configuredValueOf(
+          value,
+          `${values.label}.${transition}`,
+          preparationIds,
+        ),
+      ]),
+    ),
+  };
+}
+
+/** Reads either `select` and one place, for one session, or `touchpoints`, for one session at each of them. */
+async function configurePlaces(
+  journey: string,
+  section: Section,
+  suiteFile: string,
+  preparationIds: readonly string[],
+): Promise<Readonly<{ select: Selection; places: readonly Place[] }>> {
+  if (!section.has("touchpoints"))
+    return {
+      select: { kind: "journey", journey: section.text("select") },
+      places: [await configurePlace(section, suiteFile, preparationIds)],
+    };
+
+  for (const key of [
+    "select",
+    "client",
+    "transitionValues",
+    "materialisation",
+    "checks",
+  ])
+    if (section.has(key))
+      throw new Error(
+        `Unsupported: journey ${journey} has ${key} together with touchpoints`,
+      );
+  const places: Place[] = [];
+  const touchpoints = section.section("touchpoints").sections();
+  if (!touchpoints.length)
+    throw new Error(`Journey ${journey} names no touchpoints`);
+  for (const [touchpoint, item] of touchpoints) {
+    places.push(
+      await configurePlace(item, suiteFile, preparationIds, touchpoint),
+    );
+    item.end();
+  }
+  return {
+    select: {
+      kind: "touchpoints",
+      touchpoints: touchpoints.map(([touchpoint]) => touchpoint),
+    },
+    places,
   };
 }
 
@@ -470,7 +625,7 @@ export function composeStrategy<R, E>(
 
 /**
  * Everything `file` configures, composed and preflight-checked. Performs none of it: only what
- * waits for a preparation is left for `bindRuns`.
+ * waits for a preparation is left for `bind`.
  */
 export async function loadSuite(
   file: string,
@@ -482,9 +637,8 @@ export async function loadSuite(
     : resolvePath(process.cwd(), ".mesh", "runs");
   const executionId: SuiteExecutionId = newInvocationId();
   const invocationRoot = resolvePath(baseArtifactsDir, executionId);
-  const allocateRunId = (
-    run: Pick<Run, "test" | "journey" | "executor" | "inputMode" | "caseId">,
-  ): RunId => `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`;
+  const allocateRunId = (run: RunNames): RunId =>
+    `${runSlugOf(run)}--${randomUUID().slice(0, 8)}`;
   const suite = new Section(
     parse(interpolate(readFileSync(suiteFile, "utf8"))),
     "suite",
@@ -511,12 +665,7 @@ export async function loadSuite(
 
   const executors: Record<string, ConfiguredExecutor> = {};
   for (const [name, item] of suite.section("executors").sections())
-    executors[name] = await configureExecutor(
-      name,
-      item,
-      suiteFile,
-      preparationIds,
-    );
+    executors[name] = await configureExecutor(name, item, suiteFile);
 
   const runs: ConfiguredRun[] = [];
   for (const [test, testSection] of suite.section("tests").sections()) {
@@ -535,13 +684,18 @@ export async function loadSuite(
         dirname(suiteFile),
         journeySection.text("source"),
       );
-      const select: Id = journeySection.text("select");
       const executorName = journeySection.text("executor");
       const configuredExecutor = executors[executorName];
       if (!configuredExecutor)
         throw new Error(
           `Unknown executor ${executorName} for journey ${journeyId}`,
         );
+      const { select, places } = await configurePlaces(
+        journeyId,
+        journeySection,
+        suiteFile,
+        preparationIds,
+      );
 
       const resolverSection = journeySection.section("resolver");
       const resolverRef = resolverSection.component();
@@ -698,11 +852,32 @@ export async function loadSuite(
         continuation: authorizeContinuation,
       });
 
-      const { client: binding } = configuredExecutor;
-      for (const item of prepared) {
+      const placeOf = ({ touchpoint }: PreparedJourney): Place => {
+        const place = places.find((other) => other.touchpoint === touchpoint);
+        if (!place)
+          throw new Error(
+            `Journey ${journeyId} is also performed at ${touchpoint}, which the suite does not name`,
+          );
+        return place;
+      };
+      for (const { touchpoint } of places)
+        if (
+          touchpoint !== undefined &&
+          !prepared.flat().some((item) => item.touchpoint === touchpoint)
+        )
+          throw new Error(
+            `Journey ${journeyId} is not performed at ${touchpoint}, which the suite names`,
+          );
+
+      const configure = (
+        item: PreparedJourney,
+        after?: RunId,
+      ): ConfiguredRun => {
+        const { client, values } = placeOf(item);
         const meta = {
           test,
           journey: journeyId,
+          ...(item.touchpoint !== undefined && { touchpoint: item.touchpoint }),
           ...(item.caseId !== undefined && { caseId: item.caseId }),
           executor: executorName,
           inputMode: configuredExecutor.inputMode,
@@ -711,15 +886,16 @@ export async function loadSuite(
           id: allocateRunId(meta),
           ...meta,
           checks: checks.map(({ id }) => id),
+          ...(after !== undefined && { after }),
         };
-        const bind = (client: Client): Run => {
+        const bind = (provided: Provided): Run => {
           const executor = configuredExecutor.component.create({
             inputMode: configuredExecutor.inputMode,
             options: configuredExecutor.options,
-            client,
+            client: clientOf(client, provided),
             checks: boundChecks,
           });
-          const bound = item.bind(client.transitionValues ?? {});
+          const bound = item.bind(enteredFrom(values, provided));
           const runId = run.id;
           const runRoot = resolvePath(invocationRoot, runId);
           const phaseCounts = new Map<ExecutionPhase, number>();
@@ -780,10 +956,20 @@ export async function loadSuite(
             },
           };
         };
-        if (binding.kind === "waiting") runs.push({ ...run, bind });
-        else {
-          const ready = bind(binding.client);
-          runs.push({ ...run, bind: () => ready });
+        if (
+          client.kind === "waiting" ||
+          Object.values(values).some(({ kind }) => kind === "provided")
+        )
+          return { ...run, bind };
+        const ready = bind(new Map());
+        return { ...run, bind: () => ready };
+      };
+      for (const sequence of prepared) {
+        let after: RunId | undefined;
+        for (const item of sequence) {
+          const run = configure(item, after);
+          runs.push(run);
+          after = run.id;
         }
       }
     }
@@ -796,15 +982,5 @@ export async function loadSuite(
     rootDir: invocationRoot,
     preparations,
     runs,
-    bindRuns(selected, provided) {
-      const names = [...new Set(selected.map(({ executor }) => executor))];
-      const clients = new Map(
-        names.map((name) => [
-          name,
-          clientOf(executors[name]!.client, provided),
-        ]),
-      );
-      return selected.map((run) => run.bind(clients.get(run.executor)!));
-    },
   };
 }

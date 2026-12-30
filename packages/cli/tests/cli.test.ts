@@ -49,10 +49,11 @@ type StubNames = Partial<
   Record<"model" | "resolver" | "executor" | "client", string>
 >;
 
-/** What a suite prepares, and what its client has besides `use`. Written as JSON, which is YAML too. */
+/** What a suite prepares, what its client has besides `use`, and what is entered. Written as JSON, which is YAML too. */
 type StubPreparation = Readonly<{
   prepare?: readonly Readonly<Record<string, unknown>>[];
   clientSettings?: Readonly<Record<string, unknown>>;
+  transitionValues?: Readonly<Record<string, unknown>>;
 }>;
 
 function stubSuiteFile({
@@ -62,6 +63,7 @@ function stubSuiteFile({
   client = stub("client"),
   prepare = [],
   clientSettings = {},
+  transitionValues = {},
 }: StubNames & StubPreparation = {}): string {
   return `
 kind: suite
@@ -74,12 +76,13 @@ tests:
         source: model.yamlld
         select: urn:journey
         executor: web
+        client: ${JSON.stringify({ use: client, ...clientSettings })}
+        transitionValues: ${JSON.stringify(transitionValues)}
         resolver: { use: ${JSON.stringify(resolver)} }
 executors:
   web:
     use: ${JSON.stringify(executor)}
     inputMode: default
-    client: ${JSON.stringify({ use: client, ...clientSettings })}
 `;
 }
 
@@ -104,10 +107,7 @@ const performStubRuns = (
 ) =>
   performRuns(
     runs.map((run) => ({ ...run, bind: () => run })),
-    {
-      ...options,
-      suite: { ...suite, preparations: [], bindRuns: () => runs },
-    },
+    { ...options, suite: { ...suite, preparations: [] } },
   );
 
 function stubScope(
@@ -142,6 +142,8 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     "searched-file",
     "--journey",
     "move",
+    "--touchpoint",
+    "nextcloud-a",
     "--executor",
     "web-keyboard",
     "--input-mode",
@@ -162,6 +164,7 @@ test("parseCliArgs parses suite path, modes, filters, and options", () => {
     baseUrl: "http://localhost:4321/",
     tests: ["moved-file", "searched-file"],
     journeys: ["move"],
+    touchpoints: ["nextcloud-a"],
     executors: ["web-keyboard"],
     inputModes: ["keyboard"],
     cases: ["cancel-create"],
@@ -253,6 +256,7 @@ test("filterRuns filters by test, journey, executor, inputMode, and caseId", () 
     filterRuns(runs, {
       tests: [],
       journeys: ["search"],
+      touchpoints: [],
       executors: [],
       inputModes: ["keyboard"],
       cases: ["alpha"],
@@ -907,15 +911,15 @@ test("explicit artifactsDir still isolates invocations and unique runs underneat
     const invocations: string[] = [];
     for (let count = 0; count < 2; count++) {
       const suite = await loadSuite(suiteFile, { artifactsDir: artifactsRoot });
-      const [run] = suite.bindRuns(suite.runs, new Map());
-      const { artifacts } = await run!.execute();
+      const run = suite.runs[0]!.bind(new Map());
+      const { artifacts } = await run.execute();
       assert.equal(artifacts.length, 1);
       const [invocation, runId, phase, ...file] = relative(
         artifactsRoot,
         artifacts[0]!.path,
       ).split("/");
       assert.equal(invocation, suite.executionId);
-      assert.equal(runId, run!.id);
+      assert.equal(runId, run.id);
       assert.equal(phase, "execute");
       assert.deepEqual(file, ["playwright-trace.zip"]);
       invocations.push(invocation!);
@@ -976,7 +980,7 @@ test("a suite is refused when a name leads to no module, to no component, to one
 /** Runs a stub suite with `prepare`, and says what happened in which order, what was printed and what was published. */
 async function runPrepared(
   directory: string,
-  { prepare = [], clientSettings = {} }: StubPreparation,
+  { prepare = [], clientSettings = {}, transitionValues = {} }: StubPreparation,
   args: readonly string[] = [],
 ) {
   const log = join(directory, "log.txt");
@@ -996,6 +1000,7 @@ async function runPrepared(
         };
       }),
       clientSettings: { options: { log }, ...clientSettings },
+      transitionValues,
     }),
   );
   const printed: string[] = [];
@@ -1043,6 +1048,67 @@ function publishedIn(executionDir: string | undefined) {
 const provided = { kind: "provided", releaseErrors: [] };
 const application = { application: { from: "application" } };
 
+test("a run at a Touchpoint needs the one before it: it is skipped if that failed, and brings it along if selected", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "cli-"));
+  writeFileSync(
+    join(directory, "mesh.yaml"),
+    JSON.stringify({
+      kind: "suite",
+      model: { use: stub("model") },
+      tests: {
+        t: {
+          journeys: [
+            {
+              id: "j",
+              source: "model.yamlld",
+              executor: "web",
+              resolver: { use: stub("resolver") },
+              touchpoints: Object.fromEntries(
+                ["first", "lost", "third", "fourth"].map((name) => [
+                  name,
+                  { client: { use: stub("client") } },
+                ]),
+              ),
+            },
+          ],
+        },
+      },
+      executors: { web: { use: stub("executor"), inputMode: "default" } },
+    }),
+  );
+  const printed: string[] = [];
+  const originalLog = console.log;
+  console.log = (line: string) => printed.push(line);
+  try {
+    const runsDir = join(directory, "runs");
+    await assert.rejects(
+      runCli(["mesh.yaml", "--artifacts", runsDir], directory),
+      (error: Error) =>
+        /1 of 4 runs failed:\n {2}[^\n]*at lost[^\n]*no way through\nNot performed[^\n]*:\n[^\n]*at third[^\n]*\n[^\n]*at fourth[^\n]*$/.test(
+          error.message,
+        ),
+    );
+    assert.deepEqual(publishedIn(join(runsDir, readdirSync(runsDir)[0]!)), {
+      lifecycle: "finished",
+      scopes: [
+        ["t--j--first--web/execute", "complete", "completed"],
+        ["t--j--fourth--web/execute", "skipped", undefined],
+        ["t--j--lost--web/execute", "complete", "completed"],
+        ["t--j--third--web/execute", "skipped", undefined],
+      ],
+    });
+    printed.length = 0;
+    await runCli(["mesh.yaml", "--touchpoint", "lost", "--list"], directory);
+    assert.deepEqual(printed, [
+      "t / j at first (web · default)",
+      "t / j at lost (web · default)",
+    ]);
+  } finally {
+    console.log = originalLog;
+    rmSync(directory, { recursive: true });
+  }
+});
+
 test("a value is available while what depends on it runs, and only to what declares it", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   try {
@@ -1057,6 +1123,11 @@ test("a value is available while what depends on it runs, and only to what decla
         },
       ],
       clientSettings: { inputs: application },
+      transitionValues: {
+        search: "Report",
+        filter: { resource: "text" },
+        "sign-in": { from: "source", property: "revision" },
+      },
     });
     assert.equal(error, undefined);
     assert.deepEqual(events, [
@@ -1192,6 +1263,17 @@ test("a preparation answers only for itself, not for one that follows or for the
       ],
     });
 
+    const withoutValue = await runPrepared(directory, {
+      ...prepared({ provides: { url, password: ["t0p-secret"] } }),
+      transitionValues: {
+        "sign-in": { from: "application", property: "password" },
+      },
+    });
+    assert.equal(
+      withoutValue.error,
+      "application provides no text password, which sign-in enters",
+    );
+
     const unreleased = await runPrepared(
       directory,
       prepared({ provides: { url }, fails: "releasing" }),
@@ -1226,6 +1308,18 @@ test("nothing is prepared to list the runs, or when a reference leads nowhere", 
     [
       { clientSettings: { inputs: application } },
       /client\.inputs\.application refers to application, which no earlier preparation provides/,
+    ],
+    [
+      { transitionValues: { "sign-in": { from: "bob", property: "user" } } },
+      /transitionValues\.sign-in refers to bob, which no earlier preparation provides/,
+    ],
+    [
+      { transitionValues: { search: { resource: "term", locale: "de" } } },
+      /Unknown setting .*transitionValues\.search\.locale/,
+    ],
+    [
+      { transitionValues: { search: ["Report", "Notes"] } },
+      /transitionValues\.search must be a mapping/,
     ],
     [
       {

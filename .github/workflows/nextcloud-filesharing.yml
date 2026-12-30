@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  accept-share:
+  share-report:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

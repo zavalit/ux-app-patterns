@@ -3,10 +3,17 @@ import {
   finite,
   type PreparationComponent,
 } from "@ux-app-patterns/execution-model";
-import { loginOf, requestAs, where, type Access } from "./access.ts";
+import {
+  loginOf,
+  requestAs,
+  where,
+  type Access,
+  type Account,
+} from "./access.ts";
 import { addressIn } from "./applications.ts";
 import { jsonOf, statusOf } from "./http.ts";
 import { mappingOf, refuseUnknown, textOf } from "./settings.ts";
+import { federationAt } from "./shares.ts";
 
 /** Throws unless the login works, and its name is that of the account: Nextcloud also takes an email address. */
 async function verify(account: Access): Promise<void> {
@@ -37,7 +44,7 @@ export default {
         ...login,
       };
       await verify(account);
-      return account;
+      return { ...account, ...(await federationAt(account.url, account.user)) };
     });
   },
-} satisfies PreparationComponent<Access>;
+} satisfies PreparationComponent<Account>;

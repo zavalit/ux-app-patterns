@@ -5,6 +5,28 @@
 id: urn:ux-app-patterns:nextcloud-filesharing:document-surface
 type: UJGDocument
 nodes:
+- id: urn:ux-app-patterns:nextcloud-filesharing:nextcloud-a
+  type: Touchpoint
+  label: The Nextcloud where Alice has her account
+  channel: Web
+  journeys:
+  - urn:ux-app-patterns:nextcloud-filesharing:alice-shares-document
+- id: urn:ux-app-patterns:nextcloud-filesharing:nextcloud-b
+  type: Touchpoint
+  label: The Nextcloud where Bob has his account
+  channel: Web
+  journeys:
+  - urn:ux-app-patterns:nextcloud-filesharing:bob-receives-share
+- id: urn:ux-app-patterns:nextcloud-filesharing:alice
+  type: Persona
+  label: Alice
+  touchpoints:
+  - urn:ux-app-patterns:nextcloud-filesharing:nextcloud-a
+- id: urn:ux-app-patterns:nextcloud-filesharing:bob
+  type: Persona
+  label: Bob
+  touchpoints:
+  - urn:ux-app-patterns:nextcloud-filesharing:nextcloud-b
 - id: urn:ux-app-patterns:nextcloud-filesharing:surface-sign-in
   type: Surface
   graphNode: urn:ux-app-patterns:nextcloud-filesharing:sign-in
@@ -41,3 +63,36 @@ nodes:
 - id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-open-all-files
   type: Surface
   graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-open-all-files
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-alice-sign-in
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-alice-files
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:alice-files
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-sharing
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:sharing
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-find-recipient
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:find-recipient
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-recipient-found
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:recipient-found
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-share-draft
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:share-draft
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-open-sharing
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-open-sharing
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-enter-recipient
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-enter-recipient
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-choose-recipient
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-choose-recipient
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-allow-viewing-only
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-allow-viewing-only
+- id: urn:ux-app-patterns:nextcloud-filesharing:surface-cmd-save-share
+  type: Surface
+  graphNode: urn:ux-app-patterns:nextcloud-filesharing:cmd-save-share

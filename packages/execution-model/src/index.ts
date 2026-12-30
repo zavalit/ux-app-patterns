@@ -82,6 +82,8 @@ export type {
   MaterialiseOutcome,
   ModelBinding,
   PreparedJourney,
+  PreparedSequence,
+  Selection,
   PrepareJourneyRequest,
 } from "./binding.ts";
 export type {

@@ -29,26 +29,26 @@ const targets = [
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedRunIdentity",
-    id: "mesh/run/v1",
+    id: "mesh/run/v2",
     output: "packages/host/src/evidence/schemas/run.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedLiveExecutionOutcome",
-    id: "mesh/execution-outcome/v1",
+    id: "mesh/execution-outcome/v2",
     output: "packages/host/src/evidence/schemas/execution-outcome.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedMaterialiseOutcome",
-    id: "mesh/materialise-outcome/v1",
+    id: "mesh/materialise-outcome/v2",
     output:
       "packages/host/src/evidence/schemas/materialise-outcome.schema.json",
   },
   {
     source: "packages/host/src/evidence/outcomes.ts",
     type: "PersistedReplayOutcome",
-    id: "mesh/replay-outcome/v1",
+    id: "mesh/replay-outcome/v2",
     output: "packages/host/src/evidence/schemas/replay-outcome.schema.json",
   },
   {

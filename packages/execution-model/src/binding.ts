@@ -29,9 +29,17 @@ export type BoundCheck = Readonly<{
   provider: unknown;
 }>;
 
+/**
+ * What a suite has performed: one Journey of the model in one session, or whatever the resolver finds to do at these
+ * Touchpoints. A Touchpoint is where somebody acts. The suite says for each how to reach it and what is entered there.
+ */
+export type Selection =
+  | Readonly<{ kind: "journey"; journey: Id }>
+  | Readonly<{ kind: "touchpoints"; touchpoints: readonly Id[] }>;
+
 export type PrepareJourneyRequest = Readonly<{
   source: string;
-  select: Id;
+  select: Selection;
   /** Creates what chooses the way, once the model is loaded. */
   createResolver: (model: unknown) => unknown;
   checks: readonly BoundCheck[];
@@ -77,16 +85,22 @@ export type BoundJourney = Readonly<{
   materialise(session: Session): Promise<MaterialiseOutcome>;
 }>;
 
-/** What the model alone determines of a journey, whatever client it is later performed with. */
+/** What the model alone determines of a journey in one session, whatever is later entered in it. */
 export type PreparedJourney = Readonly<{
   caseId?: string;
+  /** Where it is performed, if the suite selects Touchpoints. */
+  touchpoint?: Id;
   entry: Id;
   /** Out-of-band target tracking needed during live execution. */
   trackTargets?: TargetTracking;
-  /** Refuses values that the model cannot enter. `transitionValues` say what the client enters, by transition. */
+  /** Refuses values that the model cannot enter. `transitionValues` say what is entered, by transition. */
   bind(transitionValues: Readonly<Record<Id, TransitionValue>>): BoundJourney;
 }>;
 
+/** Performed in this order, each only if the one before it succeeded. */
+export type PreparedSequence = readonly PreparedJourney[];
+
 export interface ModelBinding {
-  prepare(request: PrepareJourneyRequest): readonly PreparedJourney[];
+  /** Independent of each other, such as the cases of a journey. */
+  prepare(request: PrepareJourneyRequest): readonly PreparedSequence[];
 }

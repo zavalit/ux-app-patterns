@@ -1,5 +1,11 @@
 // Shares between accounts of different applications, by the sharing interface of Nextcloud.
-import { requestAs, type Access } from "./access.ts";
+import {
+  requestAs,
+  where,
+  type Access,
+  type Account,
+  type Federation,
+} from "./access.ts";
 import { baseAddress } from "./applications.ts";
 import { jsonOf, send, statusOf } from "./http.ts";
 import { mappingOf, textOf } from "./settings.ts";
@@ -35,8 +41,11 @@ function idOf(what: string, value: unknown): string {
   return id;
 }
 
-/** Under which address the application shares. It need not be the one it is reached by here. */
-export async function federationAddress({ url }: Access): Promise<string> {
+/** How others share with the account `user` at `url`. Empty if the application takes no part in sharing. */
+export async function federationAt(
+  url: string,
+  user: string,
+): Promise<Partial<Federation>> {
   const response = await send(new URL("ocm-provider/", url));
   if (!response.ok)
     throw new Error(`${response.url} answers ${await statusOf(response)}`);
@@ -44,13 +53,27 @@ export async function federationAddress({ url }: Access): Promise<string> {
     `What ${url} says about sharing`,
     await jsonOf(response),
   );
-  if (enabled !== true) throw new Error(`${url} does not take part in sharing`);
+  if (enabled !== true) return {};
   const what = `The endPoint of ${url}`;
   const address = textOf(what, endPoint).replace(
     /(?:\/index\.php)?\/ocm\/?$/,
     "",
   );
-  return baseAddress(what, address).replace(/\/$/, "");
+  const federationAddress = baseAddress(what, address).replace(/\/$/, "");
+  return {
+    federationAddress,
+    federatedId: `${user}@${federationAddress.replace(/^https:\/\//, "")}`,
+  };
+}
+
+/** Throws if the application of the account takes no part in sharing. */
+export function federationOf(account: Account): Federation {
+  const { federationAddress, federatedId } = account;
+  if (federationAddress === undefined || federatedId === undefined)
+    throw new Error(
+      `${where(account)} cannot share, because its application takes no part in it`,
+    );
+  return { federationAddress, federatedId };
 }
 
 const federated = "6";

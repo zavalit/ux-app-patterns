@@ -1,13 +1,13 @@
 {
-  "$id": "mesh/run/v1",
+  "$id": "mesh/run/v2",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$ref": "#/definitions/PersistedRunIdentity",
   "definitions": {
     "PersistedRunIdentity": {
       "type": "object",
       "properties": {
-        "contract": { "type": "string", "const": "mesh/run/v1" },
-        "version": { "type": "number", "const": 1 },
+        "contract": { "type": "string", "const": "mesh/run/v2" },
+        "version": { "type": "number", "const": 2 },
         "suiteExecution": { "$ref": "#/definitions/SuiteExecutionId" },
         "scope": { "$ref": "#/definitions/ExecutionScopeId" },
         "phase": { "$ref": "#/definitions/ExecutionPhase" },
@@ -18,6 +18,10 @@
             "runId": { "$ref": "#/definitions/RunId" },
             "test": { "type": "string" },
             "journey": { "type": "string" },
+            "touchpoint": {
+              "$ref": "#/definitions/Id",
+              "description": "Where it is performed, if the journey names its Touchpoints."
+            },
             "caseId": { "type": "string" },
             "executor": { "type": "string" },
             "inputMode": { "$ref": "#/definitions/Id" },

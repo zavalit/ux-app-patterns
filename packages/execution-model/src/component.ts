@@ -1,6 +1,6 @@
 // How an implementation becomes available to a suite. What it then does is stated by the capability it creates.
 import type { Contract, Id } from "./core.ts";
-import type { ModelBinding } from "./binding.ts";
+import type { ModelBinding, Selection } from "./binding.ts";
 import type {
   CanonicalMaterialiser,
   Client,
@@ -60,7 +60,7 @@ export type ModelComponent<M = unknown> = Component<
 export type ResolverCreateInput<M = unknown> = Readonly<{
   model: M;
   options: Settings;
-  select: Id;
+  select: Selection;
 }>;
 
 export type ResolverComponent<M = unknown> = Component<

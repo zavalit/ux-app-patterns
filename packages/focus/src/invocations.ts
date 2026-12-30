@@ -7,6 +7,7 @@ import {
   collectionPresence,
   conditionOf,
   defineUjgResolver,
+  selectedJourney,
   describeVertex,
   exitTransitionsOf,
   frameKey,
@@ -271,5 +272,8 @@ export default defineUjgResolver(({ model, options, select }) => {
     throw new Error(
       `Resolver focus/invocations: unknown options ${unknown.join(", ")}`,
     );
-  return { kind: "cases", cases: discoverInvocationCases(model, select) };
+  return {
+    kind: "cases",
+    cases: discoverInvocationCases(model, selectedJourney(select)),
+  };
 });

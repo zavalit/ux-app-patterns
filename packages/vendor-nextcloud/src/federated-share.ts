@@ -6,7 +6,7 @@ import type {
   PreparationComponent,
   Settings,
 } from "@ux-app-patterns/execution-model";
-import { accessOf, where, type Access } from "./access.ts";
+import { accountOf, where, type Account } from "./access.ts";
 import { ownedFileOf, type OwnedFile } from "./file.ts";
 import { change, errorsOf, hold } from "./held.ts";
 import { publish } from "./publish.ts";
@@ -14,7 +14,7 @@ import { refuseUnknown } from "./settings.ts";
 import {
   createShare,
   deleteShare,
-  federationAddress,
+  federationOf,
   permissionValues,
   receivedShares,
   type Permission,
@@ -32,7 +32,8 @@ type Requirements = Readonly<{
 /** Everything that is known before the share exists. */
 type Plan = Readonly<{
   file: OwnedFile;
-  recipient: Access;
+  recipient: Account;
+  recipientId: string;
   /** The addresses that both applications share under. They need not be the ones they are reached by here. */
   origin: string;
   destination: string;
@@ -60,24 +61,26 @@ function requirementsOf(options: Settings): Requirements {
   return { expectedState, permissions };
 }
 
-async function planOf(inputs: Inputs): Promise<Plan> {
+function planOf(inputs: Inputs): Plan {
   refuseUnknown("input", inputs, ["file", "recipient"]);
   const file = ownedFileOf("The input file", inputs.file);
-  const recipient = accessOf("The input recipient", inputs.recipient);
-  const [origin, destination] = await Promise.all([
-    federationAddress(file.owner),
-    federationAddress(recipient),
-  ]);
-  return { file, recipient, origin, destination };
+  const recipient = accountOf("The input recipient", inputs.recipient);
+  const { federationAddress, federatedId } = federationOf(recipient);
+  return {
+    file,
+    recipient,
+    recipientId: federatedId,
+    origin: federationOf(file.owner).federationAddress,
+    destination: federationAddress,
+  };
 }
 
 const leftover = "the share, or a trace of it at the recipient,";
 
 function share(
-  { file, recipient, destination }: Plan,
+  { file, recipientId }: Plan,
   permissions: readonly Permission[],
 ): Promise<string> {
-  const recipientId = `${recipient.user}@${destination}`;
   return change(
     `sharing ${file.name} of ${where(file.owner)} with ${recipientId}`,
     leftover,
@@ -200,7 +203,7 @@ export default {
       hold(
         {
           async make() {
-            const plan = await planOf(inputs);
+            const plan = planOf(inputs);
             return { plan, id: await share(plan, permissions) };
           },
           complete: ({ plan, id }) =>

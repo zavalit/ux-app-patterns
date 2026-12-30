@@ -6,7 +6,87 @@
 id: urn:ux-app-patterns:nextcloud-filesharing:document-scenario
 type: UJGDocument
 nodes:
-# One session from the login page to the accepted document.
+# From one Nextcloud to the other. The Journey of a subject tells the Touchpoint, and so where each Step takes place.
+- id: urn:ux-app-patterns:nextcloud-filesharing:shared-report
+  type: Scenario
+  label: Alice shares the report, and Bob at another Nextcloud accepts it
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-alice-offers
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:shared-report
+  subject: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-bob-accepts
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:shared-report
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-alice-offers
+  subject: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
+# Alice's session, from the login page to the share.
+- id: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  type: Scenario
+  label: Alice signs in and shares the report with Bob, who may only view it
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-alice-signing-in
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  subject: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:account-name-intended
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-alice-account-name-entered
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-alice-signing-in
+  subject: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:account-name-entered
+  - urn:ux-app-patterns:nextcloud-filesharing:password-intended
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-alice-password-entered
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-alice-account-name-entered
+  subject: urn:ux-app-patterns:nextcloud-filesharing:alice-sign-in
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:password-entered
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-report-owned
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-alice-password-entered
+  subject: urn:ux-app-patterns:nextcloud-filesharing:alice-files
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:report-listed
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-sharing-opened
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-report-owned
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sharing
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-recipient-found
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-sharing-opened
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sharing
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:recipient-offered
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-share-drafted
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-recipient-found
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sharing
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:editing-preselected
+  - urn:ux-app-patterns:nextcloud-filesharing:viewing-only-intended
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-viewing-only-chosen
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-share-drafted
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sharing
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:viewing-only-chosen
+# What Nextcloud saved, not what was chosen before.
+- id: urn:ux-app-patterns:nextcloud-filesharing:step-report-offered-for-viewing
+  type: Step
+  scenario: urn:ux-app-patterns:nextcloud-filesharing:offered-share
+  previous: urn:ux-app-patterns:nextcloud-filesharing:step-viewing-only-chosen
+  subject: urn:ux-app-patterns:nextcloud-filesharing:sharing
+  conditions:
+  - urn:ux-app-patterns:nextcloud-filesharing:shared-for-viewing-only
+# Bob's session, from the login page to the accepted document.
 - id: urn:ux-app-patterns:nextcloud-filesharing:accepted-share
   type: Scenario
   label: Bob signs in, accepts the shared report and has it among his files

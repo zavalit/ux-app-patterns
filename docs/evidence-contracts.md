@@ -57,7 +57,7 @@ Nothing but this file is needed to consume Mesh evidence. `readEvidenceCollectio
 
 ## Scope availability
 
-`scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. It contains no journey-specific information. That is in `run.json` (`mesh/run/v1`: phase, test, journey, case, executor, input mode and declared checks), published when the scope is planned, so it is also there for scopes that were skipped or never reached.
+`scope.json` (`mesh/evidence-scope/v1`) holds the scope identity, its execution and its `availability`. It contains no journey-specific information. That is in `run.json` (`mesh/run/v2`: phase, test, journey, Touchpoint, case, executor, input mode and declared checks), published when the scope is planned, so it is also there for scopes that were skipped or never reached.
 
 The scope of a preparation has `preparation.json` (`mesh/preparation/v1`: its id and the component it uses) instead. It has neither a run nor a phase. Its work lasts until the preparation has released what it provided, so it encloses the scopes of everything that depends on it.
 
@@ -67,11 +67,13 @@ The scope of a preparation has `preparation.json` (`mesh/preparation/v1`: its id
 | `in-progress`  | Its work started and has not ended, or the process died.                                                                                       |
 | `complete`     | Its work returned, its producers have stopped, and its outcome and every scope record change were written.                                     |
 | `interrupted`  | The work of a run ended unexpectedly, or the outcome or a scope record change could not be written.                                            |
-| `skipped`      | Its work was not going to run, such as a replay without a written document.                                                                    |
+| `skipped`      | Its work was not going to run: a replay without a written document, or a run whose predecessor did not succeed.                                |
 
 `complete` is about evidence, not about success: a failed journey with a published outcome is `complete`, and so is a preparation that provided nothing or threw. After one that threw, nothing says whether it released everything or finished its own data products. If a preparation provided nothing, the runs have no scopes. It also does not promise an optional native artifact. If a producer could not publish one, the scope has no such product, the outcome names the failure in `lifecycleErrors`, and a leftover file shows up as unpublished.
 
 ## Contracts
+
+The four contracts with version 2 name the Touchpoint of a run, if its journey has several. `readPersistedOutcome` does not decode version 1 any more. Its schema still lies next to such data.
 
 Schemas are generated from their TypeScript types by `pnpm schemas:generate`, verified by `pnpm schemas:check`, and enforced with `ajv` before publication and on read.
 
@@ -79,11 +81,11 @@ Schemas are generated from their TypeScript types by `pnpm schemas:generate`, ve
 | :---------------------------- | :----------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mesh/execution/v1`           | `ExecutionRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                     | `execution.json`                                                                                                                                    |
 | `mesh/evidence-scope/v1`      | `ScopeRecord` ([contracts.ts](../packages/host/src/evidence/contracts.ts))                                         | `scope.json`                                                                                                                                        |
-| `mesh/run/v1`                 | `PersistedRunIdentity` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts))                                  | `run.json`: what the scope is for.                                                                                                                  |
+| `mesh/run/v2`                 | `PersistedRunIdentity` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts))                                  | `run.json`: what the scope is for.                                                                                                                  |
 | `mesh/data-format/v1`         | `DataFormat` ([executor.ts](../packages/execution-model/src/executor.ts))                                          | `*.format.json`                                                                                                                                     |
-| `mesh/execution-outcome/v1`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` | Live outcome: steps, `failedStep`, `error`, `session` state, `lifecycleErrors`, run identity.                                                       |
-| `mesh/materialise-outcome/v1` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` | Materialisation outcome, with the `write` result of the reusable document when the materialisation completed.                                       |
-| `mesh/replay-outcome/v1`      | `PersistedReplayOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialisationOutcome`  | Replay outcome, with the `materialisationPath` it replayed.                                                                                         |
+| `mesh/execution-outcome/v2`   | `PersistedLiveExecutionOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `ExecutionOutcome` | Live outcome: steps, `failedStep`, `error`, `session` state, `lifecycleErrors`, run identity.                                                       |
+| `mesh/materialise-outcome/v2` | `PersistedMaterialiseOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialiseOutcome` | Materialisation outcome, with the `write` result of the reusable document when the materialisation completed.                                       |
+| `mesh/replay-outcome/v2`      | `PersistedReplayOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `MaterialisationOutcome`  | Replay outcome, with the `materialisationPath` it replayed.                                                                                         |
 | `mesh/preparation/v1`         | `PersistedPreparationIdentity` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts))                          | `preparation.json`: which preparation the scope is for.                                                                                             |
 | `mesh/preparation-outcome/v1` | `PersistedPreparationOutcome` ([outcomes.ts](../packages/host/src/evidence/outcomes.ts)) over `PreparationOutcome` | `not-provided` with its error, `provided` with its release errors, or `unexpected` with the error it threw. Says nothing about what depended on it. |
 

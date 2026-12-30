@@ -1,7 +1,8 @@
 // Resolves a UJG Scenario from its own declarations. Exported as a normal resolver component.
 // The Steps say what is experienced, in which order and under which Conditions. The Graph says how to get from one to
 // the next: by the one transition that leads there. Nothing here names a transition.
-import { defineUjgResolver } from "./binding.ts";
+// Where a Step takes place, its subject says: by the Journey that declares it, and the Touchpoint of that Journey.
+import { defineUjgResolver, type ResolverAtTouchpoint } from "./binding.ts";
 import {
   applyStructural,
   experiencedAt,
@@ -13,6 +14,7 @@ import {
   type Stay,
 } from "./frame.ts";
 import {
+  assertNever,
   classifyCondition,
   conditionOf,
   enters,
@@ -20,8 +22,10 @@ import {
   memberStatesOf,
   nodeOf,
   nodesOf,
+  placeOf,
   type Id,
   type Model,
+  type Node,
 } from "./model.ts";
 import type { Intent, Resolver, Situation } from "./resolve.ts";
 
@@ -39,14 +43,14 @@ type Experience = Readonly<{
 }>;
 
 /** The Steps of `scenario` in the order of their `previous` references. */
-function orderedStepsOf(model: Model, scenario: Id) {
+function orderedStepsOf(model: Model, scenario: Id): readonly Node<"Step">[] {
   nodeOf(model, scenario, "Scenario");
   const steps = nodesOf(model, "Step").filter(
     (step) => step.scenario === scenario,
   );
   const after = (previous?: Id) =>
     steps.filter((step) => step.previous === previous);
-  const ordered: typeof steps = [];
+  const ordered: Node<"Step">[] = [];
   for (
     let next = after();
     next.length && ordered.length < steps.length;
@@ -65,12 +69,53 @@ function orderedStepsOf(model: Model, scenario: Id) {
   return ordered;
 }
 
+/** The same, where a Step that refers to a Scenario is replaced by the Steps of that Scenario. */
+function allStepsOf(
+  model: Model,
+  scenario: Id,
+  within: readonly Id[] = [],
+): readonly Node<"Step">[] {
+  if (within.includes(scenario))
+    throw new Error(`${scenario} refers to itself, directly or through others`);
+  return orderedStepsOf(model, scenario).flatMap((step) => {
+    if (isComposite(model, step.subject)) return [step];
+    if (step.conditions?.length)
+      throw new Error(
+        `Unsupported: ${step.id} has Conditions, and refers to another Scenario`,
+      );
+    return allStepsOf(model, step.subject, [...within, scenario]);
+  });
+}
+
+/** What is experienced at one Touchpoint before another one follows. */
+type Part = Readonly<{
+  touchpoint: Id;
+  /** Where the first Step is experienced. */
+  journey: Id;
+  steps: readonly Node<"Step">[];
+}>;
+
+const partsOf = (model: Model, scenario: Id): readonly Part[] =>
+  allStepsOf(model, scenario).reduce<readonly Part[]>((parts, step) => {
+    const { touchpoint, journey } = placeOf(model, step.subject);
+    const last = parts.at(-1);
+    if (last?.touchpoint === touchpoint)
+      return [...parts.slice(0, -1), { ...last, steps: [...last.steps, step] }];
+    if (parts.some((part) => part.touchpoint === touchpoint))
+      throw new Error(
+        `Unsupported: ${step.id} comes back to ${touchpoint}, where the session has ended`,
+      );
+    return [...parts, { touchpoint, journey, steps: [step] }];
+  }, []);
+
 function experienceOf(
   model: Model,
-  { id, subject, conditions = [] }: ReturnType<typeof orderedStepsOf>[number],
+  { id, subject, conditions = [] }: Node<"Step">,
 ): Experience {
   if (!isComposite(model, subject))
-    throw new Error(`Unsupported: ${id} refers to another Scenario`);
+    throw new Error(
+      `Unsupported: ${id} refers to another Scenario, but the suite selects one Journey instead of Touchpoints`,
+    );
   const collections = new Set<Id>();
   const atMember: Id[] = [];
   const atSubject: Id[] = [];
@@ -155,10 +200,12 @@ function waysTo(
   });
 }
 
-export function scenarioResolver(model: Model, scenario: Id): Resolver {
-  const experiences = orderedStepsOf(model, scenario).map((step) =>
-    experienceOf(model, step),
-  );
+function stepsResolver(
+  model: Model,
+  steps: readonly Node<"Step">[],
+  completed: string,
+): Resolver {
+  const experiences = steps.map((step) => experienceOf(model, step));
   refuseUnassumed(experiences.at(-1)!);
   let index = 0;
   // An intent succeeds only when the Step's subject is recognized and its Conditions hold.
@@ -269,20 +316,54 @@ export function scenarioResolver(model: Model, scenario: Id): Resolver {
         pursued = true;
         return intent;
       }
-      return {
-        kind: "complete",
-        completed: `Every Step of ${scenario} is experienced`,
-      };
+      return { kind: "complete", completed };
     },
   };
 }
 
-export default defineUjgResolver(({ model, options }) => {
+/** Every Step of `scenario` in one session. */
+export const scenarioResolver = (model: Model, scenario: Id): Resolver =>
+  stepsResolver(
+    model,
+    orderedStepsOf(model, scenario),
+    `Every Step of ${scenario} is experienced`,
+  );
+
+/** The Steps of `scenario` in one session for each Touchpoint, in their order. */
+export const touchpointResolvers = (
+  model: Model,
+  scenario: Id,
+): readonly ResolverAtTouchpoint[] =>
+  partsOf(model, scenario).map(({ touchpoint, journey, steps }) => ({
+    touchpoint,
+    journey,
+    create: () =>
+      stepsResolver(
+        model,
+        steps,
+        `Every Step of ${scenario} at ${touchpoint} is experienced`,
+      ),
+  }));
+
+export default defineUjgResolver(({ model, options, select }) => {
   const { scenario, ...unknown } = options;
   const [extra] = Object.keys(unknown);
   if (extra !== undefined)
     throw new Error(`Unknown scenario resolver option ${extra}`);
   if (typeof scenario !== "string" || !scenario)
     throw new Error("scenario resolver requires a scenario option");
-  return { kind: "single", create: () => scenarioResolver(model, scenario) };
+  switch (select.kind) {
+    case "journey":
+      return {
+        kind: "single",
+        create: () => scenarioResolver(model, scenario),
+      };
+    case "touchpoints":
+      return {
+        kind: "touchpoints",
+        parts: touchpointResolvers(model, scenario),
+      };
+    default:
+      return assertNever(select, "Unexpected selection");
+  }
 });

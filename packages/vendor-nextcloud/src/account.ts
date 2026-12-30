@@ -1,5 +1,5 @@
 // An account that exists for as long as something depends on it. Its login is provided, so whatever acts as the
-// account refers to it and states neither the application nor the password again.
+// account or shares with it refers to it, and states neither the application nor the password again.
 import type {
   PreparationComponent,
   Settings,
@@ -9,12 +9,14 @@ import {
   requestAs,
   where,
   type Access,
+  type Account,
   type Login,
 } from "./access.ts";
 import { addressIn } from "./applications.ts";
 import { change, errorsOf, hold } from "./held.ts";
 import { statusOf } from "./http.ts";
 import { mappingOf, refuseUnknown, textOf } from "./settings.ts";
+import { federationAt } from "./shares.ts";
 
 type Configuration = Login &
   Readonly<{
@@ -112,7 +114,12 @@ export default {
           async make() {
             refuseUnknown("input", inputs, ["applications"]);
             const url = addressIn(inputs.applications, application);
-            const account = { url, user, password };
+            const account = {
+              url,
+              user,
+              password,
+              ...(await federationAt(url, user)),
+            };
             await create({ url, ...administrator }, account);
             return account;
           },
@@ -127,4 +134,4 @@ export default {
         use,
       );
   },
-} satisfies PreparationComponent<Access>;
+} satisfies PreparationComponent<Account>;

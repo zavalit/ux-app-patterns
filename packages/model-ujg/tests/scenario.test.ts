@@ -9,7 +9,7 @@ import {
   type Offer,
 } from "../src/frame.ts";
 import { nodeOf, type Model, type Node } from "../src/model.ts";
-import { scenarioResolver } from "../src/scenario.ts";
+import { scenarioResolver, touchpointResolvers } from "../src/scenario.ts";
 
 const step: Node<"Step"> = {
   id: "step",
@@ -455,5 +455,68 @@ test("a Step that nothing tells apart from the one before is refused", async () 
   await assert.rejects(
     pathOf(appWith([["panel"]])),
     /step-0 is not experienced where the Journey opens/,
+  );
+});
+
+test("each Step takes place at the one Touchpoint of its Journey, and one that is left is not entered again", () => {
+  /** Whose Journey is at which Touchpoints, and who acts in each Step. Every Step refers to a Scenario of its own. */
+  const placed = (
+    journeys: Readonly<Record<string, readonly string[]>>,
+    ...order: readonly string[]
+  ): Model => {
+    const ids = Object.keys(journeys);
+    const touchpoints = new Set(Object.values(journeys).flat());
+    const nodes: readonly Node[] = [
+      { id: "all", type: "Scenario" },
+      ...order.flatMap((who, at): Node[] => [
+        {
+          id: `all-${at}`,
+          type: "Step",
+          scenario: "all",
+          subject: `part-${at}`,
+          ...(at && { previous: `all-${at - 1}` }),
+        },
+        { id: `part-${at}`, type: "Scenario" },
+        {
+          id: `step-${at}`,
+          type: "Step",
+          scenario: `part-${at}`,
+          subject: `${who}-page`,
+        },
+      ]),
+      ...ids.flatMap((who): Node[] => [
+        { id: who, type: "Journey", states: [`${who}-page`] },
+        { id: `${who}-page`, type: "CompositeState", subjourneys: [] },
+      ]),
+      ...[...touchpoints].map((id): Node => ({
+        id,
+        type: "Touchpoint",
+        journeys: ids.filter((who) => journeys[who]!.includes(id)),
+      })),
+    ];
+    return { nodes: new Map(nodes.map((node) => [node.id, node])) };
+  };
+  const apart = { alice: ["here"], bob: ["there"] };
+  const places = (model: Model) =>
+    touchpointResolvers(model, "all").map(({ touchpoint, journey }) => [
+      touchpoint,
+      journey,
+    ]);
+
+  assert.deepEqual(places(placed(apart, "alice", "alice", "bob")), [
+    ["here", "alice"],
+    ["there", "bob"],
+  ]);
+  assert.throws(
+    () => places(placed({ ...apart, bob: [] }, "alice", "bob")),
+    /bob-page is experienced at 0 Touchpoints, exactly one is required/,
+  );
+  assert.throws(
+    () => places(placed({ ...apart, bob: ["here", "there"] }, "alice", "bob")),
+    /bob-page is experienced at 2 Touchpoints.*: here, there/,
+  );
+  assert.throws(
+    () => places(placed(apart, "alice", "bob", "alice")),
+    /Unsupported: step-2 comes back to here/,
   );
 });

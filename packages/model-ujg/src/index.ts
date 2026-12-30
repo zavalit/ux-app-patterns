@@ -1,9 +1,11 @@
 export {
   default,
   defineUjgResolver,
+  selectedJourney,
   ujgModelContract,
   type CheckProvider,
   type NamedResolverCase,
+  type ResolverAtTouchpoint,
   type UjgCheckProposal,
   type UjgResolverOutput,
 } from "./binding.ts";
@@ -50,6 +52,7 @@ export {
   journeyOfEntry,
   loadModel,
   memberStatesOf,
+  placeOf,
   scopeStatesOf,
   sourceFilesOf,
   topologyOf,
@@ -86,5 +89,5 @@ export {
   type Resolver,
   type Situation,
 } from "./resolve.ts";
-export { scenarioResolver } from "./scenario.ts";
+export { scenarioResolver, touchpointResolvers } from "./scenario.ts";
 export { traceOf } from "./trace.ts";

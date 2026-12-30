@@ -28,12 +28,12 @@ import preparationSchema from "./schemas/preparation.schema.json" with { type: "
 import runSchema from "./schemas/run.schema.json" with { type: "json" };
 import replaySchema from "./schemas/replay-outcome.schema.json" with { type: "json" };
 
-export const RUN_CONTRACT = "mesh/run/v1" as const;
+export const RUN_CONTRACT = "mesh/run/v2" as const;
 export const LIVE_EXECUTION_OUTCOME_CONTRACT =
-  "mesh/execution-outcome/v1" as const;
+  "mesh/execution-outcome/v2" as const;
 export const MATERIALISE_OUTCOME_CONTRACT =
-  "mesh/materialise-outcome/v1" as const;
-export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v1" as const;
+  "mesh/materialise-outcome/v2" as const;
+export const REPLAY_OUTCOME_CONTRACT = "mesh/replay-outcome/v2" as const;
 export const PREPARATION_CONTRACT = "mesh/preparation/v1" as const;
 export const PREPARATION_OUTCOME_CONTRACT =
   "mesh/preparation-outcome/v1" as const;
@@ -73,7 +73,7 @@ type PersistedRun = RunDescriptor & Readonly<{ runId: RunId }>;
 /** What a scope is for, published when it is planned and so known even if it never runs. */
 export type PersistedRunIdentity = Readonly<{
   contract: typeof RUN_CONTRACT;
-  version: 1;
+  version: 2;
   suiteExecution: SuiteExecutionId;
   scope: ExecutionScopeId;
   phase: ExecutionPhase;
@@ -87,7 +87,7 @@ type PersistedSession<Outcome> =
 
 type OutcomeEnvelope<Contract extends string, Outcome> = Readonly<{
   contract: Contract;
-  version: 1;
+  version: 2;
   suiteExecution: SuiteExecutionId;
   scope: ExecutionScopeId;
   run: PersistedRun;
@@ -224,16 +224,14 @@ const serializeFailed = <T extends Readonly<{ kind: "failed"; error: Error }>>(
   error: serializeError(outcome.error),
 });
 
-type RunMeta = Pick<
-  Run,
-  "id" | "test" | "journey" | "caseId" | "executor" | "inputMode" | "checks"
->;
+type RunMeta = RunDescriptor & Pick<Run, "id">;
 
 function toPersistedRun(run: RunMeta): PersistedRun {
   return {
     runId: run.id,
     test: run.test,
     journey: run.journey,
+    ...(run.touchpoint !== undefined && { touchpoint: run.touchpoint }),
     ...(run.caseId !== undefined && { caseId: run.caseId }),
     executor: run.executor,
     inputMode: run.inputMode,
@@ -246,7 +244,7 @@ export const toRunIdentity = (
   run: RunMeta,
 ): PersistedRunIdentity => ({
   contract: RUN_CONTRACT,
-  version: 1,
+  version: 2,
   suiteExecution: scope.suiteExecution,
   scope: scope.id,
   phase: scope.phase,
@@ -272,7 +270,7 @@ function toEnvelope<Contract extends string, T, S>(
         : { kind: "completed", outcome: project(attempt.session.result) };
   return {
     contract,
-    version: 1,
+    version: 2,
     suiteExecution: scope.suiteExecution,
     scope: scope.id,
     run: toPersistedRun(run),
