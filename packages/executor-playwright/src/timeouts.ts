@@ -1,6 +1,9 @@
-// How long the executor may take to read a page, as data.
+// How long the executor waits, as data. All of it in milliseconds.
 
-/** Each limits a single read, in milliseconds. How long a recognition is awaited, with as many reads as it takes, is `timeoutMs`. */
+/** How long a recognition is awaited, with as many reads as it takes, unless the option `timeoutMs` states it. */
+export const defaultTimeoutMs = 5000;
+
+/** Each limits a single read. */
 export type ReadTimeouts = Readonly<{
   /** All objects of one frame, before and after input is sent. Beyond it, a failed attempt counts as uncertain. */
   page: number;
@@ -17,17 +20,23 @@ export const defaultReadTimeouts: ReadTimeouts = {
   description: 500,
 };
 
+function millisecondsOf(option: string, value: unknown): number {
+  // To Playwright, 0 means no limit at all.
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0)
+    throw new Error(`${option} must be a whole number of milliseconds above 0`);
+  return value;
+}
+
+export const timeoutOf = (stated: unknown = defaultTimeoutMs): number =>
+  millisecondsOf("timeoutMs", stated);
+
 export function readTimeoutsOf(stated: unknown = {}): ReadTimeouts {
   if (typeof stated !== "object" || stated === null || Array.isArray(stated))
     throw new Error("readTimeoutsMs must be a mapping");
   for (const [name, value] of Object.entries(stated)) {
     if (!Object.hasOwn(defaultReadTimeouts, name))
       throw new Error(`Unknown readTimeoutsMs ${name}`);
-    // To Playwright, 0 means no limit at all.
-    if (!Number.isInteger(value) || value <= 0)
-      throw new Error(
-        `readTimeoutsMs.${name} must be a whole number of milliseconds above 0`,
-      );
+    millisecondsOf(`readTimeoutsMs.${name}`, value);
   }
   return { ...defaultReadTimeouts, ...stated };
 }

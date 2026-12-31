@@ -13,7 +13,12 @@ import executorComponent, {
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
 import { canonicalKey, isInterrupted, readSnapshot } from "../src/locators.ts";
 import { defaultPlaywrightStrategy } from "../src/strategy.ts";
-import { defaultReadTimeouts, readTimeoutsOf } from "../src/timeouts.ts";
+import {
+  defaultReadTimeouts,
+  defaultTimeoutMs,
+  readTimeoutsOf,
+  timeoutOf,
+} from "../src/timeouts.ts";
 
 const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
 
@@ -210,8 +215,6 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
       executorComponent.create({
         inputMode: "voice",
         options: {},
-        client,
-        checks: [],
       }),
     /Unsupported Playwright inputMode/,
   );
@@ -220,8 +223,6 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
       executorComponent.create({
         inputMode: "default",
         options: { trace: "yes" },
-        client,
-        checks: [],
       }),
     /trace must be a boolean/,
   );
@@ -233,6 +234,8 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
     [{ locale: "german_DE" }, /Unknown locale german_DE/],
     [{ locale: 1 }, /locale must be a text/],
     [{ timezone: "Berlin" }, /Unknown timezone Berlin/],
+    [{ timeoutMs: "5s" }, /timeoutMs must be a whole number/],
+    [{ timeoutMs: 0 }, /timeoutMs must be a whole number/],
     [{ readTimeoutsMs: 500 }, /readTimeoutsMs must be a mapping/],
     [{ readTimeoutsMs: { pages: 500 } }, /Unknown readTimeoutsMs pages/],
     [{ readTimeoutsMs: { page: 0 } }, /readTimeoutsMs.page must be a whole/],
@@ -243,8 +246,6 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
         executorComponent.create({
           inputMode: "default",
           options,
-          client,
-          checks: [],
         }),
       reason,
     );
@@ -279,7 +280,9 @@ test("a suite can state everything about the browser, and only a phone has defau
   });
 });
 
-test("a suite can state each read timeout by itself", () => {
+test("a suite can state each timeout by itself", () => {
+  assert.equal(timeoutOf(undefined), defaultTimeoutMs);
+  assert.equal(timeoutOf(30000), 30000);
   assert.deepEqual(readTimeoutsOf(undefined), defaultReadTimeouts);
   assert.deepEqual(readTimeoutsOf({ match: 3000 }), {
     ...defaultReadTimeouts,

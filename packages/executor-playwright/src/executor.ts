@@ -46,7 +46,9 @@ import { PlaywrightRecognition } from "./recognition.ts";
 import { defaultPlaywrightStrategy } from "./strategy.ts";
 import {
   defaultReadTimeouts,
+  defaultTimeoutMs,
   readTimeoutsOf,
+  timeoutOf,
   type ReadTimeouts,
 } from "./timeouts.ts";
 
@@ -119,7 +121,7 @@ export const playwrightExecutor = (
   {
     inputMode = "default",
     headless = true,
-    timeoutMs = 5000,
+    timeoutMs = defaultTimeoutMs,
     readTimeoutsMs = defaultReadTimeouts,
     environment = {},
     trace = false,
@@ -317,32 +319,29 @@ export default {
   role: "executor",
   platformContract: playwrightContract,
   supportedInputModes: supportedPlaywrightInputModes,
-  create({ inputMode, options, client, checks }) {
+  create({ inputMode, options }) {
     const headless = options.headless !== false;
     const environment = environmentOf(options);
     const trace = options.trace;
     if (trace !== undefined && typeof trace !== "boolean")
       throw new Error("trace must be a boolean");
-    const timeoutMs =
-      typeof options.timeoutMs === "number" ? options.timeoutMs : 5000;
-    const observers = Object.fromEntries(
-      checks.map(({ id, checkKind, observer }) => [
-        id,
-        { checkKind, observer: observer as PlaywrightObserver },
-      ]),
-    );
-    return playwrightExecutor(
-      {
-        inputMode: driverFor(inputMode).id as PlaywrightInputMode,
-        headless,
-        timeoutMs,
-        readTimeoutsMs: readTimeoutsOf(options.readTimeoutsMs),
-        environment,
-        ...(trace ? { trace } : {}),
-        observers,
-      },
-      client,
-    );
+    const settings: PlaywrightOptions = {
+      inputMode: driverFor(inputMode).id as PlaywrightInputMode,
+      headless,
+      timeoutMs: timeoutOf(options.timeoutMs),
+      readTimeoutsMs: readTimeoutsOf(options.readTimeoutsMs),
+      environment,
+      ...(trace ? { trace } : {}),
+    };
+    return ({ client, checks }) => {
+      const observers = Object.fromEntries(
+        checks.map(({ id, checkKind, observer }) => [
+          id,
+          { checkKind, observer: observer as PlaywrightObserver },
+        ]),
+      );
+      return playwrightExecutor({ ...settings, observers }, client);
+    };
   },
   defaultStrategy: (inputMode) =>
     defaultPlaywrightStrategy(driverFor(inputMode).id),

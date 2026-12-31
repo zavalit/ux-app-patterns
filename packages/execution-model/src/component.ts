@@ -120,14 +120,18 @@ export type BoundExecutorCheck = Readonly<{
 export type ExecutorCreateInput = Readonly<{
   inputMode: Id;
   options: Settings;
-  client: Client;
-  checks: readonly BoundExecutorCheck[];
 }>;
 
+/**
+ * `create` validates the options before anything is prepared, also if no journey uses the executor. What it returns
+ * connects an executor to the client and the checks of each run, once they exist.
+ */
 export type ExecutorComponent<P = unknown> = Component<
   "executor",
   ExecutorCreateInput,
-  Executor<ReadOf<P>, RecoveryOf<P>>
+  (
+    run: Readonly<{ client: Client; checks: readonly BoundExecutorCheck[] }>,
+  ) => Executor<ReadOf<P>, RecoveryOf<P>>
 > &
   Readonly<{
     platformContract: Contract<P>;

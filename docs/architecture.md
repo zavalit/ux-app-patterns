@@ -156,9 +156,12 @@ There is no registry and no list of known components.
 - The place in the suite determines the required role. `prepare` takes
   two: `preparation` and `artifact-verifier`. The host verifies role and compatibility before any session opens, and
   refuses a component that does not state what it is compatible with.
-- The model binding is created once per suite, an executor once per
-  run, and so is a client that has inputs. Everything else is created
-  per journey.
+- The model binding is created once per suite, and a client that has
+  inputs once per run. An executor component and its observers are
+  created once per entry in `executors`, whether a journey uses it or
+  not, so their options are validated before anything is prepared. Each
+  run connects an executor of its own to its client and the checks of
+  its journey. Everything else is created per journey.
 - A preparation and a client may declare inputs, each referring to an
   earlier preparation. A client without inputs is created when the
   suite is loaded, one with inputs once they are provided.
@@ -441,6 +444,7 @@ Validate applicable:
 
 - Model contracts.
 - Platform contracts.
+- Options of every executor and its observers, used or not.
 - Prepared context contracts.
 - Observer input-mode requirements.
 - Check identifiers and observer bindings.
