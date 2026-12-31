@@ -1,0 +1,54 @@
+# A frontend that is tested at its own https addresses, although it is only served on this machine.
+kind: suite
+
+model:
+  use: "@ux-app-patterns/model-ujg"
+
+prepare:
+  # Provides the address of the library and the proxy that answers there.
+  - id: library
+    use: ./prepare/origin.ts
+
+tests:
+  # The loan can be extended once. So the second journey is only possible if it does not see what the first one did.
+  extended-loan:
+    journeys:
+      - id: desk
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:original-address:borrow
+        executor: desk
+        client: &library
+          use: "@ux-app-patterns/executor-playwright/url"
+          inputs:
+            application: { from: library }
+        resolver: &extended-loan
+          use: "@ux-app-patterns/model-ujg/scenario"
+          options:
+            scenario: urn:ux-app-patterns:original-address:extended-loan
+      - id: phone
+        source: ./model/model.yamlld
+        select: urn:ux-app-patterns:original-address:borrow
+        executor: phone
+        client: *library
+        resolver: *extended-loan
+
+executors:
+  desk:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: default
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      viewport: { width: 1120, height: 861 }
+      # The page shows the day on which the loan ends in the language and the time zone of the reader.
+      locale: en-GB
+      timezone: Europe/London
+  phone:
+    use: "@ux-app-patterns/executor-playwright"
+    inputMode: touch
+    options:
+      headless: ${HEADLESS:-true}
+      trace: ${TRACE:-false}
+      phone: portrait
+      locale: en-GB
+      timezone: Europe/London

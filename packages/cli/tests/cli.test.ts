@@ -49,11 +49,14 @@ type StubNames = Partial<
   Record<"model" | "resolver" | "executor" | "client", string>
 >;
 
-/** What a suite prepares, what its client has besides `use`, and what is entered. Written as JSON, which is YAML too. */
+/** What a suite prepares, what its client has besides `use`, what is entered, and what its executors have besides `use` and `inputMode`. A journey uses only `web`. Written as JSON, which is YAML too. */
 type StubPreparation = Readonly<{
   prepare?: readonly Readonly<Record<string, unknown>>[];
   clientSettings?: Readonly<Record<string, unknown>>;
   transitionValues?: Readonly<Record<string, unknown>>;
+  executorSettings?: Readonly<
+    Record<string, Readonly<Record<string, unknown>>>
+  >;
 }>;
 
 function stubSuiteFile({
@@ -64,7 +67,14 @@ function stubSuiteFile({
   prepare = [],
   clientSettings = {},
   transitionValues = {},
+  executorSettings = {},
 }: StubNames & StubPreparation = {}): string {
+  const executors = Object.entries({ web: {}, ...executorSettings }).map(
+    ([name, settings]) => [
+      name,
+      { use: executor, inputMode: "default", ...settings },
+    ],
+  );
   return `
 kind: suite
 prepare: ${JSON.stringify(prepare)}
@@ -79,10 +89,7 @@ tests:
         client: ${JSON.stringify({ use: client, ...clientSettings })}
         transitionValues: ${JSON.stringify(transitionValues)}
         resolver: { use: ${JSON.stringify(resolver)} }
-executors:
-  web:
-    use: ${JSON.stringify(executor)}
-    inputMode: default
+executors: ${JSON.stringify(Object.fromEntries(executors))}
 `;
 }
 
@@ -977,7 +984,12 @@ test("a suite is refused when a name leads to no module, to no component, to one
 /** Runs a stub suite with `prepare`, and says what happened in which order, what was printed and what was published. */
 async function runPrepared(
   directory: string,
-  { prepare = [], clientSettings = {}, transitionValues = {} }: StubPreparation,
+  {
+    prepare = [],
+    clientSettings = {},
+    transitionValues = {},
+    executorSettings = {},
+  }: StubPreparation,
   args: readonly string[] = [],
 ) {
   const log = join(directory, "log.txt");
@@ -998,6 +1010,7 @@ async function runPrepared(
       }),
       clientSettings: { options: { log }, ...clientSettings },
       transitionValues,
+      executorSettings,
     }),
   );
   const printed: string[] = [];
@@ -1299,7 +1312,7 @@ test("a preparation answers only for itself, not for one that follows or for the
   }
 });
 
-test("nothing is prepared to list the runs, or when a reference leads nowhere", async () => {
+test("nothing is prepared to list the runs, or when a reference leads nowhere or an executor refuses its options", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cli-"));
   const refusals: readonly (readonly [StubPreparation, RegExp])[] = [
     [
@@ -1333,6 +1346,30 @@ test("nothing is prepared to list the runs, or when a reference leads nowhere", 
     ],
     [{ prepare: [{ id: "a" }, { id: "A" }] }, /Duplicate preparation A/],
     [{ prepare: [{ id: "../a" }] }, /Preparation id \.\.\/a may only contain/],
+    ...[
+      { web: { options: { refuses: "no such option" } } },
+      { unused: { options: { refuses: "no such option" } } },
+      {
+        unused: {
+          checks: {
+            c: {
+              observer: stub("observer"),
+              options: { refuses: "no such option" },
+            },
+          },
+        },
+      },
+    ].map(
+      (executorSettings) =>
+        [
+          {
+            prepare: [{ id: "application" }],
+            clientSettings: { inputs: application },
+            executorSettings,
+          },
+          /^no such option$/,
+        ] as const,
+    ),
   ];
   try {
     const { error, printed, events, executionDir } = await runPrepared(

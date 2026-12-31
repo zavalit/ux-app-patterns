@@ -7,6 +7,7 @@ import type {
   ArtifactDirectory,
   ArtifactVerifier,
   ArtifactVerifierComponent,
+  BoundExecutorCheck,
   CanonicalMaterialiser,
   CanonicalMaterialiserComponent,
   CheckProviderComponent,
@@ -249,12 +250,13 @@ type Place = Readonly<{
   values: ConfiguredValues;
 }>;
 
-/** Loaded and checked. The observers are created for each journey, the executor for each run. */
-type ConfiguredExecutor = Loaded<ExecutorComponent> &
-  Readonly<{
-    inputMode: Id;
-    observers: Readonly<Record<string, Loaded<ObserverComponent>>>;
-  }>;
+/** Loaded and checked with all its options, whether a journey uses it or not. Each run connects an executor of its own. */
+type ConfiguredExecutor = Readonly<{
+  component: ExecutorComponent;
+  inputMode: Id;
+  observers: Readonly<Record<string, BoundExecutorCheck>>;
+  connect: ReturnType<ExecutorComponent["create"]>;
+}>;
 
 /** @minLength 1 */
 export type SuiteExecutionId = string;
@@ -459,7 +461,7 @@ async function configureExecutor(
       `Executor ${name}: unsupported inputMode ${inputMode}; supported: ${supportedInputModes.join(", ")}`,
     );
 
-  const observers: Record<string, Loaded<ObserverComponent>> = {};
+  const observers: Record<string, BoundExecutorCheck> = {};
   if (section.has("checks")) {
     for (const [checkId, checkSection] of section
       .section("checks")
@@ -467,24 +469,32 @@ async function configureExecutor(
       const use = checkSection.text("observer");
       const options = checkSection.section("options").remaining();
       checkSection.end();
-      const observer = await loadComponent<ObserverComponent>(
+      const { component } = await loadComponent<ObserverComponent>(
         suiteFile,
         { use, options },
         "observer",
       );
       const what = `Executor ${name}.checks.${checkId}: observer ${use}`;
-      requireContract(
-        what,
-        observer.component.platformContract,
-        platformContract,
-      );
-      requireInputMode(what, observer.component.requiredInputModes, inputMode);
-      requireStated(what, "checkKind", observer.component.checkKind);
-      observers[checkId] = observer;
+      requireContract(what, component.platformContract, platformContract);
+      requireInputMode(what, component.requiredInputModes, inputMode);
+      requireStated(what, "checkKind", component.checkKind);
+      observers[checkId] = {
+        id: checkId,
+        checkKind: component.checkKind,
+        observer: component.create(options),
+      };
     }
   }
   section.end();
-  return { ...executor, inputMode, observers };
+  return {
+    component: executor.component,
+    inputMode,
+    observers,
+    connect: executor.component.create({
+      inputMode,
+      options: executor.options,
+    }),
+  };
 }
 
 async function configureClient(
@@ -807,7 +817,7 @@ export async function loadSuite(
       const checks: Readonly<{
         id: string;
         provider: Loaded<CheckProviderComponent>;
-        observer: Loaded<ObserverComponent>;
+        observer: BoundExecutorCheck;
       }>[] = [];
       if (journeySection.has("checks")) {
         const seenCheckIds = new Set<string>();
@@ -839,23 +849,15 @@ export async function loadSuite(
             throw new Error(
               `Journey ${journeyId} declares check ${id}, but executor ${executorName} binds no observer for it`,
             );
-          if (observer.component.checkKind !== provider.component.checkKind)
+          if (observer.checkKind !== provider.component.checkKind)
             throw new Error(
-              `${what} kind ${provider.component.checkKind} does not match observer kind ${observer.component.checkKind}`,
+              `${what} kind ${provider.component.checkKind} does not match observer kind ${observer.checkKind}`,
             );
           checks.push({ id, provider, observer });
         }
       }
 
       journeySection.end();
-
-      const boundChecks = checks.map(
-        ({ id, observer: { component, options } }) => ({
-          id,
-          checkKind: component.checkKind,
-          observer: component.create(options),
-        }),
-      );
 
       const strategy =
         canonical.length || fallback
@@ -936,11 +938,9 @@ export async function loadSuite(
           ...(after !== undefined && { after }),
         };
         const bind = (provided: Provided): Run => {
-          const executor = configuredExecutor.component.create({
-            inputMode: configuredExecutor.inputMode,
-            options: configuredExecutor.options,
+          const executor = configuredExecutor.connect({
             client: clientOf(client, provided),
-            checks: boundChecks,
+            checks: checks.map(({ observer }) => observer),
           });
           const bound = item.bind(enteredFrom(values, provided));
           const verifiers = verifiersFrom(preparations, provided, artifacts);

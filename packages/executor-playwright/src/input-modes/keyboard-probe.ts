@@ -9,10 +9,11 @@ export function createKeyboardProbe(
   page: Page,
   focusedKey: () => Promise<string | undefined>,
   timeoutMs: number,
+  pageReadTimeoutMs: number,
 ): KeyboardProbe {
   return {
     explore: async ({ fromKey, routes }): Promise<MoveProbeResult> =>
-      withObservation(page, async ({ send, observed }) => {
+      withObservation(page, pageReadTimeoutMs, async ({ send, observed }) => {
         const deadline = Date.now() + timeoutMs;
 
         const press = (key: string): Promise<void> =>

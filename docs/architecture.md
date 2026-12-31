@@ -156,9 +156,12 @@ There is no registry and no list of known components.
 - The place in the suite determines the required role. `prepare` takes
   two: `preparation` and `artifact-verifier`. The host verifies role and compatibility before any session opens, and
   refuses a component that does not state what it is compatible with.
-- The model binding is created once per suite, an executor once per
-  run, and so is a client that has inputs. Everything else is created
-  per journey.
+- The model binding is created once per suite, and a client that has
+  inputs once per run. An executor component and its observers are
+  created once per entry in `executors`, whether a journey uses it or
+  not, so their options are validated before anything is prepared. Each
+  run connects an executor of its own to its client and the checks of
+  its journey. Everything else is created per journey.
 - A preparation and a client may declare inputs, each referring to an
   earlier preparation. A client without inputs is created when the
   suite is loaded, one with inputs once they are provided.
@@ -428,7 +431,8 @@ must execute.
 
 A journey owns transitionValues: for a transition a text, a model
 resource, or a text that a preparation provides. There is one value per
-transition and session. A client only knows addresses.
+transition and session. A client only knows how the application is
+reached: its addresses, and the proxy that answers there, if any.
 
 A scenario declares intent, not the physical input mechanism.
 
@@ -440,6 +444,7 @@ Validate applicable:
 
 - Model contracts.
 - Platform contracts.
+- Options of every executor and its observers, used or not.
 - Prepared context contracts.
 - Observer input-mode requirements.
 - Check identifiers and observer bindings.
@@ -472,6 +477,15 @@ The endpoint that a client binds to is such a capability. Mesh neither
 starts, reconfigures nor stops what serves it, and an unavailable
 endpoint is an ordinary execution failure. A suite that names a
 preparation leaves all of that to the preparation.
+
+An application can be tested at its own addresses while something else
+answers there. A preparation provides the proxy that answers, the client
+passes it on, and the executor sends the requests of the session to it.
+A proxy that answers https itself states the key that it does so with.
+The session accepts this key and no other certificate that it would
+refuse otherwise. Mesh does not know what is behind the proxy, and does
+not isolate the session: a browser can also communicate without a proxy,
+for example by WebRTC. Whoever must rule that out does so around Mesh.
 
 Distinguish:
 

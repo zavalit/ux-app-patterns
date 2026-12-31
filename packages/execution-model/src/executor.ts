@@ -253,7 +253,23 @@ export interface Executor<R = unknown, E = unknown> {
 /** Concrete input: the text itself, or a resource of the model that states it. */
 export type TransitionValue = string | Readonly<{ resource: Id }>;
 
-/** Knows where one application's entries are, and nothing about who acts there or what is entered. */
+/**
+ * A proxy that all requests of a session go to, whatever address they are for. It can answer for an application at the
+ * application's own addresses, wherever that application really runs.
+ */
+export type ClientProxy = Readonly<{
+  /** Where it listens, for example `http://127.0.0.1:8080`. */
+  server: string;
+  /**
+   * SHA-256 digest of its public key (SPKI in DER form), as base64, if it answers https itself. The session accepts this
+   * key for every address. No other certificate is accepted that would not be without it.
+   */
+  publicKey?: string;
+}>;
+
+/** Knows how one application is reached, and nothing about who acts there or what is entered. */
 export interface Client {
   urlOf(entry: Id): string;
+  /** An executor that cannot use it must not open a session: the addresses may lead to another application. */
+  readonly proxy?: ClientProxy;
 }
