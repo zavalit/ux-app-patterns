@@ -428,7 +428,8 @@ must execute.
 
 A journey owns transitionValues: for a transition a text, a model
 resource, or a text that a preparation provides. There is one value per
-transition and session. A client only knows addresses.
+transition and session. A client only knows how the application is
+reached: its addresses, and the proxy that answers there, if any.
 
 A scenario declares intent, not the physical input mechanism.
 
@@ -472,6 +473,15 @@ The endpoint that a client binds to is such a capability. Mesh neither
 starts, reconfigures nor stops what serves it, and an unavailable
 endpoint is an ordinary execution failure. A suite that names a
 preparation leaves all of that to the preparation.
+
+An application can be tested at its own addresses while something else
+answers there. A preparation provides the proxy that answers, the client
+passes it on, and the executor sends the requests of the session to it.
+A proxy that answers https itself states the key that it does so with.
+The session accepts this key and no other certificate that it would
+refuse otherwise. Mesh does not know what is behind the proxy, and does
+not isolate the session: a browser can also communicate without a proxy,
+for example by WebRTC. Whoever must rule that out does so around Mesh.
 
 Distinguish:
 

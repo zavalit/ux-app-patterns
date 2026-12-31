@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Locator } from "@ux-app-patterns/execution-model";
+import { contextOptionsOf, environmentOf } from "../src/browser.ts";
 import urlClient from "../src/client.ts";
 import executorComponent, {
   playwrightExecutor,
@@ -12,6 +13,7 @@ import executorComponent, {
 import { keyboardStepOf } from "../src/input-modes/keyboard.ts";
 import { canonicalKey, isInterrupted, readSnapshot } from "../src/locators.ts";
 import { defaultPlaywrightStrategy } from "../src/strategy.ts";
+import { defaultReadTimeouts, readTimeoutsOf } from "../src/timeouts.ts";
 
 const srcDir = fileURLToPath(new URL("../src/", import.meta.url));
 
@@ -71,6 +73,41 @@ test("the url client opens the configured or the provided address and refuses an
         { application: { url: "http://localhost:2" } },
       ),
     /not both/,
+  );
+});
+
+test("the url client passes on the proxy of an application and refuses one that it would not use as stated", () => {
+  const url = "https://www.app.example/";
+  const publicKey = `${"A".repeat(43)}=`;
+  const proxyOf = (proxy: unknown) =>
+    urlClient.create({ options: {}, inputs: { application: { url, proxy } } })
+      .proxy;
+  const server = "http://127.0.0.1:8080";
+  assert.deepEqual(proxyOf({ server }), { server });
+  assert.deepEqual(proxyOf({ server, publicKey }), { server, publicKey });
+  assert.equal(
+    "proxy" in urlClient.create({ options: { url }, inputs: {} }),
+    false,
+  );
+  for (const proxy of [null, server, [server]])
+    assert.throws(() => proxyOf(proxy), /proxy of the application must be/);
+  for (const other of [
+    undefined,
+    "127.0.0.1:8080",
+    "https://127.0.0.1:8080",
+    `${server}/path`,
+    "http://user:secret@127.0.0.1:8080",
+  ])
+    assert.throws(() => proxyOf({ server: other }), /form http:\/\/host:port/);
+  // A comma would name a second key.
+  for (const other of [null, "", "A".repeat(44), `${publicKey},${publicKey}`])
+    assert.throws(
+      () => proxyOf({ server, publicKey: other }),
+      /publicKey of the proxy must be/,
+    );
+  assert.throws(
+    () => proxyOf({ server, publickey: publicKey }),
+    /unknown properties of the proxy publickey/,
   );
 });
 
@@ -188,6 +225,29 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
       }),
     /trace must be a boolean/,
   );
+  const refused: readonly (readonly [Record<string, unknown>, RegExp])[] = [
+    [{ phone: "upright" }, /phone must be portrait or landscape/],
+    [{ viewport: { width: 1120 } }, /viewport must state width and height/],
+    [{ viewport: { width: 0, height: 861 } }, /viewport must state width/],
+    [{ deviceScaleFactor: 0 }, /deviceScaleFactor must be a number above 0/],
+    [{ locale: "german_DE" }, /Unknown locale german_DE/],
+    [{ locale: 1 }, /locale must be a text/],
+    [{ timezone: "Berlin" }, /Unknown timezone Berlin/],
+    [{ readTimeoutsMs: 500 }, /readTimeoutsMs must be a mapping/],
+    [{ readTimeoutsMs: { pages: 500 } }, /Unknown readTimeoutsMs pages/],
+    [{ readTimeoutsMs: { page: 0 } }, /readTimeoutsMs.page must be a whole/],
+  ];
+  for (const [options, reason] of refused)
+    assert.throws(
+      () =>
+        executorComponent.create({
+          inputMode: "default",
+          options,
+          client,
+          checks: [],
+        }),
+      reason,
+    );
   const traced = playwrightExecutor(
     { inputMode: "default", trace: true },
     client,
@@ -196,6 +256,35 @@ test("playwrightExecutor exposes explicit composite inputModes and rejects unkno
     traced.withSession("urn:entry", async () => "unused"),
     /Playwright tracing is enabled, but no artifacts directory was provided/,
   );
+});
+
+test("a suite can state everything about the browser, and only a phone has defaults of its own", () => {
+  const contextOf = (options: Record<string, unknown>) =>
+    contextOptionsOf(environmentOf(options));
+  assert.deepEqual(contextOf({}), {});
+  const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+  assert.deepEqual(contextOf({ phone: "landscape" }), {
+    ...phone,
+    viewport: { width: 844, height: 390 },
+  });
+  const viewport = { width: 360, height: 640 };
+  assert.deepEqual(contextOf({ phone: "portrait", viewport }), {
+    ...phone,
+    viewport,
+  });
+  const stated = { viewport, deviceScaleFactor: 3, locale: "pt-BR" };
+  assert.deepEqual(contextOf({ ...stated, timezone: "America/Bahia" }), {
+    ...stated,
+    timezoneId: "America/Bahia",
+  });
+});
+
+test("a suite can state each read timeout by itself", () => {
+  assert.deepEqual(readTimeoutsOf(undefined), defaultReadTimeouts);
+  assert.deepEqual(readTimeoutsOf({ match: 3000 }), {
+    ...defaultReadTimeouts,
+    match: 3000,
+  });
 });
 
 test("defaultPlaywrightStrategy covers default and touch directly and leaves keyboard to external strategies", async () => {

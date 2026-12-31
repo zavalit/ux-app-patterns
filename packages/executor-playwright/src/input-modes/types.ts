@@ -12,6 +12,7 @@ import { acquireUniqueElement } from "../locators.ts";
 export type DriverContext = Readonly<{
   page: Page;
   timeoutMs: number;
+  descriptionTimeoutMs: number;
   tracker: ActivationTracker;
 }>;
 

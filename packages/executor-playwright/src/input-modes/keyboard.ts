@@ -58,7 +58,8 @@ async function activeHandle(
   return element;
 }
 
-const describeFocused = (page: Page) => describeLocator(page.locator(":focus"));
+const describeFocused = ({ page, descriptionTimeoutMs }: DriverContext) =>
+  describeLocator(page.locator(":focus"), descriptionTimeoutMs);
 
 async function trackFocusedOrTarget(
   context: DriverContext,
@@ -153,11 +154,11 @@ async function performKeyboardStep(
         return {
           kind,
           detail: key,
-          ...(await describeFocused(page)),
+          ...(await describeFocused(context)),
         };
       }
       await trackFocusedOrTarget(context, stepIndex, target);
-      const at = await describeFocused(page);
+      const at = await describeFocused(context);
       await atTarget(async (handle) => {
         if (handle && focus === "at") await requireFocus(handle);
         await attempt.send("press", press);
@@ -173,7 +174,7 @@ async function performKeyboardStep(
     }
     case "type": {
       const { text } = step.params;
-      const at = await describeFocused(page);
+      const at = await describeFocused(context);
       await atTarget(async (handle) => {
         const element =
           handle ??

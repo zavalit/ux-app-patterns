@@ -26,8 +26,8 @@ type PageReading =
   | Readonly<{ kind: "ok"; url: string; document: number; objects: string }>
   | Readonly<{ kind: "unreadable"; reason: string }>;
 
-async function frameSnapshot(frame: Frame): Promise<string> {
-  const objects = await frame.locator("html").ariaSnapshot({ timeout: 2000 });
+async function frameSnapshot(frame: Frame, timeout: number): Promise<string> {
+  const objects = await frame.locator("html").ariaSnapshot({ timeout });
   const values = await frame
     .locator("[aria-valuenow],[aria-valuetext],[aria-current]")
     .evaluateAll((elements) =>
@@ -40,11 +40,16 @@ async function frameSnapshot(frame: Frame): Promise<string> {
   return `${objects}\n${JSON.stringify(values)}`;
 }
 
-async function readApplicationState(page: Page): Promise<PageReading> {
+async function readApplicationState(
+  page: Page,
+  timeout: number,
+): Promise<PageReading> {
   try {
     const document = await page.evaluate(() => performance.timeOrigin);
     const objects = (
-      await Promise.all(page.frames().map((frame) => frameSnapshot(frame)))
+      await Promise.all(
+        page.frames().map((frame) => frameSnapshot(frame, timeout)),
+      )
     ).join("\n");
     return { kind: "ok", url: page.url(), document, objects };
   } catch (error) {
@@ -71,6 +76,7 @@ function changeObserved(
 /** Runs `work` under black-box observation; returns an `observed()` query reporting `unchanged` vs `uncertain`. */
 export async function withObservation<T>(
   page: Page,
+  readTimeoutMs: number,
   work: (attempt: ObservedAttempt) => Promise<T>,
 ): Promise<T> {
   let before: PageReading | undefined;
@@ -86,7 +92,7 @@ export async function withObservation<T>(
     command: AttemptCommand,
     dispatch: () => Promise<void>,
   ) => {
-    before ??= await readApplicationState(page);
+    before ??= await readApplicationState(page, readTimeoutMs);
     if (command !== "move")
       decisive ??= `input that can take the transition was sent (${command})`;
     try {
@@ -101,7 +107,10 @@ export async function withObservation<T>(
     const reason =
       decisive ??
       (before
-        ? changeObserved(before, await readApplicationState(page))
+        ? changeObserved(
+            before,
+            await readApplicationState(page, readTimeoutMs),
+          )
         : undefined) ??
       (written
         ? `the page sent a ${written} request during the moves`
@@ -120,13 +129,14 @@ export async function withObservation<T>(
 /** Performs validated steps under AttemptOutcome observation, returning partial or complete performed actions by value. */
 export async function observeAttempt(
   page: Page,
+  readTimeoutMs: number,
   steps: readonly PhysicalStep[],
   performStep: (
     step: PhysicalStep,
     attempt: AttemptChannel,
   ) => Promise<PerformedAction>,
 ): Promise<AttemptResult> {
-  return withObservation(page, async ({ send, observed }) => {
+  return withObservation(page, readTimeoutMs, async ({ send, observed }) => {
     const performed: PerformedAction[] = [];
     try {
       for (const step of steps) {

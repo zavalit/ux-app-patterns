@@ -12,11 +12,16 @@ type StoredTarget =
   | Readonly<{ kind: "unknown"; reason: string }>;
 
 export class ActivationTracker {
+  private readonly descriptionTimeoutMs: number;
   private readonly tracking: TargetTracking;
   private readonly trackedSteps: ReadonlySet<number>;
   private readonly targets = new Map<number, StoredTarget>();
 
-  constructor(tracking: TargetTracking = { kind: "none" }) {
+  constructor(
+    descriptionTimeoutMs: number,
+    tracking: TargetTracking = { kind: "none" },
+  ) {
+    this.descriptionTimeoutMs = descriptionTimeoutMs;
     this.tracking = tracking;
     this.trackedSteps =
       tracking.kind === "steps" ? new Set(tracking.steps) : new Set();
@@ -98,7 +103,7 @@ export class ActivationTracker {
           const snapshot = await page
             .locator(selector)
             .first()
-            .ariaSnapshot({ timeout: 500 });
+            .ariaSnapshot({ timeout: this.descriptionTimeoutMs });
           return { kind: "other", matched: readSnapshot(snapshot) };
         } catch (error) {
           return {

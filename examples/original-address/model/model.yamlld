@@ -1,0 +1,159 @@
+'@context':
+- https://ujg.specs.openuji.org/ed/ns/core.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/graph.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/surface.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/l10n.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/observability.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/condition.context.jsonld
+- https://ujg.specs.openuji.org/ed/ns/scenario.context.jsonld
+id: urn:ux-app-patterns:original-address:document
+type: UJGDocument
+nodes:
+- id: urn:ux-app-patterns:original-address:borrow
+  type: Journey
+  label: Keep a borrowed book for longer
+  defaultEntry: urn:ux-app-patterns:original-address:entry-loan
+  entries:
+  - id: urn:ux-app-patterns:original-address:entry-loan
+    type: JourneyEntry
+    state: urn:ux-app-patterns:original-address:loan
+  states:
+  - id: urn:ux-app-patterns:original-address:loan
+    type: CompositeState
+    label: The loan
+    subjourneys:
+    - id: urn:ux-app-patterns:original-address:keep
+      type: Journey
+      label: Decide how long to keep the book
+      defaultEntry: urn:ux-app-patterns:original-address:entry-due
+      entries:
+      - id: urn:ux-app-patterns:original-address:entry-due
+        type: JourneyEntry
+        state: urn:ux-app-patterns:original-address:due
+      states:
+      - id: urn:ux-app-patterns:original-address:due
+        type: State
+        label: Due at first
+      - id: urn:ux-app-patterns:original-address:extended
+        type: State
+        label: Due four weeks later
+      transitions:
+      - id: urn:ux-app-patterns:original-address:extend
+        type: Transition
+        from: urn:ux-app-patterns:original-address:due
+        to: urn:ux-app-patterns:original-address:extended
+        command:
+          id: urn:ux-app-patterns:original-address:cmd-extend
+          type: Command
+          label: Extend the loan
+- id: urn:ux-app-patterns:original-address:extended-loan
+  type: Scenario
+  label: A reader extends the loan
+- id: urn:ux-app-patterns:original-address:step-loan
+  type: Step
+  scenario: urn:ux-app-patterns:original-address:extended-loan
+  subject: urn:ux-app-patterns:original-address:loan
+- id: urn:ux-app-patterns:original-address:step-extended
+  type: Step
+  scenario: urn:ux-app-patterns:original-address:extended-loan
+  previous: urn:ux-app-patterns:original-address:step-loan
+  subject: urn:ux-app-patterns:original-address:loan
+  conditions:
+  - urn:ux-app-patterns:original-address:four-weeks-more
+- id: urn:ux-app-patterns:original-address:surface-loan
+  type: Surface
+  graphNode: urn:ux-app-patterns:original-address:loan
+- id: urn:ux-app-patterns:original-address:surface-due
+  type: Surface
+  graphNode: urn:ux-app-patterns:original-address:due
+- id: urn:ux-app-patterns:original-address:surface-extended
+  type: Surface
+  graphNode: urn:ux-app-patterns:original-address:extended
+- id: urn:ux-app-patterns:original-address:surface-cmd-extend
+  type: Surface
+  graphNode: urn:ux-app-patterns:original-address:cmd-extend
+- id: urn:ux-app-patterns:original-address:presence
+  type: ObservationEvent
+  label: Presence
+- id: urn:ux-app-patterns:original-address:binding-loan
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:original-address:surface-loan
+  observationEvent: urn:ux-app-patterns:original-address:presence
+  locators:
+  - id: urn:ux-app-patterns:original-address:locator-loan
+    type: AccessibleLocator
+    role: heading
+    accessibleName: urn:ux-app-patterns:original-address:text-loan
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:original-address:binding-due
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:original-address:surface-due
+  observationEvent: urn:ux-app-patterns:original-address:presence
+  locators:
+  - id: urn:ux-app-patterns:original-address:locator-due
+    type: AccessibleLocator
+    role: heading
+    accessibleName: urn:ux-app-patterns:original-address:text-due
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:original-address:binding-extended
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:original-address:surface-extended
+  observationEvent: urn:ux-app-patterns:original-address:presence
+  locators:
+  - urn:ux-app-patterns:original-address:locator-extended
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:original-address:binding-cmd-extend
+  type: ObservationBinding
+  observeSurface: urn:ux-app-patterns:original-address:surface-cmd-extend
+  observationEvent: urn:ux-app-patterns:original-address:presence
+  locators:
+  - id: urn:ux-app-patterns:original-address:locator-cmd-extend
+    type: AccessibleLocator
+    role: button
+    accessibleName: urn:ux-app-patterns:original-address:text-extend
+  expectedMatchCount: 1
+- id: urn:ux-app-patterns:original-address:locator-extended
+  type: AccessibleLocator
+  role: heading
+  accessibleName: urn:ux-app-patterns:original-address:text-extended
+- id: urn:ux-app-patterns:original-address:four-weeks-more
+  type: ObservableCondition
+  label: The loan ends four weeks later
+  locators:
+  - urn:ux-app-patterns:original-address:locator-extended
+# The days are written as in the United Kingdom, and are the ones there. In UTC each loan ends a day earlier.
+- id: urn:ux-app-patterns:original-address:en
+  type: Locale
+  localeCode: en
+- id: urn:ux-app-patterns:original-address:text-loan
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:original-address:en
+- id: urn:ux-app-patterns:original-address:text-loan-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:original-address:text-loan
+  locale: urn:ux-app-patterns:original-address:en
+  messageValue: Your loan
+- id: urn:ux-app-patterns:original-address:text-due
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:original-address:en
+- id: urn:ux-app-patterns:original-address:text-due-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:original-address:text-due
+  locale: urn:ux-app-patterns:original-address:en
+  messageValue: Due on 1 July 2027
+- id: urn:ux-app-patterns:original-address:text-extended
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:original-address:en
+- id: urn:ux-app-patterns:original-address:text-extended-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:original-address:text-extended
+  locale: urn:ux-app-patterns:original-address:en
+  messageValue: Due on 29 July 2027
+- id: urn:ux-app-patterns:original-address:text-extend
+  type: MessageMeta
+  defaultLocale: urn:ux-app-patterns:original-address:en
+- id: urn:ux-app-patterns:original-address:text-extend-en
+  type: Message
+  messageMeta: urn:ux-app-patterns:original-address:text-extend
+  locale: urn:ux-app-patterns:original-address:en
+  messageValue: Extend loan

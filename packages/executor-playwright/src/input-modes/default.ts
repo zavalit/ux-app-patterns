@@ -68,9 +68,9 @@ export const defaultInputMode: InputModeDriver = {
 
   async performStep(context, rawStep, stepIndex, attempt) {
     const step = defaultStepOf(rawStep);
-    const { page, timeoutMs } = context;
+    const { page, timeoutMs, descriptionTimeoutMs } = context;
     return withUniqueElement(page, step.target, async ({ handle, locator }) => {
-      const at = await describeLocator(locator);
+      const at = await describeLocator(locator, descriptionTimeoutMs);
       switch (step.kind) {
         case "pointAt": {
           let moved = false;

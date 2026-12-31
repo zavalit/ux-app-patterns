@@ -46,6 +46,7 @@ export type {
   CanonicalMaterialiser,
   CanonicalOutcome,
   Client,
+  ClientProxy,
   ContinuationAuthorization,
   ContinuationGate,
   DataContractId,

@@ -40,9 +40,9 @@ export const touchInputMode: InputModeDriver = {
 
   async performStep(context, rawStep, stepIndex, attempt) {
     const step = touchStepOf(rawStep);
-    const { page, timeoutMs } = context;
+    const { page, timeoutMs, descriptionTimeoutMs } = context;
     return withUniqueElement(page, step.target, async ({ handle, locator }) => {
-      const at = await describeLocator(locator);
+      const at = await describeLocator(locator, descriptionTimeoutMs);
       switch (step.kind) {
         case "tap":
           await trackIfNeeded(context, stepIndex, step.target);

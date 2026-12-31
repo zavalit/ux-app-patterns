@@ -226,6 +226,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/vendor-nextcloud
 
+  examples/original-address:
+    devDependencies:
+      '@ux-app-patterns/execution-model':
+        specifier: workspace:*
+        version: link:../../packages/execution-model
+      '@ux-app-patterns/executor-playwright':
+        specifier: workspace:*
+        version: link:../../packages/executor-playwright
+      '@ux-app-patterns/model-ujg':
+        specifier: workspace:*
+        version: link:../../packages/model-ujg
+
   packages/cli:
     dependencies:
       '@ux-app-patterns/execution-model':

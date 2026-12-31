@@ -298,17 +298,19 @@ export async function acquireUniqueElement(
 
 async function describeElement(
   locator: PlaywrightLocator,
+  timeout: number,
 ): Promise<Description> {
-  const snapshot = await locator.ariaSnapshot({ timeout: 1000 });
+  const snapshot = await locator.ariaSnapshot({ timeout });
   return readSnapshot(snapshot);
 }
 
 /** Reads an element's accessible role and name for diagnostics, returning empty on browser lifecycle interruptions. */
 export async function describeLocator(
   locator: PlaywrightLocator,
+  timeout: number,
 ): Promise<Description> {
   try {
-    const snapshot = await locator.ariaSnapshot({ timeout: 500 });
+    const snapshot = await locator.ariaSnapshot({ timeout });
     return readSnapshot(snapshot);
   } catch (error) {
     if (!isInterrupted(error)) throw error;
@@ -319,9 +321,11 @@ export async function describeLocator(
 /** Black-box View implementation using portable locators and disposed out-of-band handles. */
 export class Look implements View {
   private readonly page: Page;
+  private readonly matchTimeoutMs: number;
 
-  constructor(page: Page) {
+  constructor(page: Page, matchTimeoutMs: number) {
     this.page = page;
+    this.matchTimeoutMs = matchTimeoutMs;
   }
 
   async match(query: ExpectationQuery): Promise<MatchResult> {
@@ -330,7 +334,9 @@ export class Look implements View {
       const found = await resolveQueryHandles(this.page, query, pool);
       if (!found) return { kind: "unknown" };
       const items = await Promise.all(
-        found.map((entry) => describeElement(entry.locator)),
+        found.map((entry) =>
+          describeElement(entry.locator, this.matchTimeoutMs),
+        ),
       );
       return { kind: "matched", count: items.length, items };
     } finally {
@@ -386,7 +392,10 @@ export class Look implements View {
       const items: OrderedItem[] = await Promise.all(
         grouped.map(async ({ firstIndex, groups }) => ({
           groups,
-          description: await describeElement(flat[firstIndex]!.locator),
+          description: await describeElement(
+            flat[firstIndex]!.locator,
+            this.matchTimeoutMs,
+          ),
         })),
       );
       return { kind: "matched", items };

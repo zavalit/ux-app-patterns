@@ -22,6 +22,12 @@ import {
 import { ActivationTracker } from "./activation.ts";
 import { observeAttempt } from "./attempt.ts";
 import {
+  contextOptionsOf,
+  environmentOf,
+  launchOptionsOf,
+  type BrowserEnvironment,
+} from "./browser.ts";
+import {
   playwrightContract,
   playwrightTraceContract,
   type PlaywrightObserver,
@@ -38,6 +44,11 @@ import type { DriverContext, InputModeDriver } from "./input-modes/types.ts";
 import { Look, readOnce, withUniqueElement } from "./locators.ts";
 import { PlaywrightRecognition } from "./recognition.ts";
 import { defaultPlaywrightStrategy } from "./strategy.ts";
+import {
+  defaultReadTimeouts,
+  readTimeoutsOf,
+  type ReadTimeouts,
+} from "./timeouts.ts";
 
 export type PlaywrightInputMode = "default" | "keyboard" | "touch";
 
@@ -50,7 +61,8 @@ export type PlaywrightOptions = Readonly<{
   inputMode?: PlaywrightInputMode;
   headless?: boolean;
   timeoutMs?: number;
-  phone?: "portrait" | "landscape";
+  readTimeoutsMs?: ReadTimeouts;
+  environment?: BrowserEnvironment;
   trace?: boolean;
   observers?: Readonly<Record<string, BoundPlaywrightObserver>>;
 }>;
@@ -108,7 +120,8 @@ export const playwrightExecutor = (
     inputMode = "default",
     headless = true,
     timeoutMs = 5000,
-    phone,
+    readTimeoutsMs = defaultReadTimeouts,
+    environment = {},
     trace = false,
     observers = {},
   }: PlaywrightOptions,
@@ -152,24 +165,12 @@ export const playwrightExecutor = (
       try {
         const browser = acquire(
           "browser close",
-          await chromium.launch({ headless }),
+          await chromium.launch(launchOptionsOf(headless, client.proxy)),
           (item) => item.close(),
         );
         const browserContext = acquire(
           "context close",
-          await browser.newContext(
-            phone
-              ? {
-                  hasTouch: true,
-                  isMobile: true,
-                  viewport:
-                    phone === "portrait"
-                      ? { width: 390, height: 844 }
-                      : { width: 844, height: 390 },
-                  deviceScaleFactor: 2,
-                }
-              : {},
-          ),
+          await browser.newContext(contextOptionsOf(environment)),
           (item) => item.close(),
         );
         if (trace && artifactsDir) {
@@ -199,7 +200,10 @@ export const playwrightExecutor = (
         }
         const tracker = acquire(
           "tracker dispose",
-          new ActivationTracker(sessionOptions?.trackTargets),
+          new ActivationTracker(
+            readTimeoutsMs.description,
+            sessionOptions?.trackTargets,
+          ),
           (item) => item.dispose(),
         );
         const page = await browserContext.newPage();
@@ -207,6 +211,7 @@ export const playwrightExecutor = (
         const context: DriverContext = {
           page,
           timeoutMs,
+          descriptionTimeoutMs: readTimeoutsMs.description,
           tracker,
         };
         let recognition: PlaywrightRecognition | undefined;
@@ -248,6 +253,7 @@ export const playwrightExecutor = (
                   page,
                   () => getRecognition().focusedKey(),
                   timeoutMs,
+                  readTimeoutsMs.page,
                 ),
               })
             : undefined;
@@ -257,11 +263,16 @@ export const playwrightExecutor = (
           timeoutMs,
           observation,
           ...(recovery ? { recovery } : {}),
-          read: (read) => readOnce(page, () => read(new Look(page))),
+          read: (read) =>
+            readOnce(page, () => read(new Look(page, readTimeoutsMs.match))),
           perform: async (steps, options) => {
             driver.validateSteps(steps);
-            return observeAttempt(page, steps, (step, attempt) =>
-              driver.performStep(context, step, options?.stepIndex, attempt),
+            return observeAttempt(
+              page,
+              readTimeoutsMs.page,
+              steps,
+              (step, attempt) =>
+                driver.performStep(context, step, options?.stepIndex, attempt),
             );
           },
           ...(hasObservers
@@ -308,9 +319,7 @@ export default {
   supportedInputModes: supportedPlaywrightInputModes,
   create({ inputMode, options, client, checks }) {
     const headless = options.headless !== false;
-    const phone = options.phone;
-    if (phone !== undefined && phone !== "portrait" && phone !== "landscape")
-      throw new Error("phone must be portrait or landscape");
+    const environment = environmentOf(options);
     const trace = options.trace;
     if (trace !== undefined && typeof trace !== "boolean")
       throw new Error("trace must be a boolean");
@@ -327,7 +336,8 @@ export default {
         inputMode: driverFor(inputMode).id as PlaywrightInputMode,
         headless,
         timeoutMs,
-        ...(phone ? { phone } : {}),
+        readTimeoutsMs: readTimeoutsOf(options.readTimeoutsMs),
+        environment,
         ...(trace ? { trace } : {}),
         observers,
       },
